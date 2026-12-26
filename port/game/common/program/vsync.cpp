@@ -492,8 +492,12 @@ void draw_tick(
         if (!frontend::keep_picture()) {
             leave();
         }
-    } else if (!p.keep
-               && !frontend::frame(
+    } else if (p.keep) {
+        // The run's frames can end on such a tick.
+        if (!frontend::keep_undrawn()) {
+            leave();
+        }
+    } else if (!frontend::frame(
                    std::span<const std::uint8_t>(ram, runtime::Memory::get().ram_size()),
                    p.chain,
                    p.draws

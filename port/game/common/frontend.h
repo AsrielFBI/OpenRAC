@@ -488,6 +488,9 @@ void stop_step_glide();
 // A tick on which the game sent nothing to draw (program/vsync.cpp): the last tick drawn again
 // and the window's events read. False once the window was closed.
 bool keep_picture();
+// A tick on which the game drew no layer (program/undrawn_ticks.h): the window keeps what it shows,
+// and the tick is counted as a window frame. False once the run's frames are done.
+bool keep_undrawn();
 
 // The renderer can draw Enhanced graphics (Vulkan, an enhanced build). Classic needs nothing more.
 bool enhanced_graphics_available();

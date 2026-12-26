@@ -482,25 +482,40 @@ namespace {
 // NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): the frame loop's free functions carry no state pointer (11.4)
 std::chrono::steady_clock::duration g_shot_time{};
 
-// Writes the frame `output` showed as a shot PNG (`between_index`: its number after the tick's
-// first frame), and counts the time it took into the shots' time.
-void write_shot(const FramePresentation& output, int between_index) {
-    const bool first = output.first;
-    const unsigned shown = output.shown;
-    const int width = output.width;
-    const int height = output.height;
+// The picture last shown while shots are asked for, for the frames it stands (shoot_kept). `shown`
+// is 0 before the first.
+struct LastShown {
+    unsigned shown = 0;
+    int width = 0;
+    int height = 0;
+    bool enhanced_graphics = false;
+};
+
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): the frame loop's free functions carry no state pointer (11.4)
+LastShown g_last_shown;
+
+// Writes `picture` as the shot PNG of the window frame `frame` (`between_index`: its number after
+// the tick's first frame, 0 for that one), and counts the time it took into the shots' time.
+void write_shot(const LastShown& picture, std::uint64_t frame, int between_index) {
+    const unsigned shown = picture.shown;
+    const int width = picture.width;
+    const int height = picture.height;
     const auto writing = std::chrono::steady_clock::now();
 
     // A frame between ticks adds its number after the tick's; an enhanced frame says so.
-    const std::string path = shots().prefix + std::to_string(output.tick)
-                             + (first ? std::string() : "_b" + std::to_string(between_index))
-                             + (output.enhanced_graphics ? "_enhanced" : "") + ".png";
+    const std::string path =
+        shots().prefix + std::to_string(frame)
+        + (between_index == 0 ? std::string() : "_b" + std::to_string(between_index))
+        + (picture.enhanced_graphics ? "_enhanced" : "") + ".png";
     // As the screen shows it: the frame's alpha is what the GS blends wrote, not a picture's
     // coverage, and a viewer that shows it draws the sky full of the effects' blotches.
     std::vector<std::uint8_t> pixels;
 
     // run_graphics runs this on the graphics thread and returns after it; `pixels` outlives it.
-    run_graphics([&] { pixels = renderer::read_rgba(shown, width, height); }, output.source_frame);
+    run_graphics(
+        [&] { pixels = renderer::read_rgba(shown, width, height); },
+        static_cast<std::int64_t>(frame)
+    );
 
     // Every fourth byte, from byte 3, is a pixel's alpha, set opaque.
     for (std::size_t i = 3; i < pixels.size(); i += 4) {
@@ -508,13 +523,17 @@ void write_shot(const FramePresentation& output, int between_index) {
     }
 
     scene::write_png_later(
-        path,
-        width,
-        height,
-        std::move(pixels),
-        std::format("frame {} written to {}", output.tick, path)
+        path, width, height, std::move(pixels), std::format("frame {} written to {}", frame, path)
     );
     g_shot_time += std::chrono::steady_clock::now() - writing;
+}
+
+// Whether OPENRAC_SHOT asks for the window frame `frame`.
+bool shot_due(std::uint64_t frame) {
+    // OPENRAC_SHOT_FROM=FRAME: no shots before that frame.
+    static const std::uint64_t shot_from = env_frame(env::Var::ShotFrom).value_or(0);
+
+    return shots().due(frame) && frame >= shot_from;
 }
 
 // Writes a requested capture only after the submitted frame is complete.
@@ -543,15 +562,30 @@ void capture_frame(const FramePresentation& output) {
         );
     }
 
-    // OPENRAC_SHOT_FROM=FRAME: no shots before that frame.
-    static const std::uint64_t shot_from = env_frame(env::Var::ShotFrom).value_or(0);
+    // Kept for the frames this picture may stand.
+    if (shots().every != 0) {
+        g_last_shown = {output.shown, output.width, output.height, output.enhanced_graphics};
+    }
 
     // A tick's first frame, or any frame when shots between ticks are on, from the first frame
     // wanted.
-    if ((first || shot_between) && shots().due(output.tick) && output.tick >= shot_from) {
-        write_shot(output, between_index);
+    if ((first || shot_between) && shot_due(output.tick)) {
+        write_shot(g_last_shown, output.tick, between_index);
     }
 }
+
+}  // namespace
+
+void shoot_kept(std::uint64_t frame) {
+    // Not asked for, or no picture was shown yet.
+    if (!shot_due(frame) || g_last_shown.shown == 0) {
+        return;
+    }
+
+    write_shot(g_last_shown, frame, 0);
+}
+
+namespace {
 
 // Reports the diagnostic's blocking measurements after presentation.
 void report_frame_cost(const FramePresentation& output) {

@@ -944,6 +944,31 @@ bool frame(std::span<const std::uint8_t> ram, std::uint32_t chain, std::uint32_t
     return pose_and_finish(tick, packets, part, scene);
 }
 
+namespace {
+
+// Counts a window frame on which the last picture stands, with its shot and its trace line.
+void count_kept_frame() {
+    shoot_kept(g->index);
+    ++g->index;
+    trace_kept();
+}
+
+}  // namespace
+
+bool keep_undrawn() {
+    // No window was opened (a headless run): there is no frame to count.
+    if (!g) {
+        return true;
+    }
+
+    // Counted as the blank with no list is (keep_picture). Left out, the frame numbers fell behind
+    // the ticks: a run of --frames N wrote a shot too few for each such tick, and its pictures ran
+    // ahead of its sound (OPENRAC_AUDIO_TICKED).
+    count_kept_frame();
+
+    return !run_over();
+}
+
 bool keep_picture() {
     // No window was opened (a headless run): there is no picture to keep.
     if (!g) {
@@ -958,8 +983,7 @@ bool keep_picture() {
     // The blank is a window frame as a drawn tick is: the scripted presses (OPENRAC_PRESS), the
     // shots and the run's end count them. Not counted, a script waiting on a frame number during
     // such a wait (the boot's) waited for ever.
-    ++g->index;
-    trace_kept();
+    count_kept_frame();
 
     // The run's frames are done.
     if (run_over()) {

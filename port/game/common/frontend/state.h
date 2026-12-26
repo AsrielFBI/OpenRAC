@@ -855,5 +855,8 @@ void render_scene(
 // sent nothing this tick (keep_picture): a picture left standing, with no mod's overlay on it
 // (frontend/interpolation.cpp).
 void draw_kept(bool first, bool held = false);
+// OPENRAC_SHOT: writes the picture last shown as the shot of the window frame `frame`, on which it
+// stands, when that frame is one to take. No frame may be pending (finish_render).
+void shoot_kept(std::uint64_t frame);
 
 }  // namespace openrac::frontend
