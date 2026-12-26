@@ -22,6 +22,7 @@
 #include "mp/game_protos.h"
 #include "mp_bot.h"
 #include "mp_front.h"
+#include "mp_late.h"
 #include "mp_log.h"
 #include "mp_menus.h"
 #include "mp_net_internal.h"
@@ -224,14 +225,13 @@ int rac3_mp_ui_pads_ready(void) {
     return !two_in_room() || GREF(gaddr, SECOND_PLAYER_PAD) != 0;
 }
 
-/* Gives the first player the pad the menus follow, and the second the first other one that is
- * connected. The game's own room waits for a press of the second, which the front end does not
- * pass on. */
-static void share_pads(void) {
+/* The second player's pad is the first other one that is connected. The game's own room waits for a
+ * press of it, which the front end does not pass on. */
+void rac3_mp_ui_share_pads(void) {
     const gaddr pads = GREF(gaddr, ACTIVE_PAD);
 
-    /* Once a match starts, its players keep what they have. */
-    if (pads == 0 || rac3_room_phase() != RAC3_ROOM_STAGING) {
+    /* Once a match starts, its players keep what they have. Who joins it late has nothing yet. */
+    if (pads == 0 || (rac3_room_phase() != RAC3_ROOM_STAGING && !mp_late_outside())) {
         return;
     }
 
@@ -372,7 +372,7 @@ int rac3_mp_ui_start(void) {
 int mp_func_L39_006C30A0(gaddr screen_object) {
     /* The game's own room gives the pads out by their presses. */
     if (rac3_front_shown()) {
-        share_pads();
+        rac3_mp_ui_share_pads();
     }
 
     const int result = rac3_front_shown() ? staging_check_unpressed(screen_object)

@@ -374,6 +374,13 @@ int rac3_mp_wide_limit(void) {
 
 void rac3_mp_ui_reset(void) {}
 
+/* How often the players of this console were given their pads. */
+static int pads_shared;
+
+void rac3_mp_ui_share_pads(void) {
+    pads_shared++;
+}
+
 /* No match settings object: quick chat always uses the lobby set. */
 gaddr rac3_mp_ui_settings(void) {
     return 0;
@@ -2776,6 +2783,16 @@ static void snapshot(void) {
     mp_net_obj_receive(RELAY_OBJECT, 20, &r);
     assert(objs[i].revision == 6 && GREF(int, gs() + 0x180) == 7);
     mp_net_party_gone();
+}
+
+/* Who joins a running match never sees the room's page, so its pads come with the settings. */
+static void late_pads(void) {
+    pads_shared = 0;
+    mp_late_settings(0);
+    assert(!pads_shared);
+    mp_late_settings(1);
+    assert(pads_shared == 1 && mp_late_outside());
+    mp_late_settings(0);
 }
 
 /* Exercise the companion parsers with a simulated ninth player. No
@@ -6175,6 +6192,7 @@ int main(int argc, char** argv) {
     staging_host_left();
     away_state();
     snapshot();
+    late_pads();
     wide_results();
     lobby_selection();
     relay_authority();

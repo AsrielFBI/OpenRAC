@@ -322,6 +322,11 @@ void mp_late_settings(int started) {
     late.frames = late.snapshots = 0;
     late.parts = 0;
     late.ask_ms = 0;
+
+    /* The way into a running match leaves out the room's page, which gives the pads out. */
+    if (started) {
+        rac3_mp_ui_share_pads();
+    }
 }
 
 int mp_late_outside(void) {

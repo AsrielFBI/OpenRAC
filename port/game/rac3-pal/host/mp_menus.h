@@ -109,6 +109,10 @@ int rac3_mp_ui_start(void);
  * with yet, 1 otherwise. */
 int rac3_mp_ui_pads_ready(void);
 
+/* Gives the first player of this console the pad the menus follow, and the second another one. Does
+ * nothing once the match has them. */
+void rac3_mp_ui_share_pads(void);
+
 /* mp_maps.c: says how many players share the screen this frame. */
 void rac3_local_players_want(int count);
 
