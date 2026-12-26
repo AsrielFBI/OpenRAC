@@ -550,7 +550,10 @@ function(openrac_add_game config)
   target_compile_options(openrac_${target_id}_game PRIVATE ${OPENRAC_GAME_C_FLAGS})
   add_dependencies(openrac_${target_id}_game openrac_${target_id}_hostgen)
   # The decompilation's C is read as it is: its warnings are its own.
-  set_source_files_properties(${sources} PROPERTIES COMPILE_OPTIONS "-w")
+  # It runs on the game's thread alone, which is in the EE's float mode: ps2float.h's inline
+  # functions can be used.
+  set_source_files_properties(${sources} PROPERTIES COMPILE_OPTIONS "-w"
+                              COMPILE_DEFINITIONS OPENRAC_PS2FLOAT_FAST=1)
   if(host)
     set_source_files_properties(${host} PROPERTIES COMPILE_OPTIONS "-Wall;-Wextra;${OPENRAC_C_FORMAT_CHECK}")
   endif()

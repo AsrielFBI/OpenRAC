@@ -2222,28 +2222,43 @@ class Translate(unittest.TestCase):
         self.assertEqual(out, [str(0x3F800000), str(0x3FB504F3), str(0x3F800001)])
         self.assertIn("openrac_ps2_sqrt(", self.last_generated)
 
+    def test_a_candidates_products_stay_as_written(self):
+        # No compiler made the game's code from a candidate's C: it is written in the order of the instructions.
+        self.run_program({"a.c": """
+            #define INCLUDE_ASM(dir, name)
+            float matched(float a) { return 0.25f * a; }
+            INCLUDE_ASM("asm", func_00110100);
+            extern float func_00110100(float);
+            int test_main(void) { return matched(0.0f) != func_00110100(0.0f); }
+        """}, config={"candidates": "candidates.tsv", "ps2_float": "every"}, extra_files={
+            "game/candidates.tsv": "# name\tfile\nfunc_00110100\tcand/a.c\n",
+            "game/cand/a.c": "float func_00110100(float a) { return 0.75f * a; }\n",
+        }, cxx=PS2FLOAT_CXX)
+        self.assertIn("openrac_ps2_mul(a, 0.25f)", self.last_generated)
+        self.assertIn("openrac_ps2_mul(0.75f, a)", self.last_generated)
+
     def test_ps2_float_between_literals_is_what_the_compiler_worked_out(self):
-        # The game's compiler wrote 1.0f / 60.0f into the code to the nearest float; the EE's divide cuts.
+        # The game's compiler wrote 1.0f / 11.0f into the code to the nearest float; the EE's divide gives another bit.
         out = self.run_program({"a.c": """
             extern float D_00200000[4];
             int bits(float f) { D_00200000[3] = f; return *(int *)&D_00200000[3]; }
             void ee(void) {
-                float one = D_00200000[0], sixty = D_00200000[1];
-                test_print(bits(1.0f / 60.0f));
-                test_print(bits(one / sixty));
+                float one = D_00200000[0], eleven = D_00200000[1];
+                test_print(bits(1.0f / 11.0f));
+                test_print(bits(one / eleven));
                 test_print(bits((3.14159274f / 1800.0f) * -2.0f));
                 test_print(bits(-(0.5f - 1.25f)));
                 test_print(bits(1.0f / 0.0f));
             }
             int test_main(void) {
                 D_00200000[0] = 1.0f;
-                D_00200000[1] = 60.0f;
+                D_00200000[1] = 11.0f;
                 ee();
                 return 0;
             }
         """}, config={"ps2_float": ["ee"]}, cxx=PS2FLOAT_CXX)
         self.assertEqual([int(line) & 0xFFFFFFFF for line in out],
-                         [0x3C888889, 0x3C888888, 0xBB64C389, 0x3F400000, 0x7FFFFFFF])
+                         [0x3DBA2E8C, 0x3DBA2E8B, 0xBB64C389, 0x3F400000, 0x7FFFFFFF])
 
     def test_ps2_float_comparisons_keep_the_order_of_their_calls(self):
         # a > b and a >= b with a call on each side: the left one is called first, as the game's
@@ -4588,6 +4603,66 @@ class Places(unittest.TestCase):
             self.assertNotIn("openrac_ps2_add", (self.generate(Path(tmp) / "a", source, places) / "a.c").read_text())
             out = self.generate(Path(tmp) / "b", source, places, options=("--ps2-floats",))
             self.assertIn("openrac_ps2_add", (out / "a.c").read_text())
+            out = self.generate(Path(tmp) / "c", source, places, {"ps2_float": "every"})
+            self.assertIn("openrac_ps2_add", (out / "a.c").read_text())
+            with self.assertRaisesRegex(SystemExit, '"ps2_float" is a list of functions or "every"'):
+                self.generate(Path(tmp) / "d", source, places, {"ps2_float": "all"})
+
+    PRODUCTS = """
+        extern float D_00200000[8];
+        float g(float);
+        float constant(float a) { return 0.3f * a; }
+        float kept(float a, float b) { return a * b; }
+        float held(float a) { float k = 0.3f; return k * a; }
+        float worked_out(float a) { float k = 0.3f, m = 0.2f; return (k - m) * a; }
+        float all_known(float a) { float k = 0.877f, m = 0.04f; k -= 2 * m; m = m * 0.7f; return (a + k) / m; }
+        float halfway(float a) { float k = 0.182f; k += 0.047f; return k * a; }
+        float skipped(float a, int i) { float k = 0.3f; if (i) g(a); return k * a; }
+        float left(float a, int i) { float k = 0.3f; if (i) { g(1.0f); return a; } return k * a; }
+        float joined(float a, int i) { float k = 0.3f; if (i) g(a); else g(1.0f); return k * a; }
+        float looped(float a, int i) { float k = 0.3f; while (i--) g(a); return k * a; }
+        float nested(float a, int i) { float k = 0.3f; if (i) { if (a < 1.0f) g(a); } return k * a; }
+        float set_again(float a, int i) { float k = 0.3f; if (i) k = 0.4f; return k * a; }
+        static inline float given(float a, float k) { return k * a; }
+        static inline float sign(float a, float k) { union { float f; int i; } x; x.f = k * a; return x.i < 0 ? -a : a; }
+        float signs(float a) { return sign(a, 2.0f) + sign(a, 3.0f); }
+        float gives(float a, float b) { return given(a, 1.0f) + given(b, 3) + given(0.1f, 0.7f) + given(a, b); }
+        float target(float a, float b) { float r = D_00200000[1]; b = a * b; r = r + b; return r; }
+        float distributed(float a, float b) { return (a + 1.0f) * b; }
+        float memory(float a, float *b) { return (a + 1.0f) * *b; }
+        float twice(float a, float b) { return (a + 1.0f) * b + 1.0f; }
+    """
+
+    def test_a_products_factors_are_in_the_compilers_order(self):
+        # lower/ee_products.py: what ee-gcc made of each of these, as mul.s fs, ft.
+        with tempfile.TemporaryDirectory() as tmp:
+            out = self.generate(Path(tmp), textwrap.dedent(self.PRODUCTS), "", {"ps2_float": "every"})
+            generated = (out / "a.c").read_text()
+        text = {m[1]: re.sub(r"\(float\)|\s", "", m[2])
+                for m in re.finditer(r"^(?:static )?float (?:game_)?(\w+)\([^;]*?\)\n\{(.*?)^\}", generated, re.M | re.S)}
+        self.assertIn("openrac_ps2_mul(a,0.3", text["constant"])
+        self.assertIn("openrac_ps2_mul(a,b)", text["kept"])
+        # The compiler still knows what k holds behind an if it can skip, not where two ways meet.
+        self.assertIn("openrac_ps2_mul(a,((0.100000009f)))", text["worked_out"])
+        self.assertIn("k=(0.796999991f)", text["all_known"])
+        self.assertIn("k=(0.229000002f)", text["halfway"])
+        self.assertIn("m=((0.027999999f))", text["all_known"])
+        for known in ("held", "skipped", "left"):
+            self.assertIn("openrac_ps2_mul(a,k)", text[known], known)
+        # An inline function that a call gives constants: the compiler works with their values there.
+        copies = [text[f"given__in_gives_{n}"] for n in range(3)]
+        for product, copy in zip(("openrac_ps2_mul(a,(1.0f))", "openrac_ps2_mul(a,(3.0f))", "(0.0700000003f)"), copies):
+            self.assertIn(product, copy)
+        self.assertIn("openrac_ps2_mul(k,a)", text["given"])
+        # Each copy uses the helper's unnamed union: written once.
+        self.assertIn("openrac_ps2_mul(a,(3.0f))", text["sign__in_signs_1"])
+        self.assertEqual(len(re.findall(r"^union openrac_anon_\w+ \{", generated, re.M)), 1)
+        for forgotten in ("joined", "looped", "nested", "set_again"):
+            self.assertIn("openrac_ps2_mul(k,a)", text[forgotten], forgotten)
+        self.assertIn("b=(openrac_ps2_mul(b,a))", text["target"])
+        self.assertIn("openrac_ps2_add(openrac_ps2_mul(px_,py_),py_)", text["distributed"])
+        self.assertIn("openrac_ps2_mul((openrac_ps2_add(a,1.0f)),", text["memory"])
+        self.assertIn("openrac_ps2_mul((openrac_ps2_add(a,1.0f)),b)", text["twice"])
 
     def test_a_tail_call_by_kind_passes_its_result_on(self):
         # A `void` wrapper whose last call, through a folded place with a float (by kind), returns

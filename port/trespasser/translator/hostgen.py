@@ -198,7 +198,8 @@ def _lower_one(rel: str):
                     " * Its functions are stubs (stubs.c) until it reads. */\n")
         return report
     report.fixes = s["fixes"].get(rel, unit.fixes)
-    text = protos_include(Unit(s["program"], rel, unit.ast, report).emit(), generated_name(rel))
+    lowered = Unit(s["program"], rel, unit.ast, report, prep.first_unmatched_line(s["root"], rel))
+    text = protos_include(lowered.emit(), generated_name(rel))
     report.problems += other_level_references(s["program"], text)
     out.parent.mkdir(parents=True, exist_ok=True)
     if not out.exists() or out.read_text() != text:
@@ -1515,7 +1516,7 @@ def parse_arguments(argv: list[str] | None) -> argparse.Namespace:
                     help="memory the jobs beside this run may take, for the default --jobs")
     ap.add_argument("--only", action="append", default=[], help="translate only these units (for checks)")
     ap.add_argument("--ps2-floats", action="store_true",
-                    help="compute every function's floats as the console does (for proof/run_proof.py: too slow to play)")
+                    help="compute every function's floats as the console does (for proof/run_proof.py)")
     ap.add_argument("--quiet", action="store_true")
     ap.add_argument("--allow-unreadable", action="store_true",
                     help="build without the source files Clang cannot read, instead of stopping")
@@ -2259,7 +2260,7 @@ def read_level_copies(path: Path, source: int, levels: set, corrections: Path | 
 
 
 class EveryFunction(set):
-    """A "ps2_float" list that names every function (--ps2-floats)."""
+    """A "ps2_float" list that names every function ("every", or --ps2-floats)."""
 
     def __contains__(self, name: object) -> bool:
         return True
@@ -2607,8 +2608,11 @@ def configure_program(program: Program, args: argparse.Namespace, cfg: dict, sou
     program.variadic_thunks = cfg.get("variadic_thunks", False)
     # Functions whose float arithmetic is the EE's, computed in software (hostgen.json "ps2_float";
     # openrac/ps2float.h): lower.py.
-    program.ps2_float = EveryFunction() if args.ps2_floats else set(cfg.get("ps2_float", [])) | program.literals_apart
-    program.ps2_float_helpers = bool(cfg.get("ps2_float_helpers"))
+    floats = cfg.get("ps2_float", [])
+    if isinstance(floats, str) and floats != "every":
+        raise SystemExit(f'hostgen: "ps2_float" is a list of functions or "every", not "{floats}"')
+    program.ps2_float = (EveryFunction() if args.ps2_floats or floats == "every"
+                         else set(floats) | program.literals_apart)
     program.records_by_address = bool(cfg.get("records_by_address"))
     program.records_in_registers = bool(cfg.get("records_in_registers"))
     program.map_wrappers = split_named_copies(program, cfg, port_host_text(args, cfg))

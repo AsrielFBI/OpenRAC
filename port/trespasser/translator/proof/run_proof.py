@@ -57,9 +57,8 @@ NOT_THE_GAMES = {"functions.c", "stubs.c", "hooks.c", "libraries.c", "game_info.
 # What the game's C takes from the port's own C, as rac1/host/hand.c has it. Any other of its functions
 # (PORTS) stops the trial.
 HELPERS = {
-    "game_openrac_sqrt": "return __builtin_sqrtf(__builtin_fabsf(a0));",
-    "game_openrac_rsqrt": "float q = a0 / __builtin_sqrtf(__builtin_fabsf(a1)); "
-                          "return __builtin_isfinite(q) ? q : __builtin_copysignf(3.40282347e38f, a0 * __builtin_copysignf(1, a1));",
+    "game_openrac_sqrt": "return openrac_ps2_sqrt(a0);",
+    "game_openrac_rsqrt": "return openrac_ps2_rsqrt(a0, a1);",
     "game_rac1_expanded_ram": "return 0;",
 }
 PORTS = re.compile(r"^game_(openrac|rac\d)_")
@@ -149,7 +148,7 @@ def write_stubs(functions: dict[str, Function], twins: dict[str, int], silent: d
                 out: Path) -> dict[str, int]:
     """The stub of every function; returns their numbers. SILENT: `unread` of each. USED: the names in the C."""
     numbers = {name: i for i, name in enumerate(functions)}
-    lines = ['#include <stdlib.h>', '#include <string.h>', '#include "game_protos.h"',
+    lines = ['#include <stdlib.h>', '#include <string.h>', '#include "game_protos.h"', '#include "openrac/ps2float.h"',
              "typedef struct { openrac_host_fn stub; const char *name, *kinds; char result; "
              "int variadic, twin, unread; char narrow; int helper; } ProofStub;",
              "unsigned long long proof_call(int, const unsigned long long *);",

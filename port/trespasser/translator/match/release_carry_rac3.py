@@ -982,11 +982,9 @@ def carry(args: argparse.Namespace, source: Path) -> int:
                 for key in ("level_copies", "inner_extents"):
                     if key in mp_cfg:
                         mp_cfg[key]["levels"] = sorted({*mp_cfg[key]["levels"], us_level})
-                # ps2_float too: the map's copies of the functions computed with the EE's floats.
-                for key in ("roots", "ps2_float"):
-                    own = [mp.own_map(n, us_level) for n in pal_mp.get(key, [])
-                           if n.startswith(f"func_L{pal_level}_")]
-                    mp_cfg[key] = [*mp_cfg.get(key, []), *[n for n in own if n]]
+                own = [mp.own_map(n, us_level) for n in pal_mp.get("roots", [])
+                       if n.startswith(f"func_L{pal_level}_")]
+                mp_cfg["roots"] = [*mp_cfg.get("roots", []), *[n for n in own if n]]
                 sigs = mp_cfg["asm"].setdefault("copy_signatures", {})
                 for n, sig in pal_mp["asm"].get("copy_signatures", {}).items():
                     if n.startswith(f"func_L{pal_level}_"):

@@ -369,7 +369,7 @@ class Port:
             header = re.match(r'  (?:  )?"(\w+)": [\[{]$', line)
             if header:
                 section = header.group(1)
-            if section not in ("roots", "inner_entries", "ps2_float", "signatures", "c_signatures"):
+            if section not in ("roots", "inner_entries", "signatures", "c_signatures"):
                 continue
             entry = re.match(r'\s*"func_(?:L(\d\d)_)?([0-9A-F]{8})"', line)
             if entry:
@@ -685,8 +685,6 @@ def kind_cell(r: Row) -> str:
         return "translated as is (root)"
     if any(u.how == "signature" for u in r.uses):
         return "translated as is (signature)"
-    if any(u.how == "ps2_float" for u in r.uses):
-        return "PS2 float arithmetic"
     return "named in a comment"
 
 

@@ -176,6 +176,7 @@
     "func_00510B30",
     "func_00510B68"
   ],
+  "ps2_float": "every",
   "asm": {
     "enabled": true,
     "discover_entries": true,

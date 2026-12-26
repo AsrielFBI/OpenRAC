@@ -212,8 +212,6 @@ class Program:
     global_views: bool = False
     # --literals-apart: the functions whose numbers discdiff.py --search tries (lower.py).
     literals_apart: set = field(default_factory=set)
-    # hostgen.json "ps2_float_helpers": the static helpers a "ps2_float" function reaches compute as the EE too.
-    ps2_float_helpers: bool = False
     # hostgen.json "records_by_address": a record of more than eight bytes is passed as the address of a copy.
     records_by_address: bool = False
     # hostgen.json "sda": {"story_gp": ..., "gp": ...}: a $gp slot named after its address under

@@ -742,7 +742,9 @@ def units_of(gen: Path, names: list[str], prefix: str = "") -> dict[str, Path]:
     wanted, found = set(names), {}
 
     for path in sorted(gen.rglob("*.c")):
-        if path.relative_to(gen).parts[0] in ("prep", "first") or path.name.startswith("asm_"):
+        top = path.relative_to(gen).parts[0]
+        # Not C the port builds, the kept syntax trees, or another program's output (rac3's mp/).
+        if top in ("prep", "first", ".trees") or path.name.startswith("asm_") or (gen / top / "units.txt").is_file():
             continue
         for m in re.finditer(r"^[A-Za-z_][\w *]*?\b(func_\w+)\([^;{]*\)\s*\{", unprefixed(path.read_text(), prefix), re.M):
             if (own := m[1].removesuffix("__game")) in wanted:

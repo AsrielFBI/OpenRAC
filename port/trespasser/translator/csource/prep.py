@@ -46,6 +46,7 @@ Not run on its own: hostgen.py prepares each C file with it before Clang reads i
 from __future__ import annotations
 
 import json
+import math
 import re
 import textwrap
 from concurrent.futures import ProcessPoolExecutor
@@ -1109,6 +1110,16 @@ def use_candidates(text: str, candidates: dict[str, str], used: set[str],
         if name in candidates and name not in matched:
             put(name)
     return text + "".join(tail)
+
+
+def first_unmatched_line(root: Path, unit: str) -> float:
+    """The line of the prepared file UNIT from which its C is candidates and the port's own (use_candidates,
+    use_overrides, hostgen.json "own_units"), not the decompilation's matched C; infinity when all of it is."""
+    if "/port_own/" in unit:
+        return 0
+    text = (root / unit).read_text(encoding="utf-8", errors="surrogateescape")
+    mark = re.search(r"^/\* hostgen: \w+ from (?:a candidate|the port's own C), not the matched C", text, re.M)
+    return text.count("\n", 0, mark.start()) + 1 if mark else math.inf
 
 
 def use_draft(text: str, guard: str) -> str:

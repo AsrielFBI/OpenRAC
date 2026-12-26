@@ -361,11 +361,6 @@ class Carried(unittest.TestCase):
         self.assertNotIn("func_00132028", text)
         self.assertNotIn("func_001326D8", text)
 
-    def test_ps2_float_names_are_spelled_as_hostgen_matches_them(self):
-        self.assertEqual(release_carry.ps2_float_name("game_FUN_002A0F68"), "func_002A0F68")
-        self.assertEqual(release_carry.ps2_float_name("FUN_002A0F68"), "func_002A0F68")
-        self.assertEqual(release_carry.ps2_float_name("func_00283798"), "func_00283798")
-
     def test_the_hook_run(self):
         table = release.Release({"names": {"func_0026F720": "func_0026F588", "func_0026F728": "func_0026F590"}})
 
@@ -437,12 +432,10 @@ class Committed(unittest.TestCase):
                 self.assertEqual(sorted(own), sorted(r for r in facts["extra"]["libraries"]
                                                      if r.split("\t")[2] not in primary))
 
-    def test_ps2_float_lists_name_functions_hostgen_can_match(self):
-        for game in ("rac2-pal", "rac2-ntsc2"):
-            cfg = json.loads((REPO / "port/game" / game / "hostgen.json").read_text())
-            with self.subTest(game=game):
-                bad = [n for n in cfg.get("ps2_float", []) if release_carry.ps2_float_name(n) != n]
-                self.assertEqual(bad, [])
+    def test_every_game_computes_with_the_ees_floats(self):
+        for config in sorted((REPO / "port/game").glob("*/hostgen.json")):
+            with self.subTest(game=config.parent.name):
+                self.assertEqual(json.loads(config.read_text()).get("ps2_float"), "every")
 
     def test_rac1_release_hand_c_uses_its_own_data(self):
         # A release's own hand C names its data by the release's addresses. PAL v1's packet builder

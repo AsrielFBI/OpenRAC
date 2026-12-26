@@ -287,7 +287,7 @@ class Rac3MultiplayerBuildConfig(unittest.TestCase):
                     config = hostgen.load_config(folder / "hostgen.json")
                     compiled = program.Program()
                     compiled.wrap = hostgen.wrapped(folder, config)
-                    compiled.ps2_float = set(config.get("ps2_float", []))
+                    compiled.ps2_float = set()
                     compiled.spilled_locals = config.get("spilled_locals", {})
                     hostgen.settle_signatures(compiled, config, Path(temp), {})
                     self.assertTrue(compiled.wrap)
@@ -476,67 +476,10 @@ class TranslatedContracts(unittest.TestCase):
                 for level, place in places.items():
                     self.check_signature(region, f"func_L{level}_{place:08X}", "float", *params)
 
-    OVERLAYS = {"pal": range(39, 54), "ntsc": range(39, 56)}
-
-    def map_rows(self):
-        """Each PAL name's NTSC-U name (config/us/map.tsv), by program and name."""
-        for line in (DECOMP / "config/us/map.tsv").read_text().splitlines():
-            cols = line.split("\t")
-            if len(cols) >= 3 and cols[2] != "-":
-                yield cols[1], cols[0], cols[2]
-
-    def overlay_floats(self, region):
-        """The "ps2_float" functions listed in every overlay, each at its own place there. One under its C's name
-        alone (a function with 60 Hz numbers) serves every level."""
-        names = set(self.configs[region]["ps2_float"])
-        table = catalogue(DECOMP / ("config" if region == "pal" else "config/us") / "levels/functions.tsv")
-        copies = [{f"func_L{level}_{place:08X}" for level, place in places.items() if level >= 39}
-                  for _, places in table.values()]
-        return set().union(*(c for c in copies if len(c) == len(self.OVERLAYS[region]) and c <= names))
-
-    def test_ps2_float_has_68_distinct_functions_per_overlay(self):
-        for region, overlays in self.OVERLAYS.items():
-            names = self.configs[region]["ps2_float"]
-            self.assertEqual(len(names), len(set(names)))
-            count = Counter(name.split("_")[1] for name in names if name.startswith("func_L"))
-            for level in overlays:
-                self.assertGreaterEqual(count[f"L{level}"], 68)
-        if not (DECOMP / "config/us/levels/functions.tsv").is_file():
-            self.skipTest("rac3-decomp is not checked out")
-        for region, overlays in self.OVERLAYS.items():
-            self.assertEqual(Counter(name.split("_")[1] for name in self.overlay_floats(region)),
-                             {f"L{level}": 68 for level in overlays})
-
-    def test_ps2_float_of_the_executable_is_hand_c_or_has_60_hz_numbers(self):
-        lines = (GAMES / "rac3-pal/mp/pal60_c.tsv").read_text().splitlines()
-        sixty = {"pal": {line.split("\t")[0] for line in lines}}
-        if (DECOMP / "config/us/map.tsv").is_file():
-            sixty["ntsc"] = {us for _, pal, us in self.map_rows() if pal in sixty["pal"]}
-        for region, numbers in sixty.items():
-            tables = [GAMES / f"rac3-{region}/mp/hand/{name}.tsv" for name in ("hand", "units")]
-            hand = {line.split("\t")[0] for table in tables if table.is_file() for line in table.read_text().splitlines()}
-            own = {name for name in self.configs[region]["ps2_float"] if not name.startswith("func_L")}
-            self.assertLessEqual(own, hand | numbers)
-
-    def test_ps2_float_follows_the_catalogue_and_reviewed_twins(self):
-        if not (DECOMP / "config/us/map.tsv").is_file():
-            self.skipTest("rac3-decomp is not checked out")
-        pal = catalogue(DECOMP / "config/levels/functions.tsv")
-        us = catalogue(DECOMP / "config/us/levels/functions.tsv")
-        menu = self.overlay_floats("pal")
-        rows = {name for name, (_, places) in pal.items()
-                if 39 in places and f"func_L39_{places[39]:08X}" in menu}
-        self.assertEqual(len(rows), 68)
-        pairs = {name: us_name for program_name, name, us_name in self.map_rows()
-                 if program_name in ("frontbin", "levels")}
-        hand = json.loads((GAMES / "rac3-ntsc/release/release.json").read_text())
-        for name in rows - pairs.keys():
-            pairs[name] = hand["twins"][name]["is"]
-        # Every map, including 54 and 55, needs its own copy of each selected row.
-        for region, table, names in (("pal", pal, rows), ("ntsc", us, [pairs[name] for name in rows])):
-            expected = {f"func_L{level}_{place:08X}" for name in names
-                        for level, place in table[name][1].items() if level >= 39}
-            self.assertSetEqual(self.overlay_floats(region), expected)
+    def test_every_function_computes_with_the_ees_floats(self):
+        for region in ("pal", "ntsc"):
+            with self.subTest(region=region):
+                self.assertEqual(self.configs[region]["ps2_float"], "every")
 
 
 class MapReferenceRoots(unittest.TestCase):
