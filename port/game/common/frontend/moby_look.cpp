@@ -15,6 +15,7 @@
 #include "common/log.h"
 #include "frontend.h"
 #include "game/common/frontend/moby_reader.h"
+#include "polaris/features/scene/moby_passes.h"
 #include "polaris/features/scene/moby_pose.h"
 
 namespace openrac::frontend {
@@ -246,6 +247,12 @@ void MobyReader::blend(DrawnMoby& d) const {
         // A world moby below full alpha, blended at it.
         d.instance.blend = 1;
         d.instance.tint[3] = static_cast<float>(alpha) / 128.0f;
+    }
+
+    // Blended over, and in the mode that lays its own depth first.
+    if ((mode & g->render.profile->moby_depth_first_mode()) != 0 && !d.own_camera
+        && (d.instance.blend == 1 || d.instance.blend == 3)) {
+        d.instance.blend = scene::kBlendDepthFirst;
     }
 }
 

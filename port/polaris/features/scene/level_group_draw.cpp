@@ -127,12 +127,39 @@ void LevelScene::draw_visible_group(VisibleLayer& drawn, VisibleStep& step, std:
     set_group_uniforms(drawn, step, group);
     group.batch = group_batch(drawn, group);
     group_bindings.stop();
-    draw_group_runs(drawn, step, group);
+
+    // A moby that lays its own depth first takes two draws; the rest one.
+    if (step.effects && group.g.blend == kBlendDepthFirst) {
+        draw_depth_first(drawn, step, group);
+    } else {
+        draw_group_runs(drawn, step, group);
+    }
 
     // Put the scroll back to 0 so the next groups draw unmoved.
     if (group.uv_scrolled) {
         drawn.program->set("class_uv_scroll", 0.0f, 0.0f);
     }
+}
+
+// Draws a group of blend kBlendDepthFirst: its depth alone, then the colour of its nearest faces,
+// every texel in both.
+void LevelScene::draw_depth_first(VisibleLayer& drawn, VisibleStep& step, VisibleGroup& group) {
+    const renderer::Shader& program = *drawn.program;
+    const auto how = step.how;
+
+    program.set("glow_split", 0);
+    program.set("opacity_split", 0);
+    step.how.channels = 0;
+    draw_group_runs(drawn, step, group);
+
+    step.how.channels = how.channels;
+    step.how.depth_write = false;
+    draw_group_runs(drawn, step, group);
+
+    // The step's other groups draw as it was set up.
+    step.how = how;
+    program.set("glow_split", step.moby_step.glow_split);
+    program.set("opacity_split", step.moby_step.opacity_split);
 }
 
 // Whether `step` draws the group; sets which list it draws and its instance count.
@@ -505,7 +532,7 @@ bool LevelScene::step_draws_primitive(
 
     // The effect depth and blend steps partition the same alpha range. Skip ranges which
     // cannot meet the active test instead of drawing and discarding every fragment.
-    if (drawn.mobys && step.effects && group.g.blend != 2
+    if (drawn.mobys && step.effects && group.g.blend != 2 && group.g.blend != kBlendDepthFirst
         && group.g.model < m_moby_vertex_alpha.size()) {
         const auto& resolved =
             drawn.enhanced_materials

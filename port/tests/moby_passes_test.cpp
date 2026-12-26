@@ -94,6 +94,28 @@ void test_opaque_fragments_precede_blended_fragments() {
     }
 }
 
+// A moby that lays its own depth first (Tabora's waterfalls) is drawn in one step of either list,
+// one that writes depth.
+void test_depth_first_mobys_draw_once() {
+    int plain = 0;
+    int split = 0;
+
+    // The list without the opacity split.
+    for (const MobyPassStep& step : kMobyPassSteps) {
+        plain += draws_depth_first(step);
+        CHECK(!draws_depth_first(step) || step.depth_write);
+    }
+
+    // The list with it.
+    for (const MobyPassStep& step : kMobyOpaqueSplitSteps) {
+        split += draws_depth_first(step);
+        CHECK(!draws_depth_first(step) || step.depth_write);
+    }
+
+    CHECK(plain == 1);
+    CHECK(split == 1);
+}
+
 void test_effect_alpha_split_bounds() {
     constexpr float reference = 0.75f;
     const MobyPassStep depth{kMobyEffects, 1, true};
@@ -118,6 +140,7 @@ int main() {
     test_glow_writes_depth_before_the_blended_passes();
     test_the_reference_is_the_moby_test();
     test_opaque_fragments_precede_blended_fragments();
+    test_depth_first_mobys_draw_once();
     test_effect_alpha_split_bounds();
 
     return openrac::test::result();

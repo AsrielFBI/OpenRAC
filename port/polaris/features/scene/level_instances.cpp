@@ -17,6 +17,7 @@
 #include "polaris/core/settings/render_opt.h"
 #include "polaris/features/scene/level_renderer.h"
 #include "polaris/features/scene/level_renderer_internal.h"
+#include "polaris/features/scene/moby_passes.h"
 #include "polaris/gpu/submit.h"
 #include "polaris/gpu/vertex_inputs.h"
 
@@ -266,6 +267,15 @@ std::uint32_t LevelScene::group_key(const Instance& instance) {
            | (instance.hero_shadow_caster ? 1u : 0u);
 }
 
+// Returns the key of the list build_groups puts `instance`, the layer's `n`th, in: its group_key,
+// and its place too for one that lays its own depth first (kBlendDepthFirst), which is drawn whole
+// before the next one, in the game's order.
+std::uint64_t LevelScene::list_key(const Instance& instance, std::size_t n) {
+    const std::uint64_t place = instance.blend == kBlendDepthFirst ? n + 1 : 0;
+
+    return place << 32 | group_key(instance);
+}
+
 const std::vector<Instance>& LevelScene::with_fade_depth(
     const std::vector<Instance>& instances, std::vector<Instance>& out
 ) {
@@ -486,10 +496,10 @@ std::size_t LevelScene::group_instances(const std::vector<Instance>& instances) 
     m_group_of_key.clear();
 
     // Each instance into the list of its key, a new list for a key not seen yet (first-seen order).
-    for (const Instance& instance : instances) {
-        const std::uint32_t key = group_key(instance);
+    for (std::size_t n = 0; n < instances.size(); ++n) {
+        const Instance& instance = instances[n];
 
-        const auto [found, fresh] = m_group_of_key.try_emplace(key, used);
+        const auto [found, fresh] = m_group_of_key.try_emplace(list_key(instance, n), used);
         const std::size_t at = found->second;
 
         // A key not seen yet this call: the next list, made the first time it is needed.
@@ -499,7 +509,7 @@ std::size_t LevelScene::group_instances(const std::vector<Instance>& instances) 
                 m_grouping.emplace_back();
             }
 
-            m_grouping[used++].key = key;
+            m_grouping[used++].key = group_key(instance);
         }
 
         m_grouping[at].instances.push_back(instance_data(instance));

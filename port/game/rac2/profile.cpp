@@ -880,6 +880,10 @@ public:
     // grey and turns green there (func_L00_003CD8E0).
     [[nodiscard]] std::uint32_t moby_glow_word() const override { return 0x78; }
 
+    // MobyProc (0x2A5B84) draws a moby of this mode twice, by the TESTs at 0x263940: 0x52001 (depth
+    // only), then 0x51001 (colour only). Tabora's waterfalls, four tubes in one another, have it.
+    [[nodiscard]] std::uint32_t moby_depth_first_mode() const override { return 0x2000; }
+
     // The update function, the pvars and the rotation (host/play.c MOBY_UPDATE, MOBY_PVARS,
     // MOBY_ROT), where Ratchet & Clank's are +0x74, +0x78 and +0x40.
     [[nodiscard]] std::uint32_t moby_update() const override { return 0x64; }

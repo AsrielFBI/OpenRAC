@@ -239,6 +239,11 @@ inline bool runs_moby_effect_step(const MobyPassStep& step, int blend) {
         return step.depth_write;
     }
 
+    // A moby that lays its own depth first is drawn whole in one step that writes depth.
+    if (blend == kBlendDepthFirst) {
+        return draws_depth_first(step);
+    }
+
     // Additive effects and the billboard's colour-only packet never enter the opaque split.
     return step.glow_split != 1 || (blend != 2 && (blend != 5 || step.opacity_split <= 0));
 }

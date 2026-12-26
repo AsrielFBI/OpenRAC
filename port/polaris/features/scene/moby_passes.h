@@ -27,6 +27,11 @@ enum MobyPass : int {
     kMobyMetal = 4
 };
 
+// Instance::blend of a blended moby that lays its own depth first (Going Commando's mode bit
+// 0x2000): MobyProc draws it whole with TEST 0x52001 (depth only, every texel), then whole again
+// with 0x51001 (colour only), so only its nearest faces blend over what is behind it.
+inline constexpr int kBlendDepthFirst = 7;
+
 // One draw of the mobys' colour passes.
 struct MobyPassStep {
     int pass = kMobySolid;  // the MobyPass drawn
@@ -38,6 +43,12 @@ struct MobyPassStep {
     // 1 keeps only fully opaque fragments. -1 leaves those fragments to the opaque pass.
     int opacity_split = 0;
 };
+
+// Whether `step` draws the mobys that lay their own depth first (kBlendDepthFirst): the one effects
+// step that writes depth and holds the part-transparent texels.
+constexpr bool draws_depth_first(const MobyPassStep& step) {
+    return step.pass == kMobyEffects && step.depth_write && step.opacity_split <= 0;
+}
 
 // Conservative coverage of the fragment shader's two alpha comparisons. Keep ambiguous
 // threshold boundaries, where interpolation and multiplication may round differently.

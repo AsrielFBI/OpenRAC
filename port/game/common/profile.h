@@ -315,6 +315,10 @@ public:
     // mode has bit 0x10 (MobyProc's glow list).
     [[nodiscard]] virtual std::uint32_t moby_glow_word() const { return 0x90; }
 
+    // Returns the mode bit (+0x34) with which MobyProc lays a blended moby's own depth before its
+    // colour; 0 for a game not known to have one.
+    [[nodiscard]] virtual std::uint32_t moby_depth_first_mode() const { return 0; }
+
     // Returns where a moby keeps its update function's address, its pvars' address and its
     // rotation (three floats). The debug overlay's moby inspector and the moby log read them.
     [[nodiscard]] virtual std::uint32_t moby_update() const { return 0x74; }

@@ -770,6 +770,7 @@ private:
     );
     // build_groups' parts, also for set_instances' in-place path.
     static std::uint32_t group_key(const Instance& instance);
+    static std::uint64_t list_key(const Instance& instance, std::size_t n);
     InstanceData instance_data(const Instance& instance) const;
     bool single_joint_candidate(const Instance& instance) const;
     static void pad_bounds(CasterBounds& bounds);
@@ -1044,7 +1045,7 @@ private:
 
     std::vector<InstanceGroup> m_grouping;  // The first `used` are this call's lists.
     // Each key's list in m_grouping during a build_groups call, for a lookup by hash.
-    std::unordered_map<std::uint32_t, std::size_t> m_group_of_key;
+    std::unordered_map<std::uint64_t, std::size_t> m_group_of_key;
 
     MobyLayout m_moby_layout;  // The mobys' last grouping.
     // Kept when a sole joint can be folded into a matrix, so palette-only updates stay valid.
@@ -1607,6 +1608,7 @@ private:
     void draw_step_groups(VisibleLayer& drawn, VisibleStep& step);
     // Draws group `gi` when `step` takes it.
     void draw_visible_group(VisibleLayer& drawn, VisibleStep& step, std::size_t gi);
+    void draw_depth_first(VisibleLayer& drawn, VisibleStep& step, VisibleGroup& group);
     // Whether `step` draws the group; sets its list and instance count.
     bool admits_visible_group(
         VisibleLayer& drawn, const VisibleStep& step, VisibleGroup& group
