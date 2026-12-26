@@ -94,6 +94,10 @@
 #define CRANK_FOE 4.5f
 #define CRANK_PRESS 3
 #define CRANK_EVERY 40
+/* How long a bot turns a wheel that comes no nearer to its team's end, and how much is nearer. A
+ * wheel at its end lets go of the hero after about a second. */
+#define CRANK_IDLE (3 * MIND_SECOND)
+#define CRANK_STEP 0.001f
 
 /* How often a bot with nothing to do goes where the radar shows a foe, and how wrong it reads it. */
 #define RADAR_CHANCE 0.8f
@@ -161,6 +165,11 @@ static struct {
     int pad_count;
     unsigned closed_until[NODES_MOST]; /* A node no way led to is left alone until then. */
     unsigned looked;
+
+    gaddr wheel;       /* The wheel it turned last. */
+    unsigned wheel_at; /* The last tick it had that wheel. */
+    float wheel_left;  /* The least that was left to turn, 0 to 1. */
+    int wheel_idle;    /* The ticks it turned without getting nearer. */
 
     struct mp_nav_point way[MP_NAV_POINTS];
     int length, at;
@@ -281,6 +290,7 @@ static void watch_ground(void) {
 static void leap_end(gaddr moby, float out[3]) {
     const int box = GREF(int32_t, variables(moby) + LEAP_BOX);
     const int target = GREF(int32_t, variables(moby) + LEAP_TARGET);
+
     const gaddr aim =
         target >= 0 ? mp_map_moby(openrac_game_loaded_overlay(), (unsigned)target, 0) : 0;
     const gaddr boxes = GREF(gaddr, OPENRAC_LDATA(39, LEVEL_BOXES));
@@ -331,6 +341,7 @@ static void offer_pads(void) {
     /* Each pad becomes a way of the graph. */
     for (int i = 0; i < go.pad_count; i++) {
         const gaddr moby = go.pads[i];
+
         struct mp_nav_link* link = &links[count];
 
         mind_read_place(moby + MOBY_POSITION, link->from);
@@ -704,6 +715,29 @@ static gaddr free_crank(int i) {
     return node_owner(go.nodes[i]) != mind.team && mind.tick >= go.closed_until[i] ? crank : 0;
 }
 
+/* Returns the node that wheel `crank` belongs to, or -1. */
+static int node_of_crank(gaddr crank) {
+    /* Each node knows its wheel. */
+    for (int i = 0; i < go.node_count; i++) {
+        /* This is its node. */
+        if (node_crank(go.nodes[i]) == crank) {
+            return i;
+        }
+    }
+
+    return -1;
+}
+
+/* Leaves the node of the task's wheel alone for a while. */
+static void close_node(void) {
+    const int node = node_of_crank(mind.object);
+
+    /* The wheel has a node on every map. */
+    if (node >= 0) {
+        go.closed_until[node] = mind.tick + mind_ticks(40, 80);
+    }
+}
+
 /* Siege: the nearest node that is not the team's and has no friend nearer; then the base. */
 static int think_siege(void) {
     float least = INFINITY, place[3];
@@ -783,6 +817,7 @@ static int think_node(const float flag[3]) {
         mind_read_place(crank + MOBY_POSITION, place);
 
         const float detour = mind_distance(mind.at, place) + mind_distance(place, flag) - straight;
+
         const float cost = detour * mind_whim(crank) + friends_there(place)
                            + (crank == mind.object ? -20.0f : 0.0f);
 
@@ -1040,6 +1075,7 @@ static int think_things(void) {
 
         /* Whoever has the first gun only takes what is near, whatever it likes. */
         const float whim = mind_whim(go.things[i]);
+
         const float left = worth * (worth == FIRST_WEAPON_WORTH ? 0.75f + 0.25f * whim : whim)
                            - way_cost(place) - 2.0f * fabsf(place[2] - mind.at[2])
                            - 0.3f * friends_there(place) - guards_there(place);
@@ -1147,13 +1183,90 @@ static void think(void) {
 
 /* ---- What a task does ---- */
 
+/* Returns 1 when the bot has the wheel `crank`. */
+static int has_wheel(gaddr crank) {
+    const gaddr vars = crank != 0 ? variables(crank) : 0;
+
+    return vars != 0 && GREF(int32_t, vars + CRANK_HOLDER) == mind.slot;
+}
+
+/* Presses the wrench's button now and then: it takes the wrench out, takes a wheel, and lets go of
+ * one (seen in game code: crank_update). */
+static void press_wrench(void) {
+    mind.wrench = mind.tick % CRANK_EVERY < CRANK_PRESS;
+}
+
+/* Lets go of a wheel that is not the task's: the hero could not walk away from it. */
+static void leave_wheel(void) {
+    /* Only one of them can be in its hands. */
+    for (int i = 0; i < go.node_count; i++) {
+        const gaddr crank = node_crank(go.nodes[i]);
+
+        /* It has this one, and something else to do. */
+        if (has_wheel(crank) && (mind.task != TASK_CRANK || mind.object != crank)) {
+            press_wrench();
+        }
+    }
+}
+
+/* Returns 1 when the wheel the bot holds has not come nearer to its team's end for a while. */
+static int wheel_is_stuck(float progress) {
+    /* Team 0 turns a wheel down to 0, the other one up to 1 (seen in game code: crank_net_event,
+     * node_crank_poll). */
+    const float left = mind.team == 0 ? progress : 1.0f - progress;
+    const int again = mind.tick != go.wheel_at + 1;
+
+    /* Another wheel, or a foe turned it back before the bot took it again. */
+    if (mind.object != go.wheel || (again && left > go.wheel_left + CRANK_STEP)) {
+        go.wheel = mind.object;
+        go.wheel_left = left;
+        go.wheel_idle = 0;
+    }
+
+    go.wheel_at = mind.tick;
+    go.wheel_idle++;
+
+    /* The wheel turns. */
+    if (left < go.wheel_left - CRANK_STEP) {
+        go.wheel_left = left;
+        go.wheel_idle = 0;
+    }
+
+    return go.wheel_idle > CRANK_IDLE;
+}
+
 /* Takes a node: to the crank, the wrench out, a press, and the stick held while it turns. */
 static void turn_crank(void) {
-    const gaddr vars = variables(mind.object);
-    const int holder = vars != 0 ? GREF(int32_t, vars + CRANK_HOLDER) : -1;
+    const int held = has_wheel(mind.object);
+    const int node = node_of_crank(mind.object);
+
+    /* A wheel that does not turn is no use: another node is, or a fight. */
+    if (held && wheel_is_stuck(GREF(float, variables(mind.object) + CRANK_PROGRESS))) {
+        go.wheel = 0;
+        close_node();
+    }
+
+    /* The bot gave this one up: it lets go, and the task is over. */
+    if (node >= 0 && mind.tick < go.closed_until[node]) {
+        mind.task_until = 0;
+
+        /* The task ends with free hands. */
+        if (held) {
+            press_wrench();
+            mind.task_until = mind.tick + MIND_SECOND;
+        }
+
+        return;
+    }
+
+    /* The team has the node, so its full wheel is not taken again. */
+    if (node >= 0 && !held && node_owner(go.nodes[node]) == mind.team) {
+        mind.task_until = 0;
+        return;
+    }
 
     /* The bot has it: any steady stick turns the wheel. */
-    if (holder == mind.slot) {
+    if (held) {
         mind.move[0] = cosf(mind.yaw);
         mind.move[1] = sinf(mind.yaw);
         mind.fire = 0;
@@ -1173,7 +1286,7 @@ static void turn_crank(void) {
     mind.look_tense = 1;
     mind.fire = 0;
 
-    mind.wrench = mind.tick % CRANK_EVERY < CRANK_PRESS;
+    press_wrench();
 
     /* A small push turns the body to the wheel. */
     const float x = mind.goal[0] - mind.at[0], y = mind.goal[1] - mind.at[1];
@@ -1290,14 +1403,7 @@ void mind_goal(void) {
 
     /* A node out of reach is tried again later: the graph may know more by then. */
     if (go.lost && mind.task == TASK_CRANK) {
-        /* The node this wheel belongs to. */
-        for (int i = 0; i < go.node_count; i++) {
-            /* The node the wheel belongs to. */
-            if (node_crank(go.nodes[i]) == mind.object) {
-                go.closed_until[i] = mind.tick + mind_ticks(40, 80);
-            }
-        }
-
+        close_node();
         go.lost = 0;
         mind.task_until = 0;
     }
@@ -1332,6 +1438,8 @@ void mind_goal(void) {
 
             break;
     }
+
+    leave_wheel();
 
     /* A bot that walks looks where it goes. */
     if (hypotf(mind.move[0], mind.move[1]) > 0.1f) {
