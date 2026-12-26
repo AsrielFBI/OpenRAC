@@ -47,8 +47,8 @@ decompilation.
 6. **Versioned, refused rather than guessed.** An interface version the port
    does not have, another game or disc, a platform the mod has no library
    for, a missing dependency or a conflict: the mod is not loaded, the game
-   starts without it, the log and `status.json` say why, and the launcher shows
-   it beside the mod.
+   starts without it, the log and `status.json` say why, a card in the game names
+   it, and the launcher shows it beside the mod.
 7. **A crash names the mods.** The session log's header lists the mods
    loaded, and a crash report lists them and names the one whose code was
    running where the address lets the port tell (section 7).

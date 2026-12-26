@@ -782,6 +782,41 @@ void refused_before_opening(const fs::path& plugins) {
     install(plugins, "b", OPENRAC_TEST_MOD_B);
 }
 
+// Checks the card that tells the player which mods did not load: none when all did, the reason for
+// one, the names for several (an id where no manifest gives a name), and reset takes it away.
+void not_loaded_is_said_in_the_game(const fs::path& plugins) {
+    mods::take_mod_cards();
+    write(plugins / "plugins.json", R"({"format": 1, "mods": [{"id": "test-a"}]})");
+    CHECK(mods::load(host(plugins)) == "test-a 1.0.0");
+    CHECK(!mods::mod_cards_pending());
+    mods::reset();
+
+    write(plugins / "plugins.json", R"({"format": 1, "mods": [
+        {"id": "test-a", "settings": {"behaviour": "fail"}}]})");
+    mods::load(host(plugins));
+    std::vector<mods::ModCard> cards = mods::take_mod_cards();
+
+    CHECK(
+        cards.size() == 1 && cards[0].title == "Test did not load"
+        && cards[0].text == status_of(plugins, "test-a").second && !cards[0].text.empty()
+        && cards[0].icon == OPENRAC_CARD_WARNING && cards[0].seconds > 0.0
+    );
+    mods::reset();
+    cards = mods::take_mod_cards();
+    CHECK(cards.size() == 1 && cards[0].id == "mods.not_loaded" && cards[0].title.empty());
+
+    write(plugins / "plugins.json", R"({"format": 1, "mods": [
+        {"id": "test-a", "settings": {"behaviour": "fail"}}, {"id": "test-c"}]})");
+    mods::load(host(plugins));
+    cards = mods::take_mod_cards();
+    CHECK(
+        cards.size() == 1 && cards[0].title == "2 mods did not load"
+        && cards[0].text == "Test, test-c"
+    );
+    mods::reset();
+    mods::take_mod_cards();
+}
+
 // Checks that purist mode and a missing list load no mod.
 void purist_and_no_list(const fs::path& plugins) {
     mods::Host h = host(plugins);
@@ -4432,6 +4467,7 @@ void run_the_load_and_call_tests(const fs::path& plugins, const fs::path& dir) {
     refused_before_opening(plugins);
     purist_and_no_list(plugins);
     a_library_of_another_id(plugins);
+    not_loaded_is_said_in_the_game(plugins);
     an_installed_launchers_layout(dir);
     an_old_name_still_binds(plugins);
     input_reaches_the_mod(plugins);

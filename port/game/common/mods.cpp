@@ -2806,6 +2806,45 @@ std::string session_line(const std::vector<Outcome>& outcomes, std::size_t built
     return line;
 }
 
+// A mod that did not load, as the player reads it.
+struct NotLoaded {
+    std::string name;    // Its manifest's name; its id when that did not read.
+    std::string reason;  // Why, as status.json says it.
+};
+
+// Tells the player which mods did not load: one card for all of them, over the first pictures.
+void show_not_loaded(const std::vector<NotLoaded>& mods) {
+    // Every mod loaded: nothing to say.
+    if (mods.empty()) {
+        return;
+    }
+
+    // Long enough to read a reason; the launcher's Mods page keeps it.
+    ModCard card{
+        .id = "mods.not_loaded",
+        .title = mods[0].name + " did not load",
+        .text = mods[0].reason,
+        .icon = OPENRAC_CARD_WARNING,
+        .seconds = 12.0,
+    };
+
+    // Several share the card: their names, as their reasons would not fit.
+    if (mods.size() > 1) {
+        card.title = std::format("{} mods did not load", mods.size());
+        card.text.clear();
+
+        // The names, a comma between each.
+        for (const NotLoaded& m : mods) {
+            card.text += (card.text.empty() ? "" : ", ") + m.name;
+        }
+    }
+
+    const std::lock_guard<std::mutex> lock(g_notice_lock);
+
+    g_cards_up.insert(card.id);
+    g_card_changes.push_back(std::move(card));
+}
+
 // Plans the `enabled` mods of `folder` for `host`'s game and loads those the plan lets through, in
 // the list's order. Adds what came of each to `outcomes`.
 void load_enabled(
@@ -2829,6 +2868,7 @@ void load_enabled(
             return fs::is_regular_file(folder / id / fs::path(path), e);
         });
     std::vector<std::string> not_loaded;  // refused or failed here: what requires them goes too
+    std::vector<NotLoaded> told;          // the same, for the player
 
     // In the list's order, where a mod's requirements come before it.
     for (std::size_t i = 0; i < enabled.size(); ++i) {
@@ -2838,10 +2878,15 @@ void load_enabled(
         if (o.state != "loaded") {
             not_loaded.push_back(o.id);
             log::warn("mod {} not loaded: {}", o.id, o.reason);
+            const std::string& name = enabled[i].manifest.name;
+
+            told.push_back({name.empty() ? o.id : name, o.reason});
         }
 
         outcomes.push_back(std::move(o));
     }
+
+    show_not_loaded(told);
 }
 
 }  // namespace
