@@ -1115,6 +1115,26 @@ class NativePipeline(unittest.TestCase):
         self.assertFalse(records[0]['verified'])
         self.assertTrue(records[1]['verified'])
 
+    def test_refused_levels_say_what_to_do(self):
+        manifest = self.levels[0]/'manifest.json'
+        document = json.loads(manifest.read_text())
+        for number, advice in ((999, 'update OpenRAC'), (3, 'read the levels from the disc again')):
+            manifest.write_text(json.dumps(dict(document, format=number)))
+            self.assertIn(advice, self.run_bake(success=False).stdout)
+        manifest.unlink()
+        self.assertIn('has no manifest.json: read the levels from the disc again',
+                      self.run_bake(success=False).stdout)
+        manifest.write_text(json.dumps(document))
+        moved = self.root/'moved'
+        self.levels[0].rename(moved)
+        try:
+            self.levels[0].symlink_to(moved, target_is_directory=True)
+        except OSError:
+            self.skipTest('this system does not allow symbolic links')
+        result = self.run_bake(success=False)
+        self.assertIn('is a link to', result.stdout)
+        self.assertIn('give --levels-dir the folder that holds the real levels', result.stdout)
+
     def test_resume_and_interrupted_installation_retain_verified_grids(self):
         self.run_bake()
         final = self.cache/'level_00'

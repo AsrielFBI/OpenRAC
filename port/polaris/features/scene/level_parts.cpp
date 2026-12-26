@@ -469,12 +469,12 @@ bool read_destructible_scenery(LevelLoad& load) {
 }
 
 bool format_read(int format, const fs::path& dir, std::string& error) {
-    // Newer levels than the game: the game is the old part, and reading the levels again would not
-    // help.
+    // Newer levels than the program (a game, the viewer or the baker): the program is the old part,
+    // and reading the levels again would not help.
     if (format > kManifestFormatNewest) {
         error = std::format(
-            "{}: manifest format {}, newer than this game "
-            "reads ({}): build the game again",
+            "{}: manifest format {}, newer than this program "
+            "reads ({}): update OpenRAC, or build this program again",
             dir.string(),
             format,
             kManifestFormatNewest
@@ -482,12 +482,14 @@ bool format_read(int format, const fs::path& dir, std::string& error) {
         return false;
     }
 
-    // Older levels than this viewer reads.
+    // Older levels than this program reads.
     if (format < kManifestFormat) {
         error = std::format(
-            "{}: manifest format {} (this viewer reads {})",
+            "{}: manifest format {}, older than this program "
+            "reads ({} to {}): read the levels from the disc again",
             dir.string(),
             format,
+            kManifestFormat,
             kManifestFormatNewest
         );
         return false;

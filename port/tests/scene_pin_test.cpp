@@ -138,6 +138,7 @@ std::string replaced(std::string text, std::string_view from, std::string_view t
 
     // Error messages use native path separators.
     std::replace(text.begin(), text.end(), '\\', '/');
+
     return text;
 }
 
@@ -803,9 +804,10 @@ constexpr std::string_view kLevelMaterialsPin =
     "14 16 17 18 17 19 18 20 21 22 21 23 22 24 25 26 25 27 26 28 29 30 29 31 30 32 33 34 33 35 "
     "34 36 37 38 37 39 38 40 41 42 43 \n"
     "bad emission false 'DIR/bad.gltf: probe emission requires untransformed TEXCOORD_0'\n"
-    "format 3 terrain.gltf false 'DIR: manifest format 3 (this viewer reads 26)' models 0\n"
-    "format 27 terrain.gltf false 'DIR: manifest format 27, newer than this game reads (26): "
-    "build the game again' models 0\n"
+    "format 3 terrain.gltf false 'DIR: manifest format 3, older than this program reads (4 to 26): "
+    "read the levels from the disc again' models 0\n"
+    "format 27 terrain.gltf false 'DIR: manifest format 27, newer than this program reads (26): "
+    "update OpenRAC, or build this program again' models 0\n"
     "format 26 terrain.gltf true '' models 1\n"
     "format 24 terrain.gltf true '' models 1\n"
     "format 4 none.gltf false 'cannot read glTF DIR/none.gltf' models 0\n"
@@ -1889,11 +1891,13 @@ void test_camera_walls() {
 
     error.clear();
     const auto missing = scene::load_camera_walls(dir / "none.glb", error);
+
     text +=
         std::format("missing {} '{}'\n", missing != nullptr, replaced(error, dir.string(), "DIR"));
     write_text(dir / "broken.glb", "{not gltf");
     error.clear();
     const auto broken = scene::load_camera_walls(dir / "broken.glb", error);
+
     text +=
         std::format("broken {} '{}'\n", broken != nullptr, replaced(error, dir.string(), "DIR"));
     fs::remove_all(dir);

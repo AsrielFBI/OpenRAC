@@ -449,7 +449,7 @@ int check_levels(const fs::path& levels, const fs::path& mods) {
         if (!scene::load_level(dir, level, error, {.edited = edited})) {
             log::error("level {:02d}: {}", id, error);
             ++bad;
-            newer += error.find("newer than this game") != std::string::npos;
+            newer += error.find("newer than this program") != std::string::npos;
             continue;
         }
 
