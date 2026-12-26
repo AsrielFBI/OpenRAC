@@ -508,6 +508,13 @@ void open_session(int argc, char** argv) {
     log::header(std::format("command   {}", command_line(argc, argv)));
     log::header(std::format("log       {}", level));
     log::header("=========================");
+
+    // A debugging variable of another game's changes nothing here, which looks like a fault of it.
+    for (const env::Var var : env::ignored_by(openrac_game.game)) {
+        const env::Variable& row = env::variable(var);
+
+        log::warn("{} does nothing in this game, only in {}", row.name, row.games);
+    }
 }
 
 // The keyboard and mouse as a mod reads them (openrac_mod.h's openrac_input), from the frontend's

@@ -398,6 +398,10 @@ Every variable on this page has a row in the port's table of them,
 holds when it is unset. The port's `env` test fails when this page and the table do not name the
 same variables, so a new variable gets a row in both.
 
+Some variables are read by one game's code only, such as `OPENRAC_CAMERA` (Ratchet & Clank). Their
+rows in the table name the games, and another game started with one says in its log that it does
+nothing there.
+
 | Variable | Value | What it does | Read in |
 | --- | --- | --- | --- |
 | `OPENRAC_OVERLAY` | `1`, or a list of `frame`, `renderer`, `memory`, `mobys`, `game`, `shaders`, `all`, `inspect`, `labels`, `memview`, `wireframe`, `picker`, `meat-proxy-review` | Shows the overlay from the start (`0`: off). Section names open those sections. `inspect` selects the hero and opens the moby inspector, `labels` names the mobys, `memview` opens the memory viewer, `wireframe` draws in lines, and `picker` enables click selection and its JSON report. With developer mode, `meat-proxy-review` opens the independent review window. Used alone, it keeps the F3 overlay closed. | `port/game/common/debug_overlay.cpp` |
@@ -611,7 +615,7 @@ These variables are read by `openrac-<game>` at run time. Unless said otherwise,
 | `OPENRAC_DEPTH_REUSE_OFF` | any (set) | Profiling reference: the GTAO prepass's depth is discarded before the world's colour pass instead of being reused. | `port/polaris/core/renderer.cpp` |
 | `OPENRAC_RENDER_THREAD` | `0` disables | Vulkan worker for world recording, movie uploads, overlay draws and presentation, enabled by default with one world snapshot in flight. Mods that declare native Vulkan access or use legacy mod views force the game-thread path. Set to `0` to use the game thread for any Vulkan session. | `port/game/common/frontend/interpolation.cpp` |
 | `OPENRAC_ADPF_OFF` | any (set) | Android: turns off the performance hint (ADPF) so a diagnostics recording can be compared with and without it. | `port/platform/performance_hint.cpp` |
-| `OPENRAC_CAMERA` | `X,Y,Z,FX,FY,FZ`, or `cN@X,...;cN@X,...` | Forces the camera's eye and forward (as the debug drawer shows them) before every view build. No roll. The list form holds each view from N window frames after control. Debugging only: the game's logic reads the camera too. Routes: a step's `camera`. | `port/game/rac1/host/camera_override.c` |
+| `OPENRAC_CAMERA` | `X,Y,Z,FX,FY,FZ`, or `cN@X,...;cN@X,...` | Ratchet & Clank: forces the camera's eye and forward (as the debug drawer shows them) before every view build. No roll. The list form holds each view from N window frames after control. Debugging only: the game's logic reads the camera too. Routes: a step's `camera`. | `port/game/rac1/host/camera_override.c` |
 | `OPENRAC_CAMERA_INSTANCE_CULL_OFF` | any (set) | Profiling reference: camera culling of aggregate groups only, with no per-instance frustum planes. | `port/polaris/features/scene/level_layer_cull.cpp` |
 | `OPENRAC_CAMERA_LATCH_LOG` | any (set) | Logs each tick's camera turn and the camera latch's guess for it ([SETTINGS.md](SETTINGS.md#the-camera-between-ticks)). | `port/game/common/frontend/camera_latch.cpp` |
 | `OPENRAC_HERO_SHADOW` | any (set) | Enables the separate Ratchet map independently; also enabled automatically with sun cascades. Main light grounded, downward cue airborne. See [hero shadow](../../port/polaris/enhanced/docs/RAC1_HERO_SHADOW.md). | `port/game/common/frontend/world.cpp` |

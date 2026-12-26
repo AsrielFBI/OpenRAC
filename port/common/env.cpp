@@ -6,6 +6,7 @@
 
 #include "common/env.h"
 
+#include <algorithm>
 #include <array>
 #include <cassert>
 #include <cstddef>
@@ -23,7 +24,8 @@ constexpr int kHexBase = 16;
 
 // Every variable the port reads, in the order of Var. The descriptions are the short form of
 // DEBUGGING.md's rows, which say more.
-// clang-format off: one variable per row: its names, then how it is read, then what it does.
+// clang-format off: one variable per row: its names, then how it is read, then what it does, then the
+// games that read it when only some do.
 constexpr std::array<Variable, kVariableCount> kVariables = {{
     {Var::AdpfOff, "OPENRAC_ADPF_OFF",
      Kind::Flag, Truth::Set, "off",
@@ -33,7 +35,8 @@ constexpr std::array<Variable, kVariableCount> kVariables = {{
      "moby animation; 0 draws every moby in its bind pose"},
     {Var::AnimTrace, "OPENRAC_ANIM_TRACE",
      Kind::Flag, Truth::Set, "off",
-     "each co-op figure's animation as it is posed, on stderr (ATRACE F lines)"},
+     "each co-op figure's animation as it is posed, on stderr (ATRACE F lines)",
+     "rac1"},
     {Var::AsrQuality, "OPENRAC_ASR_QUALITY",
      Kind::Text, Truth::NotAFlag, "quality",
      "Arm ASR's shader quality: quality, balanced or performance"},
@@ -67,7 +70,8 @@ constexpr std::array<Variable, kVariableCount> kVariables = {{
     {Var::Camera, "OPENRAC_CAMERA",
      Kind::Text, Truth::NotAFlag, "the game's",
      "X,Y,Z,FX,FY,FZ: the camera's eye and forward written over the game's before each view build; "
-     "or cN@X,...;cN@X,...: each view held from N window frames after control (rac1)"},
+     "or cN@X,...;cN@X,...: each view held from N window frames after control (rac1)",
+     "rac1"},
     {Var::CameraInstanceCullOff, "OPENRAC_CAMERA_INSTANCE_CULL_OFF",
      Kind::Flag, Truth::Set, "off",
      "profiling reference: aggregate-group camera culling"},
@@ -86,13 +90,16 @@ constexpr std::array<Variable, kVariableCount> kVariables = {{
     {Var::CollCheck, "OPENRAC_COLL_CHECK",
      Kind::Integer, Truth::NotAFlag, "off",
      "N: each collision query also runs the kernel's own instructions and differences go to "
-     "stderr; all memory compared every Nth query (1: never)"},
+     "stderr; all memory compared every Nth query (1: never)",
+     "rac1"},
     {Var::CollCheckPrint, "OPENRAC_COLL_CHECK_PRINT",
      Kind::Integer, Truth::NotAFlag, "400",
-     "how many [coll-check] difference lines are printed"},
+     "how many [coll-check] difference lines are printed",
+     "rac1"},
     {Var::CollTrace, "OPENRAC_COLL_TRACE",
      Kind::Flag, Truth::Set, "off",
-     "collision queries and hits by kind, totals on stderr every 2000 queries"},
+     "collision queries and hits by kind, totals on stderr every 2000 queries",
+     "rac1"},
     {Var::ControlFrames, "OPENRAC_CONTROL_FRAMES",
      Kind::Integer, Truth::NotAFlag, "never",
      "the run ends this many frames after the player gets control"},
@@ -253,7 +260,8 @@ constexpr std::array<Variable, kVariableCount> kVariables = {{
      "each tick that took over 1.25 tick times, in the log"},
     {Var::HitLog, "OPENRAC_HIT_LOG",
      Kind::Flag, Truth::Set, "off",
-     "each hit sphere with a template, and the mobys it listed, on stderr"},
+     "each hit sphere with a template, and the mobys it listed, on stderr",
+     "rac1"},
     {Var::IdentityKey, "OPENRAC_IDENTITY_KEY",
      Kind::Text, Truth::NotAFlag, "none",
      "this installation's key for co-op bans, set by the launcher (openrac_api.identity_key)"},
@@ -265,7 +273,8 @@ constexpr std::array<Variable, kVariableCount> kVariables = {{
      "the hero is put back at full health each tick"},
     {Var::ItemsDebug, "OPENRAC_ITEMS_DEBUG",
      Kind::Flag, Truth::UnlessZero, "off",
-     "what the hero and each co-op figure hold and the shots they fire, on stderr"},
+     "what the hero and each co-op figure hold and the shots they fire, on stderr",
+     "rac1"},
     {Var::Keys, "OPENRAC_KEYS",
      Kind::Text, Truth::NotAFlag, "none",
      "FRAME[+HELD]:ACTION,... or @FILE: scripted keys, held keys, pointer movement and wheel"},
@@ -283,7 +292,8 @@ constexpr std::array<Variable, kVariableCount> kVariables = {{
      "the log's level: verbose or debug"},
     {Var::MapWatch, "OPENRAC_MAP_WATCH",
      Kind::Flag, Truth::Set, "off",
-     "rac2 NTSC v1.01: logs a level's map run list and the first frame it is damaged (T-41)"},
+     "rac2 NTSC v1.01: logs a level's map run list and the first frame it is damaged (T-41)",
+     "rac2"},
     {Var::MeatProxyReview, "OPENRAC_MEAT_PROXY_REVIEW",
      Kind::Path, Truth::NotAFlag, "meat-proxy-review.json in the system temp folder",
      "JSON task queue and saved feedback for the developer review panel"},
@@ -293,7 +303,8 @@ constexpr std::array<Variable, kVariableCount> kVariables = {{
     {Var::MobyExtra, "OPENRAC_MOBY_EXTRA",
      Kind::Integer, Truth::NotAFlag, "none",
      "Going Commando: N more spare moby slots (at most 1,024) in every level loaded, as a mod's "
-     "moby_pool_raise asks; a mod's own request wins"},
+     "moby_pool_raise asks; a mod's own request wins",
+     "rac2"},
     {Var::MobyLog, "OPENRAC_MOBY_LOG",
      Kind::Text, Truth::NotAFlag, "none",
      "N[:RADIUS]: every N ticks, the mobys near the hero, in the log"},
@@ -348,16 +359,19 @@ constexpr std::array<Variable, kVariableCount> kVariables = {{
     {Var::PickTrace, "OPENRAC_PICK_TRACE",
      Kind::Text, Truth::NotAFlag, "off",
      "1 or ITEM,...: Going Commando's widened target picks that took an enemy off screen, on "
-     "stderr; the items listed widened as if a mod asked"},
+     "stderr; the items listed widened as if a mod asked",
+     "rac2"},
     {Var::PlainServer, "OPENRAC_PLAIN_SERVER",
      Kind::Text, Truth::NotAFlag, "none",
      "One private HOST:PORT explicitly configured for legacy clear text"},
     {Var::PlayTrace, "OPENRAC_PLAY_TRACE",
      Kind::Text, Truth::NotAFlag, "off",
-     "WHAT,...: Going Commando's play calls run without a mod, on stderr (PTRACE lines)"},
+     "WHAT,...: Going Commando's play calls run without a mod, on stderr (PTRACE lines)",
+     "rac2 rac3"},
     {Var::PlayTraceSave, "OPENRAC_PLAY_TRACE_SAVE",
      Kind::Path, Truth::NotAFlag, "none",
-     "the file OPENRAC_PLAY_TRACE's capture writes its save to"},
+     "the file OPENRAC_PLAY_TRACE's capture writes its save to",
+     "rac2"},
     {Var::Press, "OPENRAC_PRESS",
      Kind::Text, Truth::NotAFlag, "none",
      "FRAME:MASK:FRAMES[:LX:LY[:RX:RY]],...: pad buttons on port 0 by script"},
@@ -638,7 +652,8 @@ constexpr std::array<Variable, kVariableCount> kVariables = {{
      "the first 32 SIF binds and calls, on stderr"},
     {Var::TraceThreads, "OPENRAC_TRACE_THREADS",
      Kind::Flag, Truth::Set, "off",
-     "every start, end and change of a game's thread, on stderr"},
+     "every start, end and change of a game's thread, on stderr",
+     "rac5"},
     {Var::TraceWad, "OPENRAC_TRACE_WAD",
      Kind::Flag, Truth::Set, "off",
      "each WAD decompression, on stderr"},
@@ -810,6 +825,43 @@ std::optional<Var> find(std::string_view name) {
     }
 
     return std::nullopt;
+}
+
+bool read_by(const Variable& row, std::string_view game) {
+    std::string_view rest = row.games;
+
+    // No games named: the shared code reads it.
+    if (rest.empty()) {
+        return true;
+    }
+
+    // One name each turn, compared whole; ends after the last.
+    while (!rest.empty()) {
+        const std::size_t end = std::min(rest.find(' '), rest.size());
+
+        // The game is among them.
+        if (rest.substr(0, end) == game) {
+            return true;
+        }
+
+        rest.remove_prefix(std::min(end + 1, rest.size()));
+    }
+
+    return false;
+}
+
+std::vector<Var> ignored_by(std::string_view game) {
+    std::vector<Var> ignored;
+
+    // Every row whose variable is set to something, for other games only.
+    for (const Variable& row : kVariables) {
+        // A script turns a variable off by setting it to the empty string.
+        if (!read_by(row, game) && !value(row.var).value_or("").empty()) {
+            ignored.push_back(row.var);
+        }
+    }
+
+    return ignored;
 }
 
 std::optional<std::string_view> value(Var var) {

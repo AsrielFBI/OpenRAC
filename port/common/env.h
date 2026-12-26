@@ -23,6 +23,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace openrac::env {
 
@@ -288,6 +289,9 @@ struct Variable {
     Truth truth;                   // For a flag, which values turn it on; NotAFlag otherwise.
     std::string_view when_unset;   // What holds when it is unset, in words ("off", "1024").
     std::string_view description;  // What it does, in one line.
+    // The games that read it, by their short names with a space between ("rac2 rac3"); empty when
+    // the port's shared code reads it, or when it is set for every game whether read or not.
+    std::string_view games = {};
 };
 
 // Returns every variable, in the table's order, for listing them and checking the table.
@@ -300,6 +304,14 @@ struct Variable {
 // table has no such variable. For the C entry point (openrac/host_env.h), which names variables by
 // their strings; C++ names them by their Var.
 [[nodiscard]] std::optional<Var> find(std::string_view name);
+
+// Returns whether the game `game` (its short name, "rac2") reads the variable of `row`: always when
+// the row names no games.
+[[nodiscard]] bool read_by(const Variable& row, std::string_view game);
+
+// Returns the variables that are set, to more than the empty string, and that `game` does not read
+// (read_by), in the table's order: they do nothing in this run, which its log says.
+[[nodiscard]] std::vector<Var> ignored_by(std::string_view game);
 
 // Returns the value `var` was set to, or nothing when it is unset. The view stays valid for the
 // life of the program, and its data() ends in a NUL, so it can be handed to C as a string.
