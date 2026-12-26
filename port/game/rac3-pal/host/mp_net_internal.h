@@ -751,6 +751,7 @@ struct net_dme_state {
     int connected, joined, join_due, error;
     int heroes_ready, held_start;
     int playing; /* The match on this map has started here. */
+    int running; /* The map runs its AI units, so it has seen all its heroes (mp_fixes.c). */
 
     /* The next host frame after an extended score block must be its
      * channel 5 end. Scoped to one match of this DME generation. */

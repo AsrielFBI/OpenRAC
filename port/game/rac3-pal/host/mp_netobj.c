@@ -434,6 +434,7 @@ int mp_net_obj_reconcile(void) {
 
         dme.heroes_ready = 0;
         dme.playing = 0;
+        dme.running = 0;
         return 0;
     }
 
@@ -495,8 +496,10 @@ int mp_net_obj_reconcile(void) {
         }
     }
 
-    /* The game starts once it has as many heroes as this says. Later it only counts the players. */
-    const int players_here = dme.playing ? count + loading : count;
+    /* The map runs no AI unit until it has as many heroes as this says (seen in game code:
+     * func_L39_0061CC70). A player who still loads has none, and with it counted a console that
+     * joins late would never get there. Later this only counts the players. */
+    const int players_here = dme.running ? count + loading : count;
 
     GREF(int32_t, gs + 0x178) = players_here;
     GREF(int32_t, NET_BLOCK + 0x130) = players_here;

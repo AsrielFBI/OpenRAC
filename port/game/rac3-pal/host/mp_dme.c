@@ -2425,6 +2425,10 @@ int mp_net_dme_step(void) {
     /* func_0019A6F8 checks this even when the guest arrays hold more than the room. */
     if (dme.joined) {
         GREF(int32_t, NET_BLOCK + 0x134u) = room.capacity;
+
+        /* The game's poll (dme_poll_transports) forgets the last one's errors too. With one kept,
+         * func_L39_005FBF18 ends the match after 1250 frames. */
+        dme_status(0);
     }
 
     mp_net_obj_reconcile();

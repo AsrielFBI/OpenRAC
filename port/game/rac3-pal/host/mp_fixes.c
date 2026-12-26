@@ -1021,6 +1021,9 @@ static int fix_unit_pending(
 ) {
     const gaddr head = g_pending_heads[map - FIRST_FIX_MAP];
 
+    /* The game calls this only once the map has all its heroes. */
+    dme.running = 1;
+
     if (!fixes_on() || !head || !GREF(gaddr, head)) {
         return game();
     }

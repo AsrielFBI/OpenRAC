@@ -493,7 +493,8 @@ static void check_units(void) {
     CHECK(waits == 1);
     GREF(int32_t, FIRST + UNIT_UID) = 123;
     CHECK(create_stamp(40, 123) == 1000);
-    CHECK(fix_unit_pending(40, pending, find_class, recycle) == 7);
+    dme.running = 0;
+    CHECK(fix_unit_pending(40, pending, find_class, recycle) == 7 && dme.running);
     CHECK(consumed == 1 && groups == 1 && recycled == 2 && !drops);
     CHECK(GREF(gaddr, HEAD) == FIRST && !GREF(int32_t, FIRST + UNIT_TYPE));
     registered = 1;

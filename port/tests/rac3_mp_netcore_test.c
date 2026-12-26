@@ -656,7 +656,21 @@ static int lookup(int uid) {
     return unit_created ? 0x21000 : 0;
 }
 
+int mp_func_L39_0067CEA0(void); /* mp_standins.c: the lobby screens' clock */
+
+int mp_func_L39_0067CEA0(void) {
+    return (int)mp_net_host_ms();
+}
+
+/* What the game's dispatcher says about the next message (dme_dispatch_results). */
+static int dispatch_result;
+
 static void dispatch(int transport, int conn, int client, int buf, int length) {
+#ifdef RAC3_PAL
+    GREF(int, 0x001CF5E4) = dispatch_result;
+#else
+    GREF(int, 0x001CF764) = dispatch_result;
+#endif
     assert(transport == 1 && (gaddr)conn == dme.conn && client == 1);
     assert(length >= 3 && GREF(uint8_t, buf) == 2);
     const int channel = GREF(uint8_t, buf + 1);
@@ -1859,6 +1873,18 @@ static void burst(void) {
     mp_net_party_gone();
 }
 
+/* The game ends a match whose polls fail for long, so one bad message fails only its own poll. */
+static void poll_error(void) {
+    setup();
+    dispatch_result = 7;
+    queue_app(20, 0x50, 5, 0);
+    assert(mp_net_dme_step() == 12 && event_count == 1);
+    dispatch_result = 0;
+    assert(!mp_net_dme_step());
+    mp_net_party_gone();
+    assert(dme.error == 12);
+}
+
 /* A host drop or LEFT must retire both players while the objects are still
  * addressable, then release settings last when the entire room ends. */
 static void lifetime(void) {
@@ -2637,6 +2663,17 @@ static void late_hero(void) {
     GREF(int16_t, net_player(1) + 0x1A2) = 1;
     assert(mp_net_obj_reconcile() && !dme.held_start && GREF(int16_t, at(GS_STATE, 0)) == 8);
     assert(mp_net_obj_reconcile() && event_count == 1 && events[0] == 100);
+
+    /* Another late player still loads. The map waits for as many heroes as the match has here,
+     * and counts that player only once it runs its units. */
+    GREF(int16_t, at(GS_CLIENT, 2)) = 2;
+    GREF(int16_t, at(GS_STATE, 2)) = 7;
+    room.m[room.count++] = (member){.id = 30, .index = 2, .late = 1};
+    assert(mp_net_obj_reconcile() && dme.playing && GREF(int, gs() + 0x178) == 2);
+    dme.running = 1;
+    assert(mp_net_obj_reconcile() && GREF(int, gs() + 0x178) == 3);
+    GREF(gaddr, ATTACH_CALLBACK) = 0;
+    assert(!mp_net_obj_reconcile() && !dme.running);
     mp_net_party_gone();
     GREF(gaddr, SETTINGS) = 0;
     overlay = 39;
@@ -6168,6 +6205,7 @@ int main(int argc, char** argv) {
     hello(&stream);
     integrity_round();
     burst();
+    poll_error();
     lifetime();
     units();
     players_pass_units();
