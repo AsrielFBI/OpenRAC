@@ -17,9 +17,11 @@
 /* A ticket: 32 hexadecimal digits. */
 #define TICKET 32
 
-/* The wait between two requests, in milliseconds: after a ticket (the server takes one a second and
- * drops the rest without a word), with no answer, and after "no place". */
-#define NEXT_BOT_MS 1200
+/* The wait between two requests, in milliseconds: after a ticket, with no answer, and after "no
+ * place". The server takes one party request a second and drops the rest without a word. A bot costs
+ * three: its ticket, then the host's new advert and list of successors. The list of people adds one
+ * every ten seconds. */
+#define NEXT_BOT_MS 3500
 #define NO_ANSWER_MS 3000
 #define NO_PLACE_MS 20000
 
