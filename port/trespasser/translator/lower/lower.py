@@ -739,6 +739,9 @@ class Unit:
         attrs = []
         lines = [f"{indent}{tag_word}{(' ' + tag) if tag else ''} {{"]
         children = _inner(decl)
+        narrow = self._narrow_bitfields(children) if tag_word == "struct" else set()
+        if narrow:
+            attrs.append("aligned(8)")
         i = 0
         while i < len(children):
             c = children[i]
@@ -762,7 +765,7 @@ class Unit:
                 # are the enclosing scope's in C, so it is written before the record too.
                 before.extend(self.enum(c))
             elif k == "FieldDecl":
-                lines.append(indent + "    " + self.field(c) + ";")
+                lines.append(indent + "    " + self.field(c, c.get("id") in narrow) + ";")
             i += 1
         attr = f" __attribute__(({', '.join(attrs)}))" if attrs else ""
         lines.append(f"{indent}}}{attr};")
@@ -774,8 +777,31 @@ class Unit:
                 return c["value"]
         return "16"
 
-    def field(self, f: dict) -> str:
+    def _narrow_bitfields(self, children: list[dict]) -> set[str]:
+        """The 64-bit bit-fields to write as 32-bit ones: a run of them that fills only a word. The
+        console's compiler puts the next member right behind the word. Microsoft's layout, which Clang
+        takes for Windows, gives the run a whole aligned doubleword and moves what follows. The record
+        keeps the doubleword's alignment (record)."""
+        narrow: set[str] = set()
+        run: list[dict] = []
+        bits = 0
+        for f in [*children, {}]:
+            width = None
+            if f.get("kind") == "FieldDecl" and f.get("isBitfield") and self._wide(self.ty(f)):
+                width = next((int(c["value"]) for c in _inner(f) if "value" in c), None)
+            if width:
+                run.append(f)
+                bits += width
+                continue
+            if 24 < bits <= 32:
+                narrow.update(r["id"] for r in run)
+            run, bits = [], 0
+        return narrow
+
+    def field(self, f: dict, narrow: bool = False) -> str:
         t = self.ty(f)
+        if narrow:
+            t = ctype.Base("unsigned int" if "unsigned" in self.resolve(t).name else "int")
         text = self.declare(t, f.get("name", ""))
         attrs = []
         width = None
@@ -2291,6 +2317,9 @@ class Unit:
                 # (DrawFramedText's `(s32)color >> 24`, a sra).
                 return f"(({self.host(ctype.strip_quals(self.ty(child)))})({wide}))"
             lv = self.lv(child)
+            if self._wide_bitfield(child):
+                # It may be written as a 32-bit one (_narrow_bitfields), and is read as its own type.
+                return f"(({self.host(ctype.strip_quals(self.ty(child)))})({lv.text}))"
             if (lv.addr is not None and getattr(self.program, "spr_copies", False) and self._volatile_word(self.ty(child))
                     and (spr := _spr_register(lv.addr)) is not None):
                 # A scratchpad DMA channel's register read by C (_spr_store): a copy is over when its
@@ -3609,6 +3638,12 @@ class Unit:
         "relocate"): its address is looked up for the level loaded (guest.h)."""
         rel = getattr(self.program, "relocate", None)
         return bool(rel) and self.fn is not None and not LEVEL_NAME.match(self.fn.code)             and rel[0] <= address < rel[1]
+
+    def _wide_bitfield(self, n: dict) -> bool:
+        """N names a bit-field of a 64-bit type."""
+        n = _strip_parens(n)
+        decl = self.decls.get(n.get("referencedMemberDecl", ""), {}) if n.get("kind") == "MemberExpr" else {}
+        return bool(decl.get("isBitfield")) and self._wide(self.ty(decl))
 
     def lv_member(self, n: dict) -> LV:
         name = n.get("name", "")

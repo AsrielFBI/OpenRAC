@@ -504,6 +504,38 @@ class Translate(unittest.TestCase):
         """})
         self.assertEqual(out, ["40", "3", "20", "3", "20", "40", "10", "0"])
 
+    def test_a_word_of_64_bit_bitfields_keeps_what_follows_in_place(self):
+        out = self.run_program({"a.c": """
+            typedef struct Player { u8 pad[4]; u64 changed : 32; u8 next; u8 rest[7]; } Player;
+            typedef struct Options { u64 on : 1; s64 level : 27; u16 last; u8 rest[10]; } Options;
+            extern Player D_00200000[2];
+            extern Options D_00200100;
+            int test_main(void) {
+                Player *p = D_00200000;
+                p[1].changed = 0x80000001u;
+                p[1].next = 7;
+                test_print(*(int *)((char *)p + 16 + 4) == (int)0x80000001);
+                test_print(*((char *)p + 16 + 8));
+                test_print((int)(((u64)p[1].changed << 4) >> 32));
+                D_00200100.level = -3;
+                D_00200100.last = 9;
+                test_print((int)D_00200100.level);
+                test_print(*(short *)((char *)&D_00200100 + 4));
+                return 0;
+            }
+        """})
+        self.assertEqual(out, ["1", "7", "8", "-3", "9"])
+        # The Windows build has to have the same layout.
+        records = "\n".join(re.findall(r"^struct (?:Player|Options) \{.*?^\}[^;]*;", self.last_generated, re.S | re.M))
+        checks = "".join(f"_Static_assert({check}, \"\");\n" for check in (
+            "__builtin_offsetof(struct Player, next) == 8", "sizeof(struct Player) == 16",
+            "__builtin_offsetof(struct Options, last) == 4", "sizeof(struct Options) == 16"))
+        types = "typedef unsigned char u8; typedef unsigned short u16; typedef long long s64; typedef unsigned long long u64;\n"
+        for target in ([], ["--target=x86_64-pc-windows-msvc"]):
+            build = subprocess.run(["clang", *target, "-std=gnu11", "-w", "-fsyntax-only", "-x", "c", "-"],
+                                   input=types + records + "\n" + checks, capture_output=True, text=True)
+            self.assertEqual(build.returncode, 0, build.stderr)
+
     def test_locals_in_game_memory(self):
         out = self.run_program({"a.c": """
             void fill(int *p, int n) { int i; for (i = 0; i < n; i++) p[i] = i * i; }
