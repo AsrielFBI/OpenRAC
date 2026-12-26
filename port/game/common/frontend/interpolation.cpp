@@ -289,7 +289,7 @@ void swap_with_overlay(std::int64_t frame, const ImDrawData* overlay) {
         },
         frame
     );
-    // The launcher hides once the window shows frames.
+    // The launcher minimises once the window shows frames.
     platform::launcher_session::frame_shown(g->window->sdl());
 }
 

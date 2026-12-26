@@ -1,13 +1,14 @@
-//! The launcher's window while a game plays (core session.rs): out of the way once the game's
-//! window shows frames, back when the player quits or the game ends. Hidden, never minimised:
-//! Wayland does not let a program bring back a window it minimised itself.
+//! The launcher's window while a game plays (core session.rs): minimised once the game's window
+//! shows frames, back when the player quits or the game ends. Never hidden: the player can open it
+//! during the game for its logs and settings. On Wayland it stays open, because Wayland does not
+//! let a program bring back a window it minimised itself.
 
 use std::sync::{Arc, Mutex};
 
 use tauri::{AppHandle, Runtime};
 
-/// The plays that hid the window now; it comes back when the last one is over.
-static HIDING: Mutex<usize> = Mutex::new(0);
+/// The plays that minimised the window now; it comes back when the last one is over.
+static MINIMISING: Mutex<usize> = Mutex::new(0);
 
 /// Where one play is.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -15,136 +16,131 @@ enum Phase {
     /// The game is starting: its window shows nothing yet.
     #[default]
     Starting,
-    /// The game's window shows frames and the launcher is hidden for it.
-    Hiding,
-    /// The player quit or the game ended: nothing hides the launcher for this play again.
+    /// The game's window shows frames and the launcher is minimised for it.
+    Minimised,
+    /// The player quit or the game ended: nothing minimises the launcher for this play again.
     Over,
 }
 
-/// One play's part in hiding the window.
+/// One play's part in minimising the window.
 #[derive(Clone, Default)]
 pub struct Play {
     phase: Arc<Mutex<Phase>>,
 }
 
 impl Play {
-    /// The game's window shows frames: the launcher's window hides. A line read after the game
-    /// quit or ended (its output is read on threads of its own) changes nothing.
+    /// The game's window shows frames: the launcher's window is minimised. A line read after the
+    /// game quit or ended (its output is read on threads of its own) changes nothing.
     pub fn step_aside<R: Runtime>(&self, app: &AppHandle<R>) {
-        if self.shown(&HIDING) {
-            hide(app);
+        if self.shown(&MINIMISING) {
+            minimise(app);
         }
     }
 
-    /// The player quit or the game ended: the window comes back if this play hid it.
+    /// The player quit or the game ended: the window comes back if this play minimised it.
     pub fn come_back<R: Runtime>(&self, app: &AppHandle<R>) {
-        if self.over(&HIDING) {
-            show(app);
+        if self.over(&MINIMISING) {
+            restore(app);
         }
     }
 
-    /// Counts this play's "shown" in `hiding`; true when the window is to hide now.
-    fn shown(&self, hiding: &Mutex<usize>) -> bool {
+    /// Counts this play's "shown" in `minimising`; true when the window is to be minimised now.
+    fn shown(&self, minimising: &Mutex<usize>) -> bool {
         let mut phase = self.phase.lock().unwrap();
         if *phase != Phase::Starting {
             return false;
         }
-        *phase = Phase::Hiding;
-        let mut hiding = hiding.lock().unwrap();
-        *hiding += 1;
-        // Only the first play hides it; the others are counted.
-        *hiding == 1
+        *phase = Phase::Minimised;
+        let mut minimising = minimising.lock().unwrap();
+        *minimising += 1;
+        // Only the first play minimises it; the others are counted.
+        *minimising == 1
     }
 
-    /// Ends this play in `hiding`; true when the window is to come back now.
-    fn over(&self, hiding: &Mutex<usize>) -> bool {
+    /// Ends this play in `minimising`; true when the window is to come back now.
+    fn over(&self, minimising: &Mutex<usize>) -> bool {
         let mut phase = self.phase.lock().unwrap();
-        if std::mem::replace(&mut *phase, Phase::Over) != Phase::Hiding {
+        if std::mem::replace(&mut *phase, Phase::Over) != Phase::Minimised {
             return false;
         }
-        let mut hiding = hiding.lock().unwrap();
-        *hiding = hiding.saturating_sub(1);
+        let mut minimising = minimising.lock().unwrap();
+        *minimising = minimising.saturating_sub(1);
         // Another play still shows its game.
-        *hiding == 0
+        *minimising == 0
     }
 }
 
-/// macOS: a click on the Dock's icon while the window is hidden for a game brings it back.
+/// macOS: a click on the Dock's icon while the window is minimised for a game brings it back.
 #[cfg(target_os = "macos")]
 pub fn reopen<R: Runtime>(app: &AppHandle<R>) {
-    if *HIDING.lock().unwrap() > 0 {
-        show(app);
+    if *MINIMISING.lock().unwrap() > 0 {
+        restore(app);
     }
 }
 
-/// Hides the launcher's window (and, on macOS, the app).
+/// Minimises the launcher's window.
 #[cfg(desktop)]
-fn hide<R: Runtime>(app: &AppHandle<R>) {
+fn minimise<R: Runtime>(app: &AppHandle<R>) {
     use tauri::Manager;
-    let Some(window) = app.get_webview_window("main") else { return };
-    // Windows: WebView2 keeps drawing in a hidden window unless the webview itself is hidden.
-    #[cfg(windows)]
-    let _ = window.as_ref().hide();
-    // macOS: the whole app, so that the Dock and the app switcher go to the game.
-    #[cfg(target_os = "macos")]
-    let _ = app.hide();
-    let _ = window.hide();
+    // Wayland: the window would stay minimised after the game.
+    #[cfg(target_os = "linux")]
+    if std::env::var_os("WAYLAND_DISPLAY").is_some() {
+        return;
+    }
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.minimize();
+    }
 }
 
-/// Shows the launcher's window again, in front, also when the player had minimised it.
+/// Brings the launcher's window back, in front.
 #[cfg(desktop)]
-fn show<R: Runtime>(app: &AppHandle<R>) {
+fn restore<R: Runtime>(app: &AppHandle<R>) {
     use tauri::Manager;
     let Some(window) = app.get_webview_window("main") else { return };
-    #[cfg(target_os = "macos")]
-    let _ = app.show();
-    #[cfg(windows)]
-    let _ = window.as_ref().show();
-    let _ = window.show();
     let _ = window.unminimize();
     let _ = window.set_focus();
 }
 
 // On Android the game is an activity in a task of its own: the launcher's window stays as it is.
 #[cfg(mobile)]
-fn hide<R: Runtime>(_app: &AppHandle<R>) {}
+fn minimise<R: Runtime>(_app: &AppHandle<R>) {}
 
 #[cfg(mobile)]
-fn show<R: Runtime>(_app: &AppHandle<R>) {}
+fn restore<R: Runtime>(_app: &AppHandle<R>) {}
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn hides_once_and_comes_back_once() {
-        let hiding = Mutex::new(0);
+    fn minimises_once_and_comes_back_once() {
+        let minimising = Mutex::new(0);
         let play = Play::default();
-        assert!(play.shown(&hiding));
-        assert!(!play.shown(&hiding));
+        assert!(play.shown(&minimising));
+        assert!(!play.shown(&minimising));
         // "leaving", then the end of the job.
-        assert!(play.over(&hiding));
-        assert!(!play.over(&hiding));
-        assert_eq!(*hiding.lock().unwrap(), 0);
+        assert!(play.over(&minimising));
+        assert!(!play.over(&minimising));
+        assert_eq!(*minimising.lock().unwrap(), 0);
     }
 
     #[test]
-    fn a_late_shown_line_does_not_hide() {
-        let hiding = Mutex::new(0);
+    fn a_late_shown_line_does_not_minimise() {
+        let minimising = Mutex::new(0);
         let play = Play::default();
         // A game that crashed before it showed anything: its end shows nothing either.
-        assert!(!play.over(&hiding));
-        assert!(!play.shown(&hiding));
-        assert_eq!(*hiding.lock().unwrap(), 0);
+        assert!(!play.over(&minimising));
+        assert!(!play.shown(&minimising));
+        assert_eq!(*minimising.lock().unwrap(), 0);
     }
 
     #[test]
     fn the_last_of_two_plays_brings_it_back() {
-        let hiding = Mutex::new(0);
+        let minimising = Mutex::new(0);
         let (first, second) = (Play::default(), Play::default());
-        assert!(first.shown(&hiding));
-        assert!(!second.shown(&hiding));
-        assert!(!first.over(&hiding));
-        assert!(second.over(&hiding));
+        assert!(first.shown(&minimising));
+        assert!(!second.shown(&minimising));
+        assert!(!first.over(&minimising));
+        assert!(second.over(&minimising));
     }
 }

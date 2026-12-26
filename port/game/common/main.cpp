@@ -1331,7 +1331,7 @@ bool open_window() {
         frontend::debug_overlay::request();
     }
 
-    // A play the launcher started opens with OpenRAC's logo while the launcher hides.
+    // A play the launcher started opens with OpenRAC's logo while the launcher minimises.
     frontend::play_intro();
     start_sound();
 

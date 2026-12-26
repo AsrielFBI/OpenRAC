@@ -3964,7 +3964,7 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("the launcher failed to start")
         .run(|_app, event| {
-            // macOS: the Dock's icon brings back a window hidden for a game.
+            // macOS: the Dock's icon brings back a window minimised for a game.
             #[cfg(target_os = "macos")]
             if let tauri::RunEvent::Reopen { .. } = event {
                 play_window::reopen(_app);
