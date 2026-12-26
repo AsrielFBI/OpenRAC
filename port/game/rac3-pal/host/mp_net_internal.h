@@ -32,6 +32,9 @@
 
 #ifdef _WIN32
 #include <windows.h>
+/* It has macros of these names, which the port's code uses for distances. */
+#undef near
+#undef far
 #endif
 
 #include "mp/game_protos.h"

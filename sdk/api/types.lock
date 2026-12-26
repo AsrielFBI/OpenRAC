@@ -410,6 +410,11 @@ openrac_shot_end	serial	24	uint32_t
 openrac_shot_end	flags	28	uint32_t
 openrac_shot_end	reason	32	int32_t
 openrac_shot_end	position	36	float[3]
+openrac_sound_place	(size)	24	-
+openrac_sound_place	size	0	uint32_t
+openrac_sound_place	position	4	float[3]
+openrac_sound_place	near_distance	16	float
+openrac_sound_place	far_distance	20	float
 openrac_spawn_live	(size)	48	-
 openrac_spawn_live	size	0	uint32_t
 openrac_spawn_live	oclass	4	int32_t

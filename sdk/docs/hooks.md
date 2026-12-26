@@ -144,6 +144,12 @@ mod.hook<openrac::rac1::Hero_Update>([&](auto /*original*/) {
 });
 ```
 
+A sound can come from somewhere (1.43): `mod.sound_play_at(sound, position, 8, 60)` plays it from
+`position`, as loud as it is up to 8 units from the camera and silent from 60 on, and
+`mod.sound_move(voice, position)` takes it along. `mod.sound_effect_set(voice, OPENRAC_SOUND_EFFECT_WALL)`
+puts one of the port's effects on a voice of the mod's; set it right after the call that plays a
+sound from a place, and it counts from the first moment on.
+
 Keep calling the original when the mod is off (the board put away): the game
 moves him again from where the pose left him.
 

@@ -266,7 +266,7 @@ late starts the schedule again from now (`kResyncFields`). The interpolated pres
 
 **c.** There is no IOP. `sceSifCallRpc` answers the game's calls in host code
 ([kernel.c](../../port/game/common/lib/kernel.c)), and the sound engine is the port's own
-([snd.c](../../port/game/common/lib/snd.c), [sound_engine.cpp](../../port/game/common/lib/sound_engine.cpp));
+([snd.c](../../port/game/common/lib/snd.c), [taunter](../../port/taunter/README.md));
 nothing waits on another IOP thread.
 
 ## What to check in play

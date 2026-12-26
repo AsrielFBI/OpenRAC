@@ -72,7 +72,8 @@ def read_bodies(generated: Path) -> dict[tuple[str, str], str]:
         rel = path.relative_to(generated)
         if others.intersection(path.parents):
             continue
-        if rel.parts[0].startswith((".", "prep", "first")) or rel.as_posix() in NOT_UNITS:
+        # "host_shared" is the port's own C, renamed there by the build (cmake/Games.cmake).
+        if rel.parts[0].startswith((".", "prep", "first", "host_shared")) or rel.as_posix() in NOT_UNITS:
             continue
         text = path.read_text(encoding="utf-8", errors="replace")
         heads = list(HEAD.finditer(text))

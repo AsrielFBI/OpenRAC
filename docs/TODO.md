@@ -85,7 +85,7 @@ conflicts and duplicate declarations.
 [ReRAC](https://github.com/re-rac/rerac) (the disc readers, the extractor, the
 geometry and world data readers, sound, movies and audio)
 are reviewed, tested and built by default, and the sound library already plays
-through `openrac_audio`. What is left is to use the rest of them:
+through `openrac_taunter`. What is left is to use the rest of them:
 
 - **Drive the viewer from the disc.** `openrac-viewer` draws the editor's
   `port` export ([port/viewer/README.md](../port/viewer/README.md)); it should
@@ -95,9 +95,8 @@ through `openrac_audio`. What is left is to use the rest of them:
   `openrac-extractor` once the port is packaged with it
   ([port/extract/README.md](../port/extract/README.md)).
 
-What the sound engine does not do yet (streams through the voices' own
-streaming, reverb on streams, movie sound) is in
-[port/audio/README.md](../port/audio/README.md). Code adapted from ReRAC
+What the sound engine does not do yet (reverb on streams) is in
+[port/taunter/README.md](../port/taunter/README.md). Code adapted from ReRAC
 names its source in its header and is credited in
 [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md).
 

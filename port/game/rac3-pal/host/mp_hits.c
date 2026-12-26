@@ -60,7 +60,7 @@ enum {
 #define RECORD_PLACE (GUEST_SCRATCHPAD + GUEST_SCRATCHPAD_SIZE - RECORD_BYTES)
 
 #define HISTORY 64      /* frames, about a second */
-#define NEAR 2.0f       /* units between the place that was hit and one the player was at */
+#define HIT_NEAR 2.0f   /* units between the place that was hit and one the player was at */
 #define LATE 27         /* frames, 450 ms: the way there and back with the playback, and 200 ms */
 #define LATE_FOR_ONE 45 /* a first late claim still counts */
 #define TRUST_AGAIN 5   /* good claims in a row after a late one */
@@ -503,7 +503,7 @@ static int seen_ago(int slot, const float* seen) {
     const uint32_t now = hits.was[slot].frame;
 
     for (uint32_t ago = 0; ago < HISTORY && ago < now; ago++) {
-        if (distance(hits.was[slot].at[(now - ago) % HISTORY], seen) < NEAR) {
+        if (distance(hits.was[slot].at[(now - ago) % HISTORY], seen) < HIT_NEAR) {
             return (int)ago;
         }
     }

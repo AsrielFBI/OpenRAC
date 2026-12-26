@@ -621,8 +621,7 @@ port/tools/game_checks/rac3/online.py play Clank "0:down,40:cross" --out run --d
 public key in the first line of the run's log.
 
 **Voice.** `OPENRAC_VOICE_TONE=1` sends a tone in place of the microphone. What the other player hears
-goes to a file (16 bits, stereo, 48 kHz) with `SDL_AUDIO_DRIVER=disk` and
-`SDL_AUDIO_DISK_OUTPUT_FILE=FILE`; `OPENRAC_AUDIO_DUMP` leaves voices out. After a second the encoder
+is in a recording of the computer's own output; `OPENRAC_AUDIO_DUMP` leaves voices out. After a second the encoder
 takes a steady tone for background noise and sends only short bits of it: judge the first second. A
 hidden window talks only in a run with `OPENRAC_KEYS`.
 

@@ -71,8 +71,9 @@ if(TARGET openrac_assets_disc)
 endif()
 # The multiplayer menus behind openrac/mp_front.h and openrac/mp_ui.h (lib/mp_front.cpp, mp_ui.cpp).
 target_link_libraries(openrac_game_common PUBLIC openrac_mpui)
-# The sound engine the sound library's replacement drives (lib/sound_engine.cpp).
-target_link_libraries(openrac_game_common PUBLIC openrac_audio)
+# The sound engine behind the games' contract (lib/sound_engine.cpp), and the readers of
+# the disc's data the host program uses.
+target_link_libraries(openrac_game_common PUBLIC openrac_taunter openrac_assets)
 # The moby animation code the blend snapshot runs (lib/moby_snapshot.cpp).
 if(TARGET openrac_assets_geometry)
   target_link_libraries(openrac_game_common PUBLIC openrac_assets_geometry)
@@ -87,6 +88,112 @@ openrac_add_test(ui_core SOURCES tests/ui_core_test.cpp ui/ui.cpp
 # The VAG streams of the sound engine, on a disc image the test writes.
 openrac_add_test(sound_engine SOURCES "${CMAKE_CURRENT_LIST_DIR}/../tests/sound_engine_test.cpp"
   INCLUDES "${CMAKE_CURRENT_LIST_DIR}/.." LIBS openrac_game_common)
+
+# The sound engine measured and pinned on made-up sounds (docs/taunter/): the bench, and what the
+# games get back from each call. The bench runs without its times as a test, to keep it working.
+add_library(openrac_audio_bench_sounds STATIC tests/taunter/made_up_sounds.cpp)
+target_include_directories(openrac_audio_bench_sounds PUBLIC .)
+target_link_libraries(openrac_audio_bench_sounds PUBLIC openrac_game_common)
+openrac_warnings(openrac_audio_bench_sounds)
+add_executable(openrac_audio_bench tests/taunter/audio_bench.cpp)
+target_link_libraries(openrac_audio_bench PRIVATE openrac_audio_bench_sounds)
+openrac_warnings(openrac_audio_bench)
+# A build of the *_test targets alone builds the bench too, which taunter_bench_smoke runs.
+add_custom_target(taunter_bench_test)
+add_dependencies(taunter_bench_test openrac_audio_bench)
+add_test(NAME taunter_bench_smoke COMMAND openrac_audio_bench --no-time)
+# The game's side of it: what the calls answer on a made-up day (tests/taunter/record.h).
+openrac_add_test(taunter_registry SOURCES tests/taunter/registry.cpp
+                                  LIBS openrac_audio_bench_sounds openrac_taunter_guard)
+set_tests_properties(taunter_registry PROPERTIES TIMEOUT 300)
+# The sequencer: each grain by itself, random scripts, and the library as the game knows it.
+openrac_add_test(taunter_grains SOURCES tests/taunter/grains.cpp LIBS openrac_audio_bench_sounds)
+openrac_add_test(taunter_sequencer
+  SOURCES tests/taunter/sequencer.cpp tests/taunter/bank_player.cpp
+  LIBS openrac_audio_bench_sounds openrac_taunter_guard)
+set_tests_properties(taunter_sequencer PROPERTIES TIMEOUT 300)
+openrac_add_test(taunter_library_sounds SOURCES tests/taunter/library_sounds.cpp
+  LIBS openrac_audio_bench_sounds openrac_taunter_guard)
+# The voice, its filters, and the mixer's pools and buses.
+openrac_add_test(taunter_voices SOURCES tests/taunter/voices.cpp LIBS openrac_audio_bench_sounds)
+openrac_add_test(taunter_resampler SOURCES tests/taunter/resampler.cpp
+  LIBS openrac_audio_bench_sounds)
+openrac_add_test(taunter_buses
+  SOURCES tests/taunter/buses.cpp
+  LIBS openrac_audio_bench_sounds openrac_taunter_guard)
+# The banks from a disc and with packs, all of it made up.
+openrac_add_test(taunter_bank_loader
+  SOURCES tests/taunter/bank_loader.cpp
+  LIBS openrac_audio_bench_sounds openrac_taunter_guard)
+openrac_add_test(taunter_sound_replacements SOURCES tests/taunter/sound_replacements.cpp
+  LIBS openrac_audio_bench_sounds openrac_taunter_guard)
+# When a sound begins after the call, on a made-up device; and runs that repeat.
+openrac_add_test(taunter_timeline SOURCES tests/taunter/timeline.cpp
+  LIBS openrac_audio_bench_sounds openrac_taunter_guard)
+set_tests_properties(taunter_timeline PROPERTIES TIMEOUT 120)
+openrac_add_test(taunter_repeatable SOURCES tests/taunter/repeatable.cpp
+  LIBS openrac_audio_bench_sounds openrac_taunter_guard)
+# The reverb and the limiter; and what the mixer thread may do.
+openrac_add_test(taunter_effect_table SOURCES tests/taunter/effect_table.cpp
+  LIBS openrac_audio_bench_sounds openrac_taunter_guard)
+openrac_add_test(taunter_effects SOURCES tests/taunter/effects.cpp
+  LIBS openrac_audio_bench_sounds openrac_taunter_guard)
+openrac_add_test(taunter_realtime SOURCES tests/taunter/realtime.cpp
+  LIBS openrac_audio_bench_sounds openrac_taunter_guard)
+# The recordings: in pieces as decoded whole, and through a made-up game.
+openrac_add_test(taunter_streams SOURCES tests/taunter/streams.cpp
+  LIBS openrac_audio_bench_sounds openrac_taunter_guard)
+set_tests_properties(taunter_streams PROPERTIES TIMEOUT 300)
+# The output on a device that fails in every way, and the clock of what is heard; in made-up time.
+openrac_add_test(taunter_device SOURCES tests/taunter/device.cpp
+  LIBS openrac_audio_bench_sounds openrac_taunter_guard)
+openrac_add_test(taunter_clock SOURCES tests/taunter/clock.cpp LIBS openrac_taunter)
+# Places in the four outputs, and what eight moving voices cost.
+openrac_add_test(taunter_space SOURCES tests/taunter/space.cpp
+  LIBS openrac_audio_bench_sounds openrac_taunter_guard)
+# The mods' and the menu's sounds on the new mixer.
+openrac_add_test(taunter_port_sounds SOURCES tests/taunter/port_sounds.cpp
+  LIBS openrac_audio_bench_sounds openrac_taunter_guard)
+# A movie's flash and click, on a made-up device in made-up time.
+openrac_add_test(taunter_movie SOURCES tests/taunter/movie.cpp
+  LIBS openrac_audio_bench_sounds openrac_taunter_guard)
+# The engine and its output on real threads, for the thread sanitizer above all.
+openrac_add_test(taunter_output_threads SOURCES tests/taunter/output_threads.cpp LIBS openrac_audio_bench_sounds openrac_taunter)
+# What keeps a scene's recording with its picture: the arithmetic alone, as the plan simulated it.
+openrac_add_test(taunter_scene_lock SOURCES tests/taunter/scene_lock.cpp LIBS openrac_taunter)
+# What makes a recording slower at its own pitch, by itself.
+openrac_add_test(taunter_stretch SOURCES tests/taunter/stretch.cpp
+  LIBS openrac_audio_bench_sounds openrac_taunter_guard)
+# The same from the tick to the speaker: S1 to S7, on a made-up device in made-up time.
+openrac_add_test(taunter_scene_sync SOURCES tests/taunter/scene_sync.cpp
+  LIBS openrac_audio_bench_sounds openrac_taunter_guard)
+# The player's volume of each kind of sound, and what comes after the mix.
+openrac_add_test(taunter_volumes SOURCES tests/taunter/volumes.cpp
+  LIBS openrac_audio_bench_sounds openrac_taunter_guard)
+# How loud each version of the console's sound library plays.
+openrac_add_test(taunter_console_levels SOURCES tests/taunter/console_levels.cpp
+  LIBS openrac_audio_bench_sounds openrac_taunter_guard)
+# That nothing clicks, and that a sound's start is as sharp as ever.
+openrac_add_test(taunter_clicks SOURCES tests/taunter/clicks.cpp
+  LIBS openrac_audio_bench_sounds openrac_taunter_guard)
+# What a program nobody hears answers its game.
+openrac_add_test(taunter_silent SOURCES tests/taunter/silent.cpp
+  LIBS openrac_audio_bench_sounds openrac_taunter_guard)
+# What the game's thread may wait for in the engine: nothing but the disc.
+openrac_add_test(taunter_game_thread SOURCES tests/taunter/game_thread.cpp
+  LIBS openrac_audio_bench_sounds openrac_taunter_guard)
+# What the games get back from each call. tests/taunter/watched_engine.cpp puts an engine whose mixer is
+# watched in place of the one the library makes; the test sound_engine above has that one.
+openrac_add_test(taunter_contract
+  SOURCES tests/taunter/contract.cpp tests/taunter/watched_engine.cpp
+  LIBS openrac_audio_bench_sounds openrac_taunter_guard)
+openrac_add_test(taunter_sound_engine_watched
+  SOURCES tests/sound_engine_test.cpp tests/taunter/watched_engine.cpp
+  INCLUDES . LIBS openrac_game_common openrac_taunter_guard)
+openrac_add_test(taunter_scene_sound
+  SOURCES tests/taunter/scene_sound.cpp game/common/program/scene_sound.cpp
+          game/common/program/scene_report.cpp
+  INCLUDES . game/common game/common/include)
 
 # The native sound client's answer/callback order, without a game or audio device.
 openrac_add_test(snd_client SOURCES tests/snd_client_test.cpp tests/snd_client_rac2.c
@@ -624,8 +731,8 @@ function(openrac_add_game config)
       # The scene draws the level and the live mobys.
       # frame.cpp's freecam check (game/common/moby_proc.cpp) is every game's, not only a profile's.
       target_link_libraries(${target} PRIVATE openrac_scene_renderer openrac_viewer_lib
-                                              openrac_renderer_ui openrac_platform openrac_imgui openrac_fsr3
-                                              openrac_game_moby_proc openrac_pack_pictures)
+                                              openrac_renderer_ui openrac_platform openrac_taunter_output openrac_imgui
+                                              openrac_fsr3 openrac_game_moby_proc openrac_pack_pictures)
       # What the window reads of the game's memory: the game's profile (game/common/profile.h), the
       # version's own (port/game/<id>/profile.cpp), else the game's, openrac_game_<game>_profile
       # from port/game/<game>/profile.cpp, else the one that reports no game state.

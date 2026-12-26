@@ -1,10 +1,15 @@
 # The shared host C's function names (v1.01's) and this release's. Written by
 # port/trespasser/translator/match/release_carry.py (release_carry.json says how each was paired); do not edit.
+# func_0029FEF0: not in this release
+# func_002A7FF8: not in this release
+# func_00307CE8: not in this release
 func_0026F7A0	func_0026F7A8
 func_002725E0	func_002725F0
 func_002725E0__game	func_002725F0__game
 func_002761F8	func_00276208
 func_002761F8__game	func_00276208__game
+func_00277F48	func_00277F58
+func_00277F48__game	func_00277F58__game
 func_0027B858	func_0027BEB8
 func_0027B858__game	func_0027BEB8__game
 func_0027C540	func_0027CBA0
@@ -138,7 +143,6 @@ func_0029EFD0	func_0029FE08
 func_0029EFD0__game	func_0029FE08__game
 func_0029F338	func_002A0170
 func_0029FEE0	func_002A0D18
-# func_0029FEF0: not in this release
 func_002A05A8	func_002A13E0
 func_002A0F48	func_002A1D80
 func_002A1738	func_002A2570
@@ -150,7 +154,6 @@ func_002A6C58	func_002A7AA8
 func_002A6C58__hooked	func_002A7AA8__hooked
 func_002A7398	func_002A8200
 func_002A7470	func_002A82D8
-# func_002A7FF8: not in this release
 func_002A89A8	func_002A9810
 func_002A8E20	func_002A9C88
 func_002AB1F0	func_002AC058
@@ -228,7 +231,6 @@ func_00300AA8	func_003018A0
 func_00300AA8__game	func_003018A0__game
 func_00302848	func_00303640
 func_00302848__game	func_00303640__game
-# func_00307CE8: not in this release
 func_003136D0	func_003144C8
 func_003136D0__hooked	func_003144C8__hooked
 func_00335E10	func_00336C18

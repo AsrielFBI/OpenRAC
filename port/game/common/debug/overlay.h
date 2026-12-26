@@ -444,6 +444,7 @@ struct State {
     bool slider_held = false;  // a finger moving a slider sideways: the rows do not scroll
     bool shot_when_shut =
         false;  // a screenshot asked for in it, taken once it is out of the picture
+    bool audio_delay_test = false;    // The light and the click of the menu's Audio delay test go
     bool menu_confirm_reset = false;  // Enhanced "Reset" pressed once; pressed again, it resets
     bool quit_asked = false;          // Quit pressed in the drawer: its confirmation is shown
     bool quit_focus = false;          // the confirmation's first row takes the focus once
@@ -683,6 +684,8 @@ void reset_enhanced();
 // tuning, diagnostics and water sections; disabled where the level has no compatible probe data. A
 // change is saved and marked for the window to apply. Defined in debug/controls.cpp.
 void enhanced_settings_window(const Shown& shown);
+// Draws the light of the menu's Audio delay test, and has it click, while it is on (debug/menu_sound.cpp).
+void audio_delay_light();
 
 // ---- The performance capture (common/perf_capture.h) ----
 

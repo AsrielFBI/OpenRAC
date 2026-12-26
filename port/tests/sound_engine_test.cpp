@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
 //
-// The VAG streams of the game's sound engine (port/game/common/lib/sound_engine.cpp) on a disc made
+// The VAG streams of the game's sound engine (openrac/sound_engine.h) on a disc made
 // here (one file and its sector map, as the extractor writes them): the time a stream has left,
 // from the frame it starts on, which RAC1's music crossfade measures its fade against
 // (games/rac1/decomp/src/game/audio/music.c, music_Update). And what the game reads back while the output
@@ -20,8 +20,8 @@
 #include <vector>
 
 #include "assets/bytes.h"
-#include "audio/sound_replacements.h"
 #include "openrac/sound_engine.h"
+#include "taunter/library/sound_replacements.h"
 #include "tests/check.h"
 
 // The host's C the engine reads: the disc's file list, the mods folder and its generation, set
@@ -314,6 +314,18 @@ void use_mods(const std::string& folder) {
     ++openrac_game_mods_generation;
 }
 
+// The place in a short stereo block at which a recording that began with it is heard for sure: its 90th
+// frame. The limiter is 48 frames late, and its filter looks back over 15.
+constexpr std::size_t kLate = 180;
+
+// Stops stream `playing` and lets what is left of it be over, a fade of less than 5 ms.
+void stop_and_wait(std::uint32_t playing) {
+    std::vector<std::int16_t> out(480);
+
+    openrac_stream_stop(playing);
+    openrac_sound_render(out.data(), out.size() / 2);
+}
+
 // Mixes a block of output, stops stream `playing`, and returns the block's loudest sample.
 int peak(std::uint32_t playing) {
     std::vector<std::int16_t> out(2000);
@@ -326,7 +338,7 @@ int peak(std::uint32_t playing) {
         most = std::max(most, std::abs(static_cast<int>(sample)));
     }
 
-    openrac_stream_stop(playing);
+    stop_and_wait(playing);
 
     return most;
 }
@@ -381,7 +393,8 @@ void check_the_stream_gain() {
     std::vector<std::int16_t> ease(static_cast<std::size_t>(2) * 1200);
 
     openrac_sound_render(ease.data(), ease.size() / 2);
-    CHECK(ease[0] == 8000);  // the first frame as it was
+    // It begins as it was.
+    CHECK(ease[kLate] > 7800 && ease[kLate] <= 8000);
     CHECK(
         ease[std::size_t{2} * 1199] < 8000 && ease[std::size_t{2} * 1199] > 4000
     );  // a quarter of the way down
@@ -389,13 +402,13 @@ void check_the_stream_gain() {
 
     openrac_sound_render(rest.data(), rest.size() / 2);
     openrac_sound_render(sides.data(), sides.size() / 2);
-    CHECK(sides[100] == 4000);
-    CHECK(sides[101] == -8000);
+    CHECK(sides[kLate] == 4000);
+    CHECK(sides[kLate + 1] == -8000);
     openrac_sound_set_stream_gain(1, 1.0f);
     openrac_sound_render(rest.data(), rest.size() / 2);
     openrac_sound_render(sides.data(), sides.size() / 2);
-    CHECK(sides[100] == 8000);
-    openrac_stream_stop(ducked);
+    CHECK(sides[kLate] == 8000);
+    stop_and_wait(ducked);
 }
 
 // Checks that the stereo WAV file in the mods folder plays in place of the stream, its own length
@@ -407,9 +420,9 @@ void check_the_stereo_file() {
     std::vector<std::int16_t> sides(200);
 
     openrac_sound_render(sides.data(), sides.size() / 2);
-    CHECK(sides[100] == 8000);
-    CHECK(sides[101] == -16000);
-    openrac_stream_stop(replaced);
+    CHECK(sides[kLate] == 8000);
+    CHECK(sides[kLate + 1] == -16000);
+    stop_and_wait(replaced);
 
     check_the_stream_gain();
 
@@ -439,8 +452,8 @@ void check_a_long_head(
     std::vector<std::int16_t> sides(200);
 
     openrac_sound_render(sides.data(), sides.size() / 2);
-    CHECK(sides[100] == 8000);
-    openrac_stream_stop(long_head);
+    CHECK(sides[kLate] == 8000);
+    stop_and_wait(long_head);
 
     // Its length is known before it is read: the game's fades go by the first answer.
     openrac_stream_read_at_once(0);

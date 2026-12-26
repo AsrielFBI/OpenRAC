@@ -349,7 +349,7 @@ void mp_net_party_frame(void) {
 
     /* The server lets players into the match only while the host says so. */
     const int open = started && mp_late_open();
-    const int door = open != room.open;
+    const int moved = open != room.open;
 
     room.open = open;
 
@@ -358,7 +358,7 @@ void mp_net_party_frame(void) {
         mp_late_reset();
     }
 
-    if (changed || door) {
+    if (changed || moved) {
         publish_match();
     }
 

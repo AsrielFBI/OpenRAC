@@ -1,0 +1,283 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 the OpenRAC contributors
+//
+// What scripts share and do to their voices (library.h), as the library on the discs
+// does it: after OpenGOAL's 989snd (game/sound/989snd, ISC License, Copyright (c) 2020-2026 OpenGOAL Team) and, where that
+// leaves something open, the discs' own.
+
+#include "taunter/sequencer/library.h"
+
+#include <algorithm>
+#include <cstdlib>
+#include <optional>
+
+#include "taunter/dsp/noise.h"
+#include "taunter/sequencer/pitch.h"
+#include "taunter/sequencer/volume.h"
+
+namespace openrac::taunter {
+namespace {
+
+// The highest volume a sound's settings come to.
+constexpr std::int32_t kLoudest = 127;
+
+// Returns the script's volume and pan, from what is asked, its own volume and the waves.
+Place place_of(const Script& script) noexcept {
+    const std::int32_t volume = (script.asked.volume * script.own_volume) >> 10;
+
+    return {
+        std::clamp(volume + script.waves.volume, 0, kLoudest),
+        wrap_degrees(script.asked.pan + script.waves.pan),
+    };
+}
+
+}  // namespace
+
+Library::Library(
+    Voices& voices, EventQueue& events, Family& family, const LibraryRules& rules
+) noexcept
+    : m_voices(voices),
+      m_events(events),
+      m_family(family),
+      m_rules(rules) {
+    m_group_volumes.fill(kFullVolume);
+}
+
+void Library::reset() noexcept {
+    m_voices.cut_all();
+    m_random = Random{};
+    m_registers.fill(0);
+    m_group_volumes.fill(kFullVolume);
+    m_ticks = 0;
+    m_unsupported.fill(0);
+}
+
+// ---- Tones ----
+
+void Library::start_tone(Script& script, const assets::Tone& tone) noexcept {
+    const Place place = place_of(script);
+
+    script.now.volume = place.volume;
+    script.now.pan = place.pan;
+
+    // It was stopped for another's sake.
+    if (script.quiet) {
+        return;
+    }
+
+    // A value below 0 names a register. The volume is looked up first: each may draw a random number.
+    const int volume =
+        std::max(tone.volume < 0 ? register_value(script, tone.volume, 0) : tone.volume, 0);
+    const int pan = wrap_degrees(tone.pan < 0 ? register_value(script, tone.pan, 360) : tone.pan);
+    const std::optional<std::size_t> voice = m_voices.choose(tone.priority);
+
+    // The tone is left out, as the library leaves it out.
+    if (!voice) {
+        unsupported(Unsupported::NoVoice, script);
+        return;
+    }
+
+    VoiceUse& use = m_voices.use(*voice);
+
+    use = {
+        .sound = script.handle,
+        .started = m_ticks,
+        .priority = tone.priority,
+        .tone = tone,
+        .volume = volume,
+        .pan = pan,
+        .sides = sides(script, volume, pan),
+    };
+    m_voices.voices().start(
+        *voice,
+        {.bank = *script.bank,
+         .tone = tone,
+         .group = script.group,
+         .speed = speed_of(script, tone),
+         .place = script.place}
+    );
+    m_voices.voices().set_gain(*voice, gains_of(use.sides, group_volume(script)));
+}
+
+std::array<std::int16_t, 2> Library::sides(
+    const Script& script, std::int32_t volume, std::int32_t pan
+) const noexcept {
+    const bool narrows = (script.sound->flags & assets::kSoundNarrows) != 0;
+
+    return sides_of(
+        {script.now.volume, script.now.pan},
+        {volume, narrows ? narrowed(pan, script.asked.volume) : pan},
+        m_rules.squares_pan
+    );
+}
+
+float Library::speed_of(const Script& script, const assets::Tone& tone) noexcept {
+    // The bend moves noise by 32 notes at most, half its range.
+    if ((tone.flags & assets::kToneNoise) != 0) {
+        return noise_speed(tone.center_note + script.now.pitch_bend * 32 / 0x7FFF);
+    }
+
+    return audio::tone_speed(tone, script.now.pitch_bend, script.now.pitch_mod);
+}
+
+std::int32_t Library::child_value(
+    const Script& script, std::int32_t selector, std::int32_t scale
+) noexcept {
+    // What it says, but for a volume's sign and size.
+    if (selector >= 0) {
+        return scale == 0 ? std::min(selector, kLoudest) : selector;
+    }
+
+    // A random one, from the same range as a tone's.
+    if (selector == -5) {
+        return scale == 0 ? m_random.next() & kLoudest : m_random.next() % scale;
+    }
+
+    const std::int32_t held = std::min(std::abs(register_value(script, selector, 0)), kLoudest);
+
+    return scale == 0 ? held : held * scale / kLoudest;
+}
+
+std::int32_t Library::register_value(
+    const Script& script, std::int32_t selector, std::int32_t scale
+) noexcept {
+    // A random number is drawn from the range as it is; the library's volumes go one higher.
+    if (selector == -5) {
+        return scale == 0 ? m_random.next() & kLoudest : m_random.next() % scale;
+    }
+
+    // -1 is the first of the script's own four, -6 the first global one; one there is not is the last.
+    const auto last = static_cast<std::int32_t>(m_registers.size()) - 1;
+
+    const std::int32_t value =
+        selector >= -4 ? script.registers[static_cast<std::size_t>(-selector - 1)]
+                       : m_registers[static_cast<std::size_t>(std::min(-selector - 6, last))];
+
+    return scale == 0 ? value : scale * value / kLoudest;
+}
+
+std::int8_t& Library::reg(Script& script, std::int32_t which) noexcept {
+    // -1 is the first of the global ones.
+    if (which < 0) {
+        const auto last = static_cast<std::int32_t>(m_registers.size()) - 1;
+
+        return m_registers[static_cast<std::size_t>(std::min(-which - 1, last))];
+    }
+
+    const auto last = static_cast<std::int32_t>(script.registers.size()) - 1;
+
+    return script.registers[static_cast<std::size_t>(std::min(which, last))];
+}
+
+void Library::unsupported(Unsupported what, const Script& script) noexcept {
+    // The first of a kind is news; the rest are only counted, or they would take the queue's room.
+    if (m_unsupported[static_cast<std::size_t>(what)]++ == 0) {
+        m_events.send(
+            {.kind = EventKind::Unsupported,
+             .handle = script.handle,
+             .amount = static_cast<std::uint32_t>(what)}
+        );
+    }
+}
+
+// ---- A script's voices ----
+
+void Library::release_voices(const Script& script) noexcept {
+    for_each_voice(m_voices.of(script.handle), [this](std::size_t voice) {
+        m_voices.voices().release(voice);
+    });
+}
+
+void Library::mute_voices(const Script& script) noexcept {
+    for_each_voice(m_voices.of(script.handle), [this](std::size_t voice) {
+        m_voices.voices().release(voice);
+        m_voices.voices().set_gain(voice, {0.0f, 0.0f});
+    });
+}
+
+void Library::finish(Script& script) noexcept {
+    script.done = true;
+    release_voices(script);
+}
+
+void Library::pause(Script& script) noexcept {
+    script.paused = true;
+
+    // Their samples and envelopes stay where they are.
+    for_each_voice(m_voices.of(script.handle), [this](std::size_t voice) {
+        m_voices.voices().pause(voice);
+    });
+}
+
+void Library::resume(Script& script) noexcept {
+    const std::int32_t group = group_volume(script);
+
+    script.paused = false;
+
+    // Whatever was set meanwhile is heard now.
+    for_each_voice(m_voices.of(script.handle), [&](std::size_t voice) {
+        const VoiceUse& use = m_voices.use(voice);
+
+        m_voices.voices().resume(voice, gains_of(use.sides, group), speed_of(script, use.tone));
+    });
+}
+
+std::int32_t Library::group_volume(const Script& script) const noexcept {
+    // A bank may name a group there is not: that has no volume to set.
+    return script.group >= 0 && script.group < static_cast<int>(kVolumeGroups)
+               ? m_group_volumes[static_cast<std::size_t>(script.group)]
+               : kFullVolume;
+}
+
+void Library::set_group_volume(std::size_t group, std::int32_t volume) noexcept {
+    m_group_volumes[group] = volume;
+}
+
+void Library::apply_group_volume(const Script& script) noexcept {
+    const std::int32_t group = group_volume(script);
+
+    for_each_voice(m_voices.of(script.handle), [&](std::size_t voice) {
+        m_voices.voices().set_gain(voice, gains_of(m_voices.use(voice).sides, group));
+    });
+}
+
+void Library::apply_volume(Script& script) noexcept {
+    const Place place = place_of(script);
+
+    // Nothing comes of the change.
+    if (place.volume == script.now.volume && place.pan == script.now.pan) {
+        return;
+    }
+
+    script.now.volume = place.volume;
+    script.now.pan = place.pan;
+
+    for_each_voice(m_voices.of(script.handle), [&](std::size_t voice) {
+        VoiceUse& use = m_voices.use(voice);
+
+        use.sides = sides(script, use.volume, use.pan);
+    });
+
+    // A paused one gets it when it goes on.
+    if (!script.paused) {
+        apply_group_volume(script);
+    }
+}
+
+void Library::apply_pitch(Script& script) noexcept {
+    script.now.pitch_mod = script.asked.pitch_mod + script.waves.pitch_mod;
+    script.now.pitch_bend = std::clamp<std::int32_t>(
+        script.asked.pitch_bend + script.waves.pitch_bend, -0x8000, 0x7FFF
+    );
+
+    // A paused one gets it when it goes on.
+    if (script.paused) {
+        return;
+    }
+
+    for_each_voice(m_voices.of(script.handle), [&](std::size_t voice) {
+        m_voices.voices().set_speed(voice, speed_of(script, m_voices.use(voice).tone));
+    });
+}
+
+}  // namespace openrac::taunter

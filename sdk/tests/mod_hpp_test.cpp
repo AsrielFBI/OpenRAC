@@ -1545,6 +1545,19 @@ openrac_api make_api() {
     api.menu_text = host_menu_text;
     api.on_tick_boundary = host_on_tick_boundary;
     api.savestate_size = host_savestate_size;
+    api.sound_play_at = [](openrac_mod*, int sound, const openrac_sound_place* place, float volume, float pitch,
+                           int loop) {
+        const bool as_asked = sound == 4 && place->size == sizeof(openrac_sound_place)
+                              && place->position[2] == 3.0f && place->near_distance == 8.0f
+                              && place->far_distance == 60.0f && volume == 0.5f && pitch == 1.0f && loop == 0;
+        return as_asked ? std::uint32_t{9} : std::uint32_t{0};
+    };
+    api.sound_move = [](openrac_mod*, std::uint32_t voice, const float* position) {
+        return voice == 9 && position[0] == 1.0f ? OPENRAC_OK : OPENRAC_E_UNKNOWN;
+    };
+    api.sound_effect_set = [](openrac_mod*, std::uint32_t, int effect, float amount) {
+        return effect == OPENRAC_SOUND_EFFECT_WALL && amount == 1.0f ? OPENRAC_OK : OPENRAC_E_UNKNOWN;
+    };
     api.savestate_save = host_savestate_save;
     api.savestate_load = host_savestate_load;
     api.ui_page = host_ui_page;
@@ -2345,6 +2358,21 @@ int main() {
         const std::uint32_t size = api.size;
         api.size = static_cast<std::uint32_t>(offsetof(openrac_api, camera_position) + sizeof(void*));
         CHECK(!mod.has_moby_run() && !mod.moby_run(4, run) && run.runs == 0);
+        api.size = size;
+    }
+    {
+        // A sound with a place and an effect (1.43); nothing on a port whose table ends at guest_block.
+        const float here[3] = {1.0f, 2.0f, 3.0f};
+        const std::uint32_t size = api.size;
+
+        CHECK(mod.has_sound_place() && mod.sound_play_at(4, here, 8.0f, 60.0f, 0.5f) == 9);
+        CHECK(mod.sound_play_at(4, nullptr, 8.0f, 60.0f) == 0);
+        CHECK(mod.sound_move(9, here) && !mod.sound_move(8, here));
+        CHECK(mod.sound_effect_set(9, OPENRAC_SOUND_EFFECT_WALL));
+        CHECK(!mod.sound_effect_set(9, OPENRAC_SOUND_EFFECT_ROOM, 0.5f));
+        api.size = static_cast<std::uint32_t>(offsetof(openrac_api, guest_block) + sizeof(void*));
+        CHECK(!mod.has_sound_place() && mod.sound_play_at(4, here, 8.0f, 60.0f) == 0);
+        CHECK(!mod.sound_move(9, here) && !mod.sound_effect_set(9, OPENRAC_SOUND_EFFECT_WALL));
         api.size = size;
     }
     {

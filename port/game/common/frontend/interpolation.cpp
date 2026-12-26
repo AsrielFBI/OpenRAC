@@ -1298,6 +1298,27 @@ void set_tick(
     pacing.tick_work = std::max(work.count(), 0.9 * pacing.tick_work);
 }
 
+std::chrono::nanoseconds show_delay() {
+    using std::chrono::duration_cast;
+    using std::chrono::nanoseconds;
+
+    // alpha_at() goes by when a frame is shown, so what drawing takes is in it.
+    if (interpolating()) {
+        return duration_cast<nanoseconds>(pacing.period);
+    }
+
+    return picture_delay();
+}
+
+std::chrono::nanoseconds picture_delay() {
+    // The frame's work, and the display's next refresh, or a tick when that is not known.
+    const double refresh = pacing.interval > 0.0 ? pacing.interval : pacing.period.count();
+
+    return std::chrono::duration_cast<std::chrono::nanoseconds>(
+        std::chrono::duration<double>(pacing.cost + refresh)
+    );
+}
+
 bool interpolating() {
     const settings::Settings& s = settings::get();
 

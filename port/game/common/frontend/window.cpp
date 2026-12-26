@@ -74,10 +74,6 @@ void window_event(const SDL_Event& event) {
         case SDL_EVENT_WINDOW_FOCUS_GAINED:
             g->muted = event.type == SDL_EVENT_WINDOW_FOCUS_LOST;
             break;
-        // Back from the background (a phone's app switch): the sound device starts fresh.
-        case SDL_EVENT_DID_ENTER_FOREGROUND:
-            program::reopen_sound();
-            break;
         // The display's HDR turned on or off, or another display: HDR output follows (On).
         case SDL_EVENT_WINDOW_HDR_STATE_CHANGED:
             apply_hdr();

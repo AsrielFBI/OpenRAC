@@ -19,7 +19,9 @@
 #include <source_location>
 #include <span>
 #include <string>
+#include <vector>
 
+#include "game/common/profile.h"
 #include "materials/catalog.h"
 #include "openrac/game_host.h"
 #include "openrac/openrac_mod.h"
@@ -80,6 +82,18 @@ void world_under_menu();
 // Notes the colour a game script gave moby `object` in level `level` (openrac_game_moby_colour),
 // for the renderer.
 void moby_colour(std::uint32_t object, unsigned colour, int level);
+
+// The game as its sounds are heard: the camera it holds now, and where it keeps them and their world.
+struct SoundView {
+    host::GameState state;         // The camera, and the rest of it.
+    host::SoundSlots slots;        // The sounds (sound_slots.h).
+    host::SoundWorldPlaces world;  // The world (sound_world.h).
+};
+
+// Reads it from the game's main memory `ram`; without a window there is none.
+SoundView sound_view(std::span<const std::uint8_t> ram);
+// Returns whether two players share the screen.
+bool split_screen();
 
 // The game drew `count` mobys from `first` with the camera it holds now (the page menu's frame
 // objects, drawn with the menu's camera): they are drawn as that camera saw them.
@@ -287,6 +301,12 @@ void set_tick(
 // Returns whether frames are drawn between the ticks: not at the Original frame rate, at a rate as
 // fast as the game's tick (a 60 Hz display for a 60 Hz game), nor without a window.
 bool interpolating();
+
+// Returns how long after a tick's end its picture is on the screen, about, for the sound to be in step with
+// it: with frames between ticks the world moves to it over the next tick, else it is drawn at once.
+std::chrono::nanoseconds show_delay();
+// The same for a frame that is being drawn now.
+std::chrono::nanoseconds picture_delay();
 
 // The game's text lookup, asked for an id of the port's own (the rows it adds to the game's
 // options, options_menu.h): the string in game memory, or 0.

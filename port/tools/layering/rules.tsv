@@ -38,7 +38,8 @@ module	common/	common
 module	runtime/	runtime
 module	platform/	platform
 module	assets/	assets
-module	audio/	audio
+module	taunter/formats/	taunter/formats
+module	taunter/	taunter
 module	media/	media
 module	mpui/	mpui
 module	polaris/backends/vulkan/	polaris/backends/vulkan
@@ -66,7 +67,7 @@ module	tests/	tests
 # android and ios (the apps' glue) and tests are the programs.
 layer	0	sdk common
 layer	1	runtime
-layer	2	platform assets audio media mpui
+layer	2	platform assets taunter taunter/formats media mpui
 layer	3	renderer polaris/backends/vulkan polaris/features/world materials
 layer	4	scene
 layer	5	enhanced
@@ -74,11 +75,14 @@ layer	6	game/common ui voice
 layer	7	game/*
 layer	8	viewer extract tools android ios tests
 
-# Edges within a layer. audio plays the sound formats assets reads; media's movies carry PSS audio
-# that assets decodes. The world renderers and the Vulkan backend build on renderer.
+# Edges within a layer. Taunter's formats read bytes as assets does, and its engine plays them; a PSS
+# movie (assets/sound/pss) carries ADPCM, which Taunter's formats decode, and media plays it. The
+# world renderers and the Vulkan backend build on renderer.
 # The tests cover the programs' code.
-allow	audio	assets
-allow	media	assets
+allow	taunter/formats	assets
+allow	taunter	taunter/formats assets
+allow	assets	taunter/formats
+allow	media	assets taunter/formats
 allow	polaris/features/world	renderer
 allow	polaris/backends/vulkan	renderer
 allow	tests	viewer extract ios tools

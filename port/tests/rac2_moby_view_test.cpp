@@ -421,10 +421,23 @@ void test_space_shadow_parts_belong_to_their_controller() {
     CHECK(profile.space_shadow_parts(ram, state)[0] == 0);
 }
 
+// Checks each disc's table of sounds: 52 slots at its own address.
+void test_sound_slots() {
+    for (const auto& [game, address] :
+         {std::pair{"rac2-ntsc", 0x001886D0u},
+          std::pair{"rac2-ntsc2", 0x001886D0u},
+          std::pair{"rac2-pal", 0x00188750u}}) {
+        const host::SoundSlots slots = host::game_profile(game).sound_slots(1);
+
+        CHECK(slots.address == address && slots.count == 52 && slots.stride == 0x70);
+    }
+}
+
 }  // namespace
 
 // Runs the tests in order.
 int main() {
+    test_sound_slots();
     test_wrench_takes_its_loaded_form();
     test_nanotech_keeps_its_position_without_a_mesh();
     test_extra_moby_keeps_its_bangles();

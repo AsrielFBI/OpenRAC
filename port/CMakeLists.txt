@@ -579,10 +579,11 @@ openrac_add_c_test(guest_format INCLUDES . runtime/include game/common/include L
 # The other games' saves on the first card: read, never written (the Barlow vendor's free weapons).
 openrac_add_c_test(mc_shared_card INCLUDES runtime/include game/common/include LIBS openrac_runtime)
 
-# ---- assets, media, audio, the extractor: no window ----
+# ---- assets, media, sound, the extractor: no window ----
 openrac_add_c_test(crate_init NO_STRICT_ALIASING WRAPV NO_FP_CONTRACT)
 
 include(Assets)
+include(Taunter)
 
 # The EE FPU's float arithmetic for C (openrac/ps2float.h): the model of common/ps2_float.h behind C
 # entry points, for the functions hostgen translates with it (hostgen.json "ps2_float") and the

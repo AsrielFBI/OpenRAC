@@ -215,6 +215,12 @@ checks api->api_minor before it uses anything newer than the minor it was built 
 | `OPENRAC_JOINT_OFFSETS_MAX` | `128` | The most joints one hero_set_joints call turns. Since 1.12. |
 | `OPENRAC_SOUNDS_MAX` | `64` | The most sounds a mod loads (openrac_api.sound_load), and the most voices the mods play at once (openrac_api.sound_play). Since 1.12. |
 | `OPENRAC_SOUND_VOICES_MAX` | `16` |  |
+| `OPENRAC_SOUND_EFFECT_NONE` | `0` | What the port can do to one of the mods' sounds (openrac_api.sound_effect_set). NONE: nothing. WALL: as behind a wall, dull and a little quieter. FAR: a blast far away, late by up to 0.3 seconds and soft; how far is settled when the sound begins. ROOM: it rings as the room around the camera does, and not in the open. WATER: as under water. RADIO: as over a radio. Since 1.43. |
+| `OPENRAC_SOUND_EFFECT_WALL` | `1` |  |
+| `OPENRAC_SOUND_EFFECT_FAR` | `2` |  |
+| `OPENRAC_SOUND_EFFECT_ROOM` | `3` |  |
+| `OPENRAC_SOUND_EFFECT_WATER` | `4` |  |
+| `OPENRAC_SOUND_EFFECT_RADIO` | `5` |  |
 | `OPENRAC_CAMERA_SHAKE_FRAMES_MAX` | `600` | The most frames a camera shake may count down (openrac_api.camera_shake). Since 1.33. |
 | `OPENRAC_HAZE_MAX` | `64` | The most heat haze patches the mods together draw at once. Since 1.12. |
 | `OPENRAC_HUD_SMALL` | `0x1u` | The game's small font, else its large one. |
@@ -1061,6 +1067,18 @@ One text of a mod's table (openrac_api.text_table). Since 1.43.
 | `uint32_t key` | The id, the line's hash, or the level. |
 | `const char* text` | What the game shows instead, in its own bytes, ending with a 0. |
 
+## `openrac_sound_place`
+
+Where a sound of the mod's is (openrac_api.sound_play_at), in the game's units and axes (z up). Set
+`size` to sizeof(openrac_sound_place). Since 1.43.
+
+| Member | |
+|---|---|
+| `uint32_t size` |  |
+| `float position[3]` |  |
+| `float near_distance` | Up to here from the camera it is as loud as it is, 0 or more. |
+| `float far_distance` | From here on it is not heard; more than near_distance. |
+
 ## `openrac_camera`
 
 A camera (openrac_api.camera_view and camera_set), in the game's units and axes (z up): the
@@ -1722,3 +1740,6 @@ which thread, is the provider's to say. Since 1.42.
 | `int (*menu_view)(openrac_mod* mod, int menu, openrac_menu_view* out)` | What menu `menu` (OPENRAC_MENU_PAGES or OPENRAC_MENU_SAVE_MARKS) shows now, into `out`, whose `size` the mod sets: its title and how many rows are on the screen. Any mod may read it. Only on the game's thread, best from an overlay callback; the strings stay valid until that callback returns. Returns OPENRAC_OK, or OPENRAC_E_UNKNOWN while that menu is not on the screen. Since 1.43. |
 | `int (*menu_row)(openrac_mod* mod, int menu, int row, openrac_menu_row* out)` | Row `row` (0 up, from the top) of menu `menu` as OpenRAC shows it now (openrac_menu_row): its label, value, kind, whether it is selected or greyed out, and where it is. As menu_view, and OPENRAC_E_UNKNOWN past the last row. Since 1.43. |
 | `int (*menu_rows_take)(openrac_mod* mod, uint32_t menus)` | This mod draws the rows of `menus` (OPENRAC_MENU_* bits) from now on, and OpenRAC leaves their texts out; 0 gives them all back. OpenRAC keeps the input, the sounds, the values and saving them, and the page's frame, title and hints stay. The mod draws from its overlay callback (on_overlay_phases): OPENRAC_OVERLAY_MENU for the pause menu, OPENRAC_OVERLAY_TITLE for the title's. In a phase its callback was not taken for, OpenRAC draws the rows itself. Each call replaces the mod's last. Only on the game's thread. Returns OPENRAC_OK, OPENRAC_E_TAKEN when another mod has one of them (nothing changes), or OPENRAC_E_UNKNOWN for a bit this port has not or a mod without an overlay callback. Since 1.43. |
+| `uint32_t (*sound_play_at)( openrac_mod* mod, int sound, const openrac_sound_place* place, float volume, float pitch, int loop )` | Plays a loaded sound as sound_play does, from a place in the world: as loud as it is up to place->near_distance from the camera, falling to nothing at far_distance, and from its side. It begins with the game's next tick, so a sound_effect_set right after counts from its first moment. Returns the voice, which sound_set and sound_stop take too, or 0 as sound_play does, and for a place that is none. Since 1.43. |
+| `int (*sound_move)(openrac_mod* mod, uint32_t voice, const float position[3])` | Has a voice sound_play_at gave be at position from the next tick on; it goes there without a jump. Returns OPENRAC_OK, or OPENRAC_E_UNKNOWN for a voice that has ended, is not the mod's or is from nowhere. Since 1.43. |
+| `int (*sound_effect_set)(openrac_mod* mod, uint32_t voice, int effect, float amount)` | Puts so much (0 to 1) of an effect of the port's (OPENRAC_SOUND_EFFECT_*) on a voice of the mod's, in place of the one it had, whatever effects the player has on. Returns OPENRAC_OK, or OPENRAC_E_UNKNOWN for a voice that has ended or is not the mod's, or no such effect. Since 1.43. |

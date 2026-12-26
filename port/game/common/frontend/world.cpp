@@ -28,9 +28,6 @@
 #include "assets/disc/scene.h"
 #include "assets/disc/wad.h"
 #include "assets/geometry/moby_animation.h"
-#include "assets/sound/adpcm.h"
-#include "assets/sound/vag.h"
-#include "audio/ui_sounds.h"
 #include "common/breadcrumbs.h"
 #include "common/c_boundary.h"
 #include "common/env.h"
@@ -68,6 +65,9 @@
 #include "polaris/features/scene/vendor_preview.h"
 #include "polaris/features/scene/visual_model.h"
 #include "settings.h"
+#include "taunter/formats/adpcm.h"
+#include "taunter/formats/vag.h"
+#include "taunter/library/ui_sounds.h"
 
 namespace openrac::frontend {
 

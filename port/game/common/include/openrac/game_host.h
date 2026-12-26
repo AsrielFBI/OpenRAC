@@ -216,11 +216,13 @@ struct openrac_transport;
 struct openrac_voice_scene {
     uint32_t revision;
     int mode, spatial, admitted;
+    int team_places; /* A team match with places known below, for the effects on the sound alone. */
     int64_t mute_until; /* Host milliseconds, -1 until lifted. The server may shorten this. */
     int mute_received;  /* A negotiated deadline supersedes the explanatory notices. */
     int game_muted;     /* A game-only notice from a server without deadline updates. */
     int lobby, push;    /* Named rooms require push to talk; the menus hold `push` in every room. */
     float eye[3], left[3];
+    float front[3], up[3]; /* The camera's other two rows. */
 
     struct {
         int valid;
@@ -1471,6 +1473,11 @@ void openrac_game_program_replaced(void);
 
 /* World-space explosion; optional visual water response, with no gameplay side effects. */
 void openrac_game_water_explosion(const float position[3], float radius, float strength);
+
+/* Tells the effects on the sound of a blast the game makes (program/sound_places.h): the game address
+ * of its place, three floats, and the `radius` it hurts in. One of a shot's or a swing's size is none.
+ * No gameplay side effects. */
+void openrac_game_sound_blast(gaddr position, float radius);
 
 /* A sky shell the game drew this frame (rac1: SkyDrawShell) and the matrix it was drawn with: 16
  * floats, the game's rows (x, y, z axes, then the translation, in the sky's own units), each row

@@ -66,6 +66,7 @@
 #include "openrac/sound_engine.h"
 #include "program/interface_runs.h"
 #include "program/program.h"
+#include "program/sound_places.h"
 
 #ifdef OPENRAC_FRONTEND
 #include <SDL3/SDL_misc.h>
@@ -78,6 +79,7 @@
 #include "frontend.h"
 #include "frontend/mod_media.h"
 #include "game/common/profile.h"
+#include "game/common/sound_host.h"
 #include "mod_menu.h"
 #include "options_menu.h"
 #include "platform/bindings.h"
@@ -623,8 +625,23 @@ void load_mods() {
     // The mods' own sounds (interface 1.12), on the window's sound output.
     host.sound_load = frontend::mod_sound_load;
     host.sound_play = frontend::mod_sound_play;
-    host.sound_set = frontend::mod_sound_set;
+    host.sound_set = mod_sound_set;
     host.sound_stop = frontend::mod_sound_stop;
+    // Those with a place, and the effects on them (interface 1.43).
+    host.sound_play_at =
+        [](int sound, const openrac_sound_place& place, float volume, float pitch, bool loop) {
+            return mod_sound_play_at(
+                sound,
+                {.position = {place.position[0], place.position[1], place.position[2]},
+                 .near = place.near_distance,
+                 .far = place.far_distance},
+                volume,
+                pitch,
+                loop
+            );
+        };
+    host.sound_move = mod_sound_move;
+    host.sound_effect = mod_sound_effect;
     // The mods' motor values (interface 1.37), played with the game's by the window's input.
     host.motors = [](const void* mod, int port, bool small_motor, std::uint8_t large_motor) {
         // Without a window there is no pad to rumble.
@@ -1280,6 +1297,9 @@ void configure_texture_packs() {
 // The game's sounds (openrac/sound_engine.h), rendered on the output's thread; with
 // OPENRAC_AUDIO_TICKED, by the game's ticks instead (audio_tick).
 void start_sound() {
+    set_game_sound(host::game_profile(openrac_game.id).sound());
+    apply_sound_settings();
+
     // Ticked sound has no device: the game's ticks advance it.
     if (audio_ticked()) {
         openrac_stream_read_at_once(1);

@@ -118,7 +118,7 @@ struct Host {
     // The mounted map, destination and replacement packs, and Enhanced graphics when it is on, to
     // report at online admission.
     std::vector<std::pair<std::string, std::string>> overrides;
-    bool purist = false;          // --no-mods: nothing is read or loaded
+    bool purist = false;                  // --no-mods: nothing is read or loaded
     int (*loaded_level)(void) = nullptr;  // The level loaded now (openrac_api.loaded_level).
     // Where the pad library looks for a callback on each report (game_host.h,
     // openrac_game_pad_report_hook): set when a mod asks for one.
@@ -180,6 +180,13 @@ struct Host {
     std::uint32_t (*sound_play)(int sound, float volume, float pitch, bool loop) = nullptr;
     int (*sound_set)(std::uint32_t voice, float volume, float pitch) = nullptr;
     void (*sound_stop)(std::uint32_t voice) = nullptr;
+    // The same from a place in the world, moved, and with one of the engine's effects on it
+    // (program/sound_places.h). Null as above.
+    std::uint32_t (*sound_play_at)(
+        int sound, const openrac_sound_place& place, float volume, float pitch, bool loop
+    ) = nullptr;
+    int (*sound_move)(std::uint32_t voice, const float* position) = nullptr;
+    int (*sound_effect)(std::uint32_t voice, int effect, float amount) = nullptr;
     // The hero's joints turned by a mod (interface 1.12, openrac_api.hero_set_joints): the offsets
     // put on moby `moby`'s pose wherever it is evaluated (count 0: taken off). A joint number
     // with kJointPoseSet (moby_set_joint_poses) sets that joint's turn and place instead of

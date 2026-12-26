@@ -3,7 +3,8 @@
 #
 # The programs that open a window, and their libraries:
 #
-#   openrac_platform   SDL3: window, pads, audio, clock
+#   openrac_platform   SDL3: window, pads, clock
+#   openrac_taunter_output  the sound's playback device: miniaudio, SDL3 on iOS (taunter/output/device.h)
 #   openrac_renderer   the GPU renderer (through polaris/gpu;
 #                      no SDL): per-subsystem renderers, the direct renderer,
 #                      the texture pool
@@ -60,7 +61,6 @@ endfunction()
 # ---- platform ----
 add_library(openrac_platform STATIC
   platform/active_device.cpp
-  platform/audio.cpp
   platform/bindings.cpp
   platform/clock.cpp
   platform/controls_file.cpp
@@ -88,6 +88,36 @@ target_link_libraries(openrac_platform PUBLIC openrac_common openrac_sdl3)
 # keybind setting and the settings file all share.
 target_include_directories(openrac_platform PRIVATE "${PROJECT_SOURCE_DIR}/../sdk/include")
 openrac_warnings(openrac_platform)
+# The sound output (cmake/Taunter.cmake has the rest of Taunter).
+# iOS plays through SDL: miniaudio needs an Objective-C build there.
+if(OPENRAC_IOS)
+  add_library(openrac_taunter_output STATIC taunter/output/device_sdl.cpp)
+  target_link_libraries(openrac_taunter_output PUBLIC openrac_common openrac_sdl3 openrac_taunter)
+else()
+  include(Miniaudio)
+  add_library(openrac_taunter_output STATIC)
+  target_link_libraries(openrac_taunter_output PUBLIC openrac_common openrac_taunter)
+  target_sources(openrac_taunter_output PRIVATE
+    taunter/output/device_miniaudio.cpp
+    taunter/output/latency_android.cpp
+    taunter/output/latency_apple.cpp
+    taunter/output/latency_linux.cpp
+    taunter/output/latency_windows.cpp
+  )
+  target_link_libraries(openrac_taunter_output PRIVATE openrac_miniaudio ${CMAKE_DL_LIBS})
+endif()
+openrac_warnings(openrac_taunter_output)
+# How a real device serves the output, for whoever has one to look at.
+add_executable(openrac_taunter_device_probe EXCLUDE_FROM_ALL tests/taunter/device_probe.cpp)
+target_link_libraries(openrac_taunter_device_probe PRIVATE openrac_taunter_output)
+openrac_warnings(openrac_taunter_device_probe)
+# From the game's call to the device: Windows alone can record what a device is given.
+if(WIN32)
+  add_executable(openrac_taunter_call_to_sound EXCLUDE_FROM_ALL tests/taunter/call_to_sound.cpp)
+  target_link_libraries(openrac_taunter_call_to_sound PRIVATE
+    openrac_taunter_output openrac_audio_bench_sounds openrac_platform openrac_miniaudio)
+  openrac_warnings(openrac_taunter_call_to_sound)
+endif()
 # What the player bound each pad button to (platform/bindings.h).
 openrac_add_test(bindings SOURCES tests/bindings_test.cpp INCLUDES . LIBS openrac_platform)
 # Drive the real Multiplayer groups with a recording menu and no graphics device.
@@ -821,7 +851,8 @@ target_link_libraries(openrac_viewer_lib INTERFACE openrac_scene_renderer openra
 # (game/common/scenery_sway.h), which the games' profiles share, and the reader of each game's draw
 # distance exceptions (game/common/draw_distance_list.h).
 add_library(openrac_game_moby_proc STATIC
-  game/common/moby_proc.cpp game/common/draw_distance_list.cpp game/common/scenery_sway.cpp)
+  game/common/moby_proc.cpp game/common/draw_distance_list.cpp game/common/scenery_sway.cpp
+  game/common/sound_slots.cpp game/common/level_walls.cpp game/common/sound_world.cpp)
 target_include_directories(openrac_game_moby_proc PRIVATE runtime/include)
 target_link_libraries(openrac_game_moby_proc PUBLIC openrac_scene_renderer)
 openrac_warnings(openrac_game_moby_proc)
@@ -835,6 +866,8 @@ file(READ "${draw_distance_rac2_ties}" draw_distance_rac2_ties_text)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${draw_distance_rac1}" "${draw_distance_rac2}" "${draw_distance_rac2_ties}")
 file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/generated/draw_distance_lists.h"
   CONTENT "#pragma once\nnamespace openrac::host { inline constexpr char kRac1DrawDistanceList[] = R\"tsv(${draw_distance_rac1_text})tsv\"; inline constexpr char kRac2DrawDistanceList[] = R\"tsv(${draw_distance_rac2_text})tsv\"; inline constexpr char kRac2DrawDistanceTies[] = R\"tsv(${draw_distance_rac2_ties_text})tsv\"; }\n" @ONLY)
+# What the effects on the sound are told of the world (game/common/sound_world.h).
+openrac_add_test(sound_world SOURCES tests/sound_world_test.cpp LIBS openrac_game_moby_proc)
 openrac_add_test(draw_distance_list INCLUDES "${CMAKE_CURRENT_BINARY_DIR}/generated"
   LIBS openrac_game_moby_proc)
 
@@ -1030,7 +1063,6 @@ endif()
 # Tests that draw open a hidden window on Vulkan (Mesa's lavapipe on a machine without a GPU) and
 # exit with 77, reported as skipped, when none can be made.
 openrac_add_test(platform LIBS openrac_platform)
-set_tests_properties(platform PROPERTIES ENVIRONMENT "SDL_AUDIO_DRIVER=dummy")
 
 openrac_add_test(touch_pad LIBS openrac_platform
   DEFINITIONS "OPENRAC_TOUCH_DIR=\"${PROJECT_SOURCE_DIR}/game/common/touch\"")

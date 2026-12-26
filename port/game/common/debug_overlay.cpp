@@ -2057,6 +2057,7 @@ void draw_windows(const Shown& shown) {
         menu_window(shown);
     }
 
+    audio_delay_light();
     menu_sounds_frame();
 
     // The bar that resizes the on-screen pad, while it is edited.

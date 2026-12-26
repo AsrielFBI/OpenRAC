@@ -3044,6 +3044,32 @@ void set_motion_host_calls(mods::Host& h) {
         g_motion.push_back("stop " + std::to_string(voice));
         playing = false;
     };
+    h.sound_play_at =
+        [](int sound, const openrac_sound_place& place, float volume, float /*pitch*/, bool loop) {
+            g_motion.push_back(
+                "play " + std::to_string(sound) + " at "
+                + std::to_string(static_cast<int>(place.position[2])) + " to "
+                + std::to_string(static_cast<int>(place.far_distance)) + " "
+                + std::to_string(static_cast<int>(volume * 10)) + " " + std::to_string(loop)
+            );
+            playing = true;
+
+            return std::uint32_t{7};
+        };
+    h.sound_move = [](std::uint32_t voice, const float* position) {
+        g_motion.push_back(
+            "move " + std::to_string(voice) + " " + std::to_string(static_cast<int>(position[0]))
+        );
+        return playing ? 1 : 0;
+    };
+    h.sound_effect = [](std::uint32_t voice, int effect, float amount) {
+        g_motion.push_back(
+            "effect " + std::to_string(voice) + " " + std::to_string(effect) + " "
+            + std::to_string(static_cast<int>(amount * 10))
+        );
+        // As the engine that has none but the first.
+        return effect == OPENRAC_SOUND_EFFECT_WALL ? 1 : 0;
+    };
 }
 
 // Checks what reached the game and the host in the first frame: one particle kind, one shake, the
@@ -3060,6 +3086,11 @@ void check_the_first_motion_frame() {
              "hero 5",
              "load beep.wav",
              "play 4 5 2 1",
+             "stop 7",
+             "play 4 at 3 to 60 5 0",
+             "move 7 9",
+             "effect 7 1 10",
+             "effect 7 5 5",
              "stop 7",
              "camera 7",
              "hero sound 26 0",
@@ -3222,14 +3253,15 @@ void motion_reaches_the_game(const fs::path& plugins, const fs::path& dir) {
     mods::frame();
     CHECK((g_records == std::vector<int>{9500, 9523, 9540, 9541, 9541, 9550, 9551, 9660, 9661, 9670,
                                          9671, 9680, 9681, 9681, 9660, 9661, 9661, 9661, 9661, 9660,
-                                         9660, 9560, 9561, 9577, 9581, 9580, 9581, 9591, 9590, 9591,
-                                         9591, 9590, 9602, 9671, 9671, 9671, 9670, 9821, 9820, 9820,
-                                         9820, 9831, 9841, 9840, 9840, 9856, 9611, 9610, 9623, 9635,
-                                         9700, 9710, 9721, 9721, 9730, 9731, 9731, 9731, 9731, 9731,
-                                         9731, 9734, 9730, 9730, 9730, 9740, 9741, 9741, 9741, 9741,
-                                         9741, 9741, 9744, 9740, 9740, 9744, 9760, 9761, 9761, 9761,
-                                         9761, 9770, 9771, 9771, 9771, 9771, 9771, 9771, 9770, 9790,
-                                         9790, 9791, 9801, 9801}));
+                                         9660, 9560, 9561, 9577, 9581, 9580, 9581, 9577, 9570, 9570,
+                                         9580, 9581, 9580, 9581, 9581, 9581, 9591, 9590, 9591, 9591,
+                                         9590, 9602, 9671, 9671, 9671, 9670, 9821, 9820, 9820, 9820,
+                                         9831, 9841, 9840, 9840, 9856, 9611, 9610, 9623, 9635, 9700,
+                                         9710, 9721, 9721, 9730, 9731, 9731, 9731, 9731, 9731, 9731,
+                                         9734, 9730, 9730, 9730, 9740, 9741, 9741, 9741, 9741, 9741,
+                                         9741, 9744, 9740, 9740, 9744, 9760, 9761, 9761, 9761, 9761,
+                                         9770, 9771, 9771, 9771, 9771, 9771, 9771, 9770, 9790, 9790,
+                                         9791, 9801, 9801}));
     check_the_first_motion_frame();
     check_the_props(generation);
     check_the_moby_models();

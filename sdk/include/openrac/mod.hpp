@@ -2262,6 +2262,49 @@ public:
         return has_api_12() ? m_api->sound_play(m_handle, sound, volume, pitch, loop ? 1 : 0) : 0;
     }
 
+    // Since 1.43: whether the port offers sounds with a place and effects on them (the three below).
+    bool has_sound_place() const {
+        return has_api_12()
+               && m_api->size >= offsetof(openrac_api, sound_effect_set) + sizeof(void*);
+    }
+
+    // Since 1.43: plays sound `sound` at `position` in the world, as loud as it is up to `near_distance` from
+    // the camera and silent from `far_distance` on: its voice, 0 for none.
+    std::uint32_t sound_play_at(
+        int sound,
+        const float position[3],
+        float near_distance,
+        float far_distance,
+        float volume = 1.0f,
+        float pitch = 1.0f,
+        bool loop = false
+    ) const {
+        if (!has_sound_place() || position == nullptr) {
+            return 0;
+        }
+
+        openrac_sound_place place{};
+
+        place.size = sizeof place;
+        place.position[0] = position[0];
+        place.position[1] = position[1];
+        place.position[2] = position[2];
+        place.near_distance = near_distance;
+        place.far_distance = far_distance;
+
+        return m_api->sound_play_at(m_handle, sound, &place, volume, pitch, loop ? 1 : 0);
+    }
+
+    // Since 1.43: such a voice somewhere else from now on (false once it has ended); so much, 0 to 1, of an
+    // effect (OPENRAC_SOUND_EFFECT_*) on any voice of the mod's, in place of the one it had.
+    bool sound_move(std::uint32_t voice, const float position[3]) const {
+        return has_sound_place() && m_api->sound_move(m_handle, voice, position) == OPENRAC_OK;
+    }
+    bool sound_effect_set(std::uint32_t voice, int effect, float amount = 1.0f) const {
+        return has_sound_place()
+               && m_api->sound_effect_set(m_handle, voice, effect, amount) == OPENRAC_OK;
+    }
+
     // Since 1.12: a voice's volume and pitch (false once it has ended); stops a voice.
     bool sound_set(std::uint32_t voice, float volume, float pitch) const {
         return has_api_12() && m_api->sound_set(m_handle, voice, volume, pitch) == OPENRAC_HOOK_OK;

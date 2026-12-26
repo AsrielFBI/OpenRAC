@@ -45,6 +45,7 @@
 #include "openrac/memory.h"
 #include "openrac/picture.h"
 #include "program/program.h"
+#include "program/sound_places.h"
 
 #ifdef OPENRAC_FRONTEND
 #include "debug/overlay.h"
@@ -699,6 +700,25 @@ void openrac_game_effect_quad(const openrac_game_quad* quad) {
 #else
         (void)quad;
 #endif
+    });
+}
+
+void openrac_game_sound_blast(gaddr position, float radius) {
+    // The radius an ordinary blast hurts in, the largest worth a name, and the smallest, in the game's units. START
+    // VALUES.
+    constexpr float kOrdinary = 5.0f;
+    constexpr float kLargest = 15.0f;
+    constexpr float kSmallest = 2.0f;
+
+    // A shot, a swing, or nowhere.
+    if (position == 0 || !(radius >= kSmallest)) {
+        return;
+    }
+
+    c_boundary::call("openrac_game_sound_blast", [&] {
+        program::sound_blast(
+            guest_at<const float>(position), std::min(radius, kLargest) / kOrdinary
+        );
     });
 }
 

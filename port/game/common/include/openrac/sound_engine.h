@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
  * Copyright (c) 2026 the OpenRAC contributors
  *
- * The port's sound engine (port/audio's SoundPlayer) as the sound library's replacement
+ * The port's sound engine (port/taunter) as the sound library's replacement
  * (lib/snd.c) and each game's command-batch flush call it: banks, sounds, volumes. The
  * window's audio output pulls openrac_sound_render. Handles are the engine's; 0 is none.
  * Thread-safe: the output renders on its own thread. */
@@ -38,10 +38,10 @@ uint32_t openrac_sound_set_params(
     uint32_t sound, int32_t mask, int32_t volume, int32_t pan, int32_t pitch_mod, int32_t pitch_bend
 );
 int openrac_sound_playing(uint32_t sound);
-/* The reverb the tones flagged for it go through (audio/reverb.h): snd_SetReverbEx(core, type,
- * depth, delay, feedback), libsd's effect types (0 off), depth 0..0x7fff; snd_AutoReverb's glide of
- * the depth over `delta` ticks. One effect serves both of the console's cores. OPENRAC_AUDIO_REVERB=0
- * keeps it silent. */
+/* The reverb the tones flagged for it go through (taunter/effects/reverb.h): snd_SetReverbEx(core,
+ * type, depth, delay, feedback), libsd's effect types (0 off), depth 0..0x7fff; snd_AutoReverb's
+ * glide of the depth over `delta` ticks. One effect serves both of the console's cores.
+ * OPENRAC_AUDIO_REVERB=0 keeps it silent. */
 void openrac_sound_set_reverb(
     int32_t core, int32_t type, int32_t depth, int32_t delay, int32_t feedback
 );
@@ -62,7 +62,8 @@ uint32_t openrac_sound_command(uint32_t command, const void* data, uint32_t size
 /* VAG streams (music, speech): a mono VAG file at a disc sector, read and decoded on a thread of
  * its own, mixed after the sounds. Handles have bit 30 set, so they are never a sound's.
  * `queue_on`: a live stream's handle to play this one after (the same stream: either handle
- * names it). Flags: 1 start paused, 4 loop. `group`: the master volume group (1 music). */
+ * names it). Flags: 1 start paused, 4 loop, 0x20 on two voices,
+ * one a side, where one in the middle would be quieter. `group`: the master volume group (1 music). */
 #define OPENRAC_STREAM_TAG 0x40000000u
 uint32_t openrac_stream_play(
     uint32_t sector, int32_t volume, int32_t group, uint32_t queue_on, uint32_t flags
@@ -91,9 +92,23 @@ void openrac_stream_pause(uint32_t stream, int paused);
 void openrac_music_hold(int held);
 void openrac_stream_set_volume(uint32_t stream, int32_t volume);
 
+/* One stream as it is now, for logs and measurements: nothing the game does may depend on it. */
+typedef struct openrac_stream_state {
+    uint32_t handle; /* the stream's first handle, the same for its life */
+    uint32_t newest; /* its newest handle: another one once a recording is queued on it */
+    int32_t group;   /* its volume group */
+    uint32_t rate;   /* the newest recording's rate in hertz */
+    int32_t paused;  /* nonzero while it, its group or held music waits */
+    uint64_t heard;  /* the output frames (48,000 a second) it has moved on in, as heard */
+} openrac_stream_state;
+
+/* Writes the first `max` streams there are to `states`; returns how many it wrote. */
+int openrac_stream_states(openrac_stream_state* states, int max);
+
 /* Interleaved stereo, 48 kHz: the sounds and the streams, mixed in float. _float writes them to
  * `interleaved` (1 = full scale, not limited: the caller's output has the one limiter,
- * audio/limiter.h); the 16-bit form mixes, limits and converts (OPENRAC_AUDIO_TICKED, tests). */
+ * taunter/mix/limiter.h); the 16-bit form mixes, limits and converts (OPENRAC_AUDIO_TICKED,
+ * tests). */
 void openrac_sound_render_float(float* interleaved, size_t frames);
 void openrac_sound_render(int16_t* interleaved, size_t frames);
 /* While held (the port's menu holds the game), the sounds and the streams stop where they are and
@@ -118,12 +133,39 @@ int64_t openrac_sound_take_held_ns(void);
  * OPENRAC_AUDIO_STATS's report of the mix. */
 void openrac_sound_limited(size_t limited, float lowest);
 
-/* An output that mixes ahead of its device (platform/audio.h) says how many of the frames rendered
- * the device has not taken yet. The game then reads the sound back as it is heard, as it does from
- * an output that plays each frame as it is rendered: a sound or stream that ended in frames not
- * heard yet still plays, and a stream's time left counts them. NULL (the default): every frame is
- * heard as it is rendered. Called from the game's thread; `unheard` may be called from any. */
+/* An output that mixes ahead of its device (taunter/output/output.h) says how many of the frames
+ * rendered the device has not taken yet. The game then reads the sound back as it is heard, as it
+ * does from an output that plays each frame as it is rendered: a sound or stream that ended in
+ * frames not heard yet still plays, and a stream's time left counts them. NULL (the default): every
+ * frame is heard as it is rendered. Called from the game's thread; `unheard` may be called from
+ * any. */
 void openrac_sound_set_unheard(size_t (*unheard)(void* user), void* user);
+
+/* What a mix can be made for. The sides of the surround ones are in the order FL, FR, FC, LFE, back left
+ * and right, then side left and right. */
+enum {
+    OPENRAC_SOUND_STEREO,
+    OPENRAC_SOUND_HEADPHONES,
+    OPENRAC_SOUND_SURROUND_51,
+    OPENRAC_SOUND_SURROUND_71
+};
+
+/* The player's settings of the sound engine (docs/port/SETTINGS.md): the volume of each kind of sound,
+ * 0 to 1, over the game's own, whether samples are read as the console does it, and what the mix is made
+ * for. The volume of everything is the caller's. */
+typedef struct openrac_sound_settings {
+    float effects; /* the game's sounds, and the mods' */
+    float music;
+    float speech;        /* and the recordings of its scenes */
+    int original_filter; /* 0: the clean one */
+    float movies;        /* the movies on the disc */
+    float menu;          /* the port's menu */
+    float chat;          /* the other players' voices */
+    int output;          /* OPENRAC_SOUND_STEREO and the others */
+    uint32_t effects_on; /* the effects that are on, a bit each (taunter/api/effects.h) */
+} openrac_sound_settings;
+
+void openrac_sound_apply_settings(const openrac_sound_settings* settings);
 
 /* The mods' own sounds (openrac_mod.h, interface 1.12), mixed after the streams at the sound
  * effects' master volume (group 0, which follows the Options page's Sound volume): a sound's

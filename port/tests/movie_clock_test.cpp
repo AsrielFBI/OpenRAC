@@ -24,7 +24,7 @@ using openrac::program::kNtscFields;
 using openrac::program::kPalFields;
 using openrac::program::MovieClock;
 
-constexpr int kRate = 48'000;                 // The movies' sound rate (platform::kAudioRate).
+constexpr int kRate = 48'000;                 // The movies' sound rate (taunter::kOutputRate).
 constexpr double kBlanks = kNtscFields.hz();  // The console's blanks a second, 59.94.
 constexpr int kPerBlank = 800;                // The whole sound frames of one blank at those rates.
 constexpr int kDevicePiece = 1024;  // Frames a device takes at a time (SDL's default at 48 kHz).

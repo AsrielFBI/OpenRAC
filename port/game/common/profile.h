@@ -29,6 +29,7 @@
 #include "polaris/features/scene/point_light_rules.h"
 #include "polaris/features/scene/shrub_draw.h"
 #include "polaris/features/scene/texture_swaps.h"
+#include "taunter/api/types.h"
 
 namespace openrac::scene {
 struct LevelData;
@@ -171,6 +172,27 @@ struct GoldBoltReads {
     std::uint32_t frame_seconds = 0;
 };
 
+// The game's table of the sounds it plays (sound_slots.h): at `address`, `count` slots of `stride` bytes. Each has the
+// sound library's handle at +0x00 and its place, three floats, at +0x20.
+struct SoundSlots {
+    std::uint32_t address = 0;  // The first slot, in game memory.
+    std::uint32_t count = 0;    // How many; 0 for a game whose table is not known.
+    std::uint32_t stride = 0;   // From one to the next.
+    std::uint32_t flags =
+        0;  // Where a slot keeps its flags, whose bit 0 has it played from the middle.
+    std::uint32_t state = 0;  // And its state, a byte, 1 while the library is asked to start it,
+    std::uint32_t definition = 0;  // and the address of what the game knows of the sound.
+};
+
+// Where the game keeps what the effects on the sound want to know of its world (sound_world.h), guest addresses; 0
+// for what is not known.
+struct SoundWorldPlaces {
+    std::uint32_t walls = 0;  // The word with the root of the level's collision (level_walls.h).
+    std::uint32_t underwater = 0;  // The word that is not 0 while the camera is under water.
+    std::uint32_t second_eye =
+        0;  // The second player's camera position, three floats, when two share the screen.
+};
+
 // What one game version tells the host program about its memory.
 //
 // The base answers as a game nothing is known of: no game state (the camera as GameState starts
@@ -219,6 +241,15 @@ public:
     read_state(std::span<const std::uint8_t> /*ram*/, int /*level*/) const {
         return {};
     }
+
+    // Returns the game's table of sounds in the program loaded now, `level` as for read_state().
+    [[nodiscard]] virtual SoundSlots sound_slots(int /*level*/) const { return {}; }
+
+    // Returns where the program loaded now keeps its world for the sound, `level` as above.
+    [[nodiscard]] virtual SoundWorldPlaces sound_world(int /*level*/) const { return {}; }
+
+    // Returns what sets the game's sound apart: how loud it is goes by that.
+    [[nodiscard]] virtual taunter::GameSound sound() const { return {}; }
 
     // Reads the moby at game address `moby` as the renderers place it; none when its position or
     // scale is unusable.

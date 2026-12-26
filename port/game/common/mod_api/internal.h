@@ -538,6 +538,9 @@ extern int (*g_sound_load)(const std::filesystem::path&);
 extern std::uint32_t (*g_sound_play)(int, float, float, bool);
 extern int (*g_sound_set)(std::uint32_t, float, float);
 extern void (*g_sound_stop)(std::uint32_t);
+extern std::uint32_t (*g_sound_play_at)(int, const openrac_sound_place&, float, float, bool);
+extern int (*g_sound_move)(std::uint32_t, const float*);
+extern int (*g_sound_effect)(std::uint32_t, int, float);
 extern void (*g_joint_offsets)(std::uint32_t, const openrac_joint_offset*, int);
 // The joint offsets each mod set on a moby, in the order first set.
 extern std::vector<JointSet> g_joint_sets;
@@ -1001,5 +1004,18 @@ int api_menu_view(openrac_mod* mod, int menu, openrac_menu_view* out);
 int api_menu_row(openrac_mod* mod, int menu, int row, openrac_menu_row* out);
 
 int api_menu_rows_take(openrac_mod* mod, std::uint32_t menus);
+
+std::uint32_t api_sound_play_at(
+    openrac_mod* mod,
+    int sound,
+    const openrac_sound_place* place,
+    float volume,
+    float pitch,
+    int loop
+);
+
+int api_sound_move(openrac_mod* mod, std::uint32_t voice, const float position[3]);
+
+int api_sound_effect_set(openrac_mod* mod, std::uint32_t voice, int effect, float amount);
 
 }  // namespace openrac::mods::detail

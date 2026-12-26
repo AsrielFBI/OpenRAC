@@ -1272,6 +1272,26 @@ typedef struct openrac_text {
 #define OPENRAC_SOUNDS_MAX 64
 #define OPENRAC_SOUND_VOICES_MAX 16
 
+/* What the port can do to one of the mods' sounds (openrac_api.sound_effect_set). NONE: nothing. WALL: as
+ * behind a wall, dull and a little quieter. FAR: a blast far away, late by up to 0.3 seconds and soft; how
+ * far is settled when the sound begins. ROOM: it rings as the room around the camera does, and not in
+ * the open. WATER: as under water. RADIO: as over a radio. Since 1.43. */
+#define OPENRAC_SOUND_EFFECT_NONE 0
+#define OPENRAC_SOUND_EFFECT_WALL 1
+#define OPENRAC_SOUND_EFFECT_FAR 2
+#define OPENRAC_SOUND_EFFECT_ROOM 3
+#define OPENRAC_SOUND_EFFECT_WATER 4
+#define OPENRAC_SOUND_EFFECT_RADIO 5
+
+/* Where a sound of the mod's is (openrac_api.sound_play_at), in the game's units and axes (z up). Set
+ * `size` to sizeof(openrac_sound_place). Since 1.43. */
+typedef struct openrac_sound_place {
+    uint32_t size;
+    float position[3];
+    float near_distance; /* Up to here from the camera it is as loud as it is, 0 or more. */
+    float far_distance;  /* From here on it is not heard; more than near_distance. */
+} openrac_sound_place;
+
 /* The most frames a camera shake may count down (openrac_api.camera_shake). Since 1.33. */
 #define OPENRAC_CAMERA_SHAKE_FRAMES_MAX 600
 
@@ -3791,6 +3811,31 @@ typedef struct openrac_api {
      * OPENRAC_E_TAKEN when another mod has one of them (nothing changes), or OPENRAC_E_UNKNOWN for
      * a bit this port has not or a mod without an overlay callback. Since 1.43. */
     int (*menu_rows_take)(openrac_mod* mod, uint32_t menus);
+
+    /* Plays a loaded sound as sound_play does, from a place in the world: as loud as it is up to
+     * place->near_distance from the camera, falling to nothing at far_distance, and from its side.
+     * It begins with the game's next tick, so a sound_effect_set right after counts from its first
+     * moment. Returns the voice, which sound_set and sound_stop take too, or 0 as sound_play does,
+     * and for a place that is none. Since 1.43. */
+    uint32_t (*sound_play_at)(
+        openrac_mod* mod,
+        int sound,
+        const openrac_sound_place* place,
+        float volume,
+        float pitch,
+        int loop
+    );
+
+    /* Has a voice sound_play_at gave be at position from the next tick on; it goes there without a
+     * jump. Returns OPENRAC_OK, or OPENRAC_E_UNKNOWN for a voice that has ended, is not the mod's
+     * or is from nowhere. Since 1.43. */
+    int (*sound_move)(openrac_mod* mod, uint32_t voice, const float position[3]);
+
+    /* Puts so much (0 to 1) of an effect of the port's (OPENRAC_SOUND_EFFECT_*) on a voice of the
+     * mod's, in place of the one it had, whatever effects the player has on. Returns OPENRAC_OK, or
+     * OPENRAC_E_UNKNOWN for a voice that has ended or is not the mod's, or no such effect.
+     * Since 1.43. */
+    int (*sound_effect_set)(openrac_mod* mod, uint32_t voice, int effect, float amount);
 } openrac_api;
 
 /* ------------------------------------------------------------------------------------------ *

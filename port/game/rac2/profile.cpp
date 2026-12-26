@@ -629,11 +629,47 @@ std::array<std::uint32_t, 14> controller_parts(
     return parts;
 }
 
+// Each disc's sounds: 52 slots of 112 bytes, 0x70 past the head of the sound state (games/rac2's
+// src/game/audio/update_sound_voices.c), v1.01's D_00188660. v2.00 has it at the same address and PAL at
+// D_001886E0 (their release/release_names.json).
+constexpr host::SoundSlots kNtscSounds{0x001886D0u, 52, 0x70, 0x05, 0x04, 0x08};
+constexpr host::SoundSlots kNtsc2Sounds{0x001886D0u, 52, 0x70, 0x05, 0x04, 0x08};
+constexpr host::SoundSlots kPalSounds{0x00188750u, 52, 0x70, 0x05, 0x04, 0x08};
+
+// The word with the root of the walls (host/collision_triangles.c, RAC2_ADDR(0x001BAF80)), the executable's own; and
+// whether the camera is under water, past its rows: g_underwater_flag, D_001B5600 of v1.01, which every program has there.
+constexpr std::uint32_t kWalls = 0x001BAF80;
+constexpr std::uint32_t kNtsc2Walls = 0x001BAF00;
+constexpr std::uint32_t kUnderwaterPastRows = 0x90;
+
 // The game's profile: its memory read by program, and the display list it sends.
 class Profile final : public host::GameProfile {
 public:
-    // Makes the profile of the disc whose table is `release`, which outlives it.
-    explicit constexpr Profile(const Release& release) : m_release(release) {}
+    // Makes the profile of the disc whose table is `release` and whose sounds are `sounds`; both outlive it.
+    // Its walls are at `walls`.
+    constexpr Profile(const Release& release, const host::SoundSlots& sounds, std::uint32_t walls)
+        : m_release(release),
+          m_sounds(sounds),
+          m_walls(walls) {}
+
+    [[nodiscard]] host::SoundSlots sound_slots(int /*level*/) const override { return m_sounds; }
+
+    [[nodiscard]] taunter::GameSound sound() const override {
+        // Its movies are in group 5, at 25/32 of the effects' volume (snd_set_default_group_volumes).
+        return {.library = taunter::LibraryVersion::First, .movie_volume = 0x320};
+    }
+
+    [[nodiscard]] host::SoundWorldPlaces sound_world(int level) const override {
+        // The menus have no level.
+        if (level < 0) {
+            return {};
+        }
+
+        return {
+            .walls = openrac_relocate_data(m_walls),
+            .underwater = addresses(level).camera_rows + kUnderwaterPastRows,
+        };
+    }
 
     [[nodiscard]] std::array<std::uint32_t, 14> space_shadow_parts(
         std::span<const std::uint8_t> ram, const host::GameState& state
@@ -921,12 +957,16 @@ private:
 
     // The disc's table, a constant for the program's life.
     const Release& m_release;
+    // Its table of sounds, the same.
+    const host::SoundSlots& m_sounds;
+    // Where the root of the walls is.
+    std::uint32_t m_walls;
 };
 
 // One instance for each disc, constants for the program's life.
-const Profile kNtscProfile{kNtsc};
-const Profile kPalProfile{kPal};
-const Profile kNtsc2Profile{kNtsc2};
+const Profile kNtscProfile{kNtsc, kNtscSounds, kWalls};
+const Profile kPalProfile{kPal, kPalSounds, kWalls};
+const Profile kNtsc2Profile{kNtsc2, kNtsc2Sounds, kNtsc2Walls};
 
 }  // namespace
 }  // namespace openrac::game::rac2

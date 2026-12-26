@@ -347,6 +347,10 @@ One of the mod's pages of the game's own menus (Mod::ui_page): set what it shows
 | `bool camera_visibility_bypass(bool enabled) const` | Since 1.33: draws the level's gameplay view with frustum culling alone, without the level's baked camera visibility, until cleared (`enabled` false) or the level goes (see openrac_api.camera_visibility_bypass). False outside a level in play, and on a port without it. |
 | `int sound_load(const std::string& path) const` | Since 1.12: a sound of the mod's (a .wav or .ogg in its folder): its id, or -1. |
 | `std::uint32_t sound_play(int sound, float volume = 1.0f, float pitch = 1.0f, bool loop = false) const` | Since 1.12: plays sound `sound` at the game's sound volume: its voice, 0 for none. |
+| `bool has_sound_place() const` | Since 1.43: whether the port offers sounds with a place and effects on them (the three below). |
+| `std::uint32_t sound_play_at( int sound, const float position[3], float near_distance, float far_distance, float volume = 1.0f, float pitch = 1.0f, bool loop = false ) const` | Since 1.43: plays sound `sound` at `position` in the world, as loud as it is up to `near_distance` from the camera and silent from `far_distance` on: its voice, 0 for none. |
+| `bool sound_move(std::uint32_t voice, const float position[3]) const` | Since 1.43: such a voice somewhere else from now on (false once it has ended); so much, 0 to 1, of an effect (OPENRAC_SOUND_EFFECT_*) on any voice of the mod's, in place of the one it had. |
+| `bool sound_effect_set(std::uint32_t voice, int effect, float amount = 1.0f) const` |  |
 | `bool sound_set(std::uint32_t voice, float volume, float pitch) const` | Since 1.12: a voice's volume and pitch (false once it has ended); stops a voice. |
 | `void sound_stop(std::uint32_t voice) const` |  |
 | `bool hero_set_joints(const std::vector<openrac_joint_offset>& joints) const` | Since 1.12: turns and moves the hero's joints on top of his animation (openrac_joint_offset) until the next call, composed with other mods' offsets; an empty list takes them off. False outside a level, on a port without the call, or (ports to SDK 1.14.0) for a mod without the hero's update hook. |

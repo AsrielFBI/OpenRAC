@@ -620,11 +620,15 @@ bool start_sdl(const std::string& game_id, std::string& error) {
     // the first moment the window is there.
     SDL_SetHint(SDL_HINT_ANDROID_TRAP_BACK_BUTTON, "1");
 #endif
-    g->sdl = std::make_unique<platform::Platform>(
-        platform::kVideo | platform::kGamepad | platform::kAudio
-    );
+    unsigned subsystems = platform::kVideo | platform::kGamepad;
 
-    // Without SDL's video, pads and sound there is no window to open.
+#if defined(OPENRAC_IOS)
+    // The sound's device there (taunter/output/device_sdl.cpp).
+    subsystems |= platform::kAudio;
+#endif
+    g->sdl = std::make_unique<platform::Platform>(subsystems);
+
+    // Without SDL's video and pads there is no window to open.
     if (!g->sdl->ok()) {
         error = g->sdl->error();
         return false;
@@ -903,6 +907,25 @@ bool open(
 std::uint32_t draw_buffer_block() {
     return g != nullptr && g->render.profile != nullptr ? g->render.profile->draw_buffer_block()
                                                         : 0;
+}
+
+bool split_screen() {
+    return g && g->input.local_players() > 1;
+}
+
+SoundView sound_view(std::span<const std::uint8_t> ram) {
+    if (!g) {
+        return {};
+    }
+
+    const int level = openrac_game_loaded_overlay();
+    const host::GameProfile& profile = *g->render.profile;
+
+    return {
+        .state = profile.read_state(ram, level),
+        .slots = profile.sound_slots(level),
+        .world = profile.sound_world(level),
+    };
 }
 
 void mobys_drawn(std::span<const std::uint8_t> ram, std::uint32_t first, int count) {

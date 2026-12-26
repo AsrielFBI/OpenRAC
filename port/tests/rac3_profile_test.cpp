@@ -469,10 +469,25 @@ void draws_multiplayer_heroes_in_their_skin_and_team() {
     CHECK(clear.mobys.size() == 3u && clear.mobys[1].palette == 0);
 }
 
+// Checks each disc's table of sounds: the single-player's is the same on both, the multiplayer's is not.
+void has_each_programs_sounds() {
+    for (const auto& [game, multiplayer] :
+         {std::pair{"rac3-pal", 0x001FE0E0u}, std::pair{"rac3-ntsc", 0x001FE260u}}) {
+        const host::GameProfile& profile = host::game_profile(game);
+
+        CHECK(profile.sound_slots(-1).address == 0x001A3170u);
+        CHECK(profile.sound_slots(1).address == 0x001A3170u);
+        CHECK(profile.sound_slots(39).address == multiplayer);
+        CHECK(profile.sound_slots(47).address == multiplayer);
+        CHECK(profile.sound_slots(1).count == 52 && profile.sound_slots(1).stride == 0x80);
+    }
+}
+
 }  // namespace
 
 // Runs the tests in order; returns 1 when a check failed.
 int main() {
+    has_each_programs_sounds();
     reads_each_programs_camera_and_view();
     reads_the_moby_table();
     culls_past_the_cap();

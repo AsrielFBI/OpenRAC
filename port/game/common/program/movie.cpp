@@ -27,9 +27,11 @@
 #if defined(OPENRAC_FRONTEND) && defined(OPENRAC_MOVIES)
 #include "frontend.h"
 #include "game/common/frontend/touch_controls.h"
+#include "game/common/sound_host.h"
 #include "media/movie.h"
-#include "platform/audio.h"
 #include "settings.h"
+#include "taunter/api/engine.h"
+#include "taunter/streams/scene_sync.h"
 #endif
 
 namespace openrac::program {
@@ -99,17 +101,17 @@ void log_movie(std::uint32_t lsn, const media::MoviePlayer& player) {
     );
 }
 
-// Opens the sound device for a movie; null, with a warning logged, when there is none.
-std::unique_ptr<platform::AudioOutput> open_movie_sound() {
-    std::string error;
-    auto output = platform::AudioOutput::open(error);
+// Returns where the sound engine takes a movie's sound; null in a run whose sound follows the game's ticks, which
+// has no clock.
+taunter::MovieSound* engine_sound() {
+    const taunter::HeardLink* const link = sound_engine().heard_link();
 
-    // With no sound device the movie still plays, silent.
-    if (!output) {
-        log::warn("movie: no sound ({})", error);
+    // Without an output nobody would hear it.
+    if (link == nullptr || link->clock.load() == nullptr) {
+        return nullptr;
     }
 
-    return output;
+    return sound_engine().movie();
 }
 
 // Waits for the next blank at the console's field rate `rate`; the movie's loop calls it on the main
@@ -161,13 +163,13 @@ struct MoviePlaying {
 
 // A movie as it plays: what it reads, where its sound goes, and what it has shown.
 struct MovieRun {
-    media::MoviePlayer& player;     // The movie; play_movie owns it.
-    platform::AudioOutput* output;  // The sound device, or null for a silent movie.
-    std::uint32_t lsn;              // The movie's sector, for the log.
-    int start_skips;                // Non-zero when Start skips the movie.
-    FieldRate rate;                 // The console's blanks a second.
-    MovieClock clock;               // The sound handed over and heard.
-    double audio_end;               // Seconds of the movie's sound; 0 for a silent movie.
+    media::MoviePlayer& player;  // The movie; play_movie owns it.
+    taunter::MovieSound* sound;  // Where its sound goes; null for a silent movie.
+    std::uint32_t lsn;           // The movie's sector, for the log.
+    int start_skips;             // Non-zero when Start skips the movie.
+    FieldRate rate;              // The console's blanks a second.
+    MovieClock clock;            // The sound handed over and heard.
+    double audio_end;            // Seconds of the movie's sound; 0 for a silent movie.
 
     // The game's drawer of the picture, or null when the window shows it.
     void (*overlay)(const std::uint8_t* rgba, int width, int height, int blanks);
@@ -179,38 +181,35 @@ struct MovieRun {
     std::uint16_t previous = 0xFFFF;  // no button held; the pad's bits are 0 when pressed
 };
 
-// Fills the device's reserve of sound up again, at the volume the player set, and counts what it
-// has played. False when the device does not take the sound.
-bool top_up_sound(MovieRun& run) {
-    run.output->set_gain(settings::output_gain());
-    const std::size_t wanted =
-        run.clock.wanted(static_cast<std::size_t>(run.output->queued_frames()));
-
-    const std::span<std::int16_t> samples(run.samples.data(), wanted * 2);
+// Fills the engine's reserve of sound up again, and counts what of it is heard when a picture chosen now is on
+// the screen.
+void feed_engine(MovieRun& run) {
+    const std::span<std::int16_t> samples(
+        run.samples.data(), run.clock.wanted(run.sound->queued()) * 2
+    );
 
     // Past the end of the audio stream this is silence, which keeps the clock going while the
     // video plays on.
     run.player.read_audio(samples);
-
-    // A device that fails takes nothing.
-    if (!run.output->queue(samples)) {
-        return false;
-    }
-
-    run.clock.played(wanted, static_cast<std::size_t>(run.output->queued_frames()));
-
-    return true;
+    run.sound->push(samples);
+    run.clock.heard_to(
+        static_cast<std::uint64_t>(
+            run.sound->heard(frontend::picture_delay().count()) * taunter::kOutputRate
+        )
+    );
 }
 
-// Hands the device the sound it lacks, and moves `run.shown` on to the picture whose time is the
+// Hands the engine the sound it lacks, and moves `run.shown` on to the picture whose time is the
 // one heard now.
 void hear_and_pick(MovieRun& run) {
-    // Without a device that takes the sound, each pass is one blank of the movie.
-    if (run.output == nullptr || !top_up_sound(run)) {
+    // Without anything that takes the sound, each pass is one blank of the movie.
+    if (run.sound != nullptr) {
+        feed_engine(run);
+    } else {
         run.clock.silent_blank();
     }
 
-    run.heard = static_cast<double>(run.clock.heard()) / platform::kAudioRate;
+    run.heard = static_cast<double>(run.clock.heard()) / taunter::kOutputRate;
     auto frame = run.player.frame_at(run.heard);
 
     // No new picture yet keeps the last one up.
@@ -345,7 +344,7 @@ void fade_out(MovieRun& run) {
  * crates/rc-engine/src/movie_render.rs; ISC License, Copyright (c) 2026 ReRAC contributors):
  * the audio is the clock. Each vertical blank fills the device's reserve of the movie's 48 kHz
  * audio up again (program/movie_clock.h), and the picture shown is the one whose time holds the
- * sample being heard (what has been handed over less what the device still holds), so picture and
+ * sample being heard (what leaves the speaker, control/movie_feed.h), so picture and
  * sound cannot drift apart, nor slow down when the window draws fewer frames than the game has
  * blanks.
  * When the video ends, the last picture stays up until the sound has played out. Then, or when
@@ -376,18 +375,17 @@ int play_movie(
     }
 
     log_movie(lsn, *player);
-    std::unique_ptr<platform::AudioOutput> output = open_movie_sound();
-
+    taunter::MovieSound* const sound = engine_sound();
     const FieldRate rate = field_rate();
-    const MovieClock clock(platform::kAudioRate, rate);
+    const MovieClock clock(taunter::kOutputRate, rate);
 
     // The sound is two channels a frame at the output rate.
     const double audio_end =
-        static_cast<double>(player->movie().audio().size() / 2) / platform::kAudioRate;
+        static_cast<double>(player->movie().audio().size() / 2) / taunter::kOutputRate;
 
     MovieRun run{
         *player,
-        output.get(),
+        sound,
         lsn,
         start_skips,
         rate,
@@ -400,11 +398,16 @@ int play_movie(
     };
     const TouchSkip touch_skip(start_skips != 0);
     const MoviePlaying movie_playing(overlay != nullptr);
+
+    if (sound != nullptr) {
+        sound->begin();
+    }
+
     const int skipped = run_blanks(run);
 
-    // The device stops at once: what is left of its reserve is not heard over the fade.
-    if (output) {
-        output->pause(true);
+    // It stops at once: what is left of the reserve is not heard over the fade.
+    if (sound != nullptr) {
+        sound->stop();
     }
 
     fade_out(run);

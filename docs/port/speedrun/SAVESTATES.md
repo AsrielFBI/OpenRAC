@@ -170,15 +170,14 @@ serialised and must not be: they are rebuildable from the pool and the level.
 
 ### 3.4 The audio
 
-`SoundPlayer` banks and master volume groups, and VAG streams (music and
+Sound banks and master volume groups, and VAG streams (music and
 speech), are host-side. The snapshot records loaded bank files, their game
 handles, and group volumes so a restored level does not use another planet's
 banks. It does not record active grain scripts, voices, or stream positions:
 
-- `port/audio/sound_player.h:131-143` — the voice and bank state;
-- `port/game/common/lib/sound_engine.cpp:84-100` — `Stream::position` is a
-  **sample offset** into the decoded track, which is the only faithful way to
-  resume music mid-track.
+- `port/taunter/control/snapshot.h`: what is recorded;
+- `port/taunter/streams/positions.h`: how far each stream is, a **frame** of the decoded track,
+  which is the only faithful way to resume music mid-track.
 
 **Restore:** the port rebuilds the saved banks under their original handles,
 restores group volumes, and stops transient voices and streams. The game's own
@@ -187,8 +186,8 @@ idea of "what is playing" is asked of the engine
 so effects and music can restart from game logic. A song does not resume at its
 saved sample position.
 
-The engine lock (`sound_engine.cpp:31`) excludes the audio thread while the
-bank set is replaced. Exact mid-sound restoration would also need to serialize
+The mixer's thread takes the new set at one frame of its mix, as any command of the game
+(`port/taunter/control/lanes.h`). Exact mid-sound restoration would also need to serialize
 grain scripts, voice envelopes, and each stream's decoded position.
 
 ### 3.5 Also worth knowing

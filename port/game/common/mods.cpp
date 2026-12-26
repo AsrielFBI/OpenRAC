@@ -1666,6 +1666,9 @@ void fill_api(const Host& host) {
     g_api.menu_view = api_menu_view;
     g_api.menu_row = api_menu_row;
     g_api.menu_rows_take = api_menu_rows_take;
+    g_api.sound_play_at = api_sound_play_at;
+    g_api.sound_move = api_sound_move;
+    g_api.sound_effect_set = api_sound_effect_set;
     g_api_without_native_vulkan = g_api;
     g_api_without_native_vulkan.graphics = api_graphics_without_native_vulkan;
 }

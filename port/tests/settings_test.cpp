@@ -13,6 +13,7 @@
 #include <fstream>
 #include <iterator>
 #include <limits>
+#include <map>
 #include <sstream>
 #include <string>
 #include <utility>
@@ -1415,6 +1416,96 @@ void test_lines_are_trimmed_and_comments_skipped(const std::filesystem::path& fi
     CHECK(loaded(file, "monitor = 2\nmonitor = 3x\n").monitor == 2);
 }
 
+// The sound's settings: 100 each and the clean filter without a word in the file, which a save
+// writes only for what was changed; what cannot be read keeps the default.
+void test_the_sound_settings(const std::filesystem::path& file) {
+    using openrac::settings::Settings;
+    constexpr std::array<std::pair<const char*, int Settings::*>, 6> kVolumes{{
+        {"volume_effects", &Settings::volume_effects},
+        {"volume_music", &Settings::volume_music},
+        {"volume_speech", &Settings::volume_speech},
+        {"volume_movies", &Settings::volume_movies},
+        {"volume_menu", &Settings::volume_menu},
+        {"volume_chat", &Settings::volume_chat},
+    }};
+    Settings want;
+    int next = 0;
+
+    CHECK(!want.original_sound_filter);
+    const Settings plain = saved_and_loaded(file, want);
+
+    CHECK(read_file(file).find("volume_") == std::string::npos);
+    CHECK(read_file(file).find("sound_filter") == std::string::npos);
+
+    // Each to a number of its own.
+    for (const auto& [key, volume] : kVolumes) {
+        CHECK(want.*volume == 100 && plain.*volume == 100);
+        want.*volume = next;
+        next += 15;
+    }
+
+    want.original_sound_filter = true;
+    const Settings got = saved_and_loaded(file, want);
+
+    // Its own key, and no other's.
+    for (const auto& [key, volume] : kVolumes) {
+        CHECK(got.*volume == want.*volume);
+        CHECK(
+            read_file(file).find(std::string(key) + " = " + std::to_string(want.*volume) + "\n")
+            != std::string::npos
+        );
+        CHECK(loaded(file, (std::string(key) + " = 101\n").c_str()).*volume == 100);
+        CHECK(loaded(file, (std::string(key) + " = 35\n").c_str()).*volume == 35);
+        CHECK(loaded(file, (std::string(key) + " = 35\n").c_str()).volume == 100);
+        saved_and_loaded(file, want);
+    }
+
+    CHECK(got.original_sound_filter && got.volume == 100);
+    // A device's delay is kept by its name, spaces and all; one of 0 is not written.
+    want.audio_delays = {{"Headphones (A = B)", 120}, {"TV", 500}, {"Speakers", 0}};
+    CHECK(
+        saved_and_loaded(file, want).audio_delays
+        == (std::map<std::string, int>{{"Headphones (A = B)", 120}, {"TV", 500}})
+    );
+    CHECK(loaded(file, "audio_delay = 501 TV\naudio_delay = 5\naudio_delay = x y\n")
+              .audio_delays.empty());
+    // What the sound is made for, by its word.
+    CHECK(read_file(file).find("audio_output") == std::string::npos);
+    want.audio_output = openrac::settings::AudioOutput::Surround71;
+    CHECK(saved_and_loaded(file, want).audio_output == openrac::settings::AudioOutput::Surround71);
+    CHECK(
+        loaded(file, "audio_output = headphones\n").audio_output
+        == openrac::settings::AudioOutput::Headphones
+    );
+    CHECK(
+        loaded(file, "audio_output = surround51\n").audio_output
+        == openrac::settings::AudioOutput::Surround51
+    );
+    CHECK(
+        loaded(file, "audio_output = quad\n").audio_output == openrac::settings::AudioOutput::Stereo
+    );
+    // The effects by their names, also one this version does not know; none is not the same as nothing said.
+    CHECK(!want.sound_effects && read_file(file).find("sound_effects") == std::string::npos);
+    want.sound_effects = "one,another_one";
+    CHECK(saved_and_loaded(file, want).sound_effects == "one,another_one");
+    want.sound_effects = "";
+    CHECK(saved_and_loaded(file, want).sound_effects == "");
+    CHECK(!loaded(file, "sound_effects = 1;2\n").sound_effects);
+    CHECK(!loaded(file, "sound_filter = clean\n").original_sound_filter);
+    CHECK(!loaded(file, "sound_filter = other\n").original_sound_filter);
+}
+
+// A file of an older version loads: what was in it before the sound had settings of its own, and a key this version does
+// not know, which changes nothing of the others.
+void test_an_old_file_loads(const std::filesystem::path& file) {
+    const auto old = loaded(file, "volume = 60\nsound_engine = legacy\nmonitor = 2\n");
+
+    CHECK(old.volume == 60 && old.monitor == 2);
+    CHECK(old.volume_effects == 100 && old.volume_music == 100 && old.volume_chat == 100);
+    CHECK(!old.original_sound_filter && !old.sound_effects && old.audio_delays.empty());
+    CHECK(old.audio_output == openrac::settings::AudioOutput::Stereo);
+}
+
 // A number outside the range a key holds, or with text after it, keeps the default (the ranges
 // are load()'s parse_int calls and the header's limits).
 void test_numbers_out_of_range_keep_the_default(const std::filesystem::path& file) {
@@ -2000,6 +2091,8 @@ void test_the_file_and_its_rules(const std::filesystem::path& file) {
     test_window_and_picture_keys_round_trip(file);
     test_effects_tuning_round_trips(file);
     test_the_other_keys_round_trip(file);
+    test_the_sound_settings(file);
+    test_an_old_file_loads(file);
     test_frame_rates_round_trip(file);
     test_lines_are_trimmed_and_comments_skipped(file);
     test_numbers_out_of_range_keep_the_default(file);

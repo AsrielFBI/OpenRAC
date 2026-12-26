@@ -1111,14 +1111,19 @@ static void voice_tick(void) {
                   && view->mode == 0;
     view->admitted = view->lobby || (room.in && room.host == roster.host && roster.host != 0);
     view->spatial = 0;
-    if (view->admitted && view->revision && view->mode == 1 && openrac_online.match && !room.loading
-        && dme.heroes_ready && mp_net_local_players() == 1
+    view->team_places = 0;
+    if (view->admitted && view->revision && (view->mode == 1 || view->mode == 2)
+        && openrac_online.match && !room.loading && dme.heroes_ready && mp_net_local_players() == 1
         && openrac_game_option("game_voice", 0)) {
         const gaddr rows = OPENRAC_LDATA(39, RAC3_LADDR(39, 0x0024DE20u));
         if (rows >= 0x20u && rows <= GUEST_RAM_SIZE - 0x30u) {
             memcpy(view->eye, G(rows - 0x20u), sizeof view->eye);
             memcpy(view->left, G(rows + 0x10u), sizeof view->left);
-            view->spatial = 1;
+            memcpy(view->front, G(rows), sizeof view->front);
+            memcpy(view->up, G(rows + 0x20u), sizeof view->up);
+            /* A team's voices stay in the middle: only an effect of the player's asks for their places. */
+            view->spatial = view->mode == 1;
+            view->team_places = view->mode == 2;
         }
         for (int slot = 0; slot < 24; slot++) {
             const gaddr hero = rac3_mp_wide_player(slot);

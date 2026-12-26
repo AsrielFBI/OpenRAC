@@ -657,11 +657,64 @@ constexpr std::int32_t kShipPaints = 32;
 constexpr std::uint32_t kClankSkin = 0x001D4BA0;
 constexpr std::int32_t kClankSkins = 2;
 
+// The sounds: 52 slots of 128 bytes (games/rac3's src/levels/shared/audio/sound_update.c). The single-player's are
+// at D_001A3170 on both discs, the multiplayer's 0xC0 past the head of its own sound state: PAL's D_001FE020 and
+// NTSC-U's D_001FE1A0 (rac3-ntsc's mp/release_names.json), the same for every map.
+constexpr host::SoundSlots kSounds{0x001A3170u, 52, 0x80, 0x58, 0x10, 0x04};
+constexpr host::SoundSlots kPalMultiplayerSounds{0x001FE0E0u, 52, 0x80, 0x58, 0x10, 0x04};
+constexpr host::SoundSlots kUsMultiplayerSounds{0x001FE260u, 52, 0x80, 0x58, 0x10, 0x04};
+
+// Where a disc has the root of its walls, coll_line's record (host/coll_line.c, host/mp_ping_hud.c): Veldin's, and the
+// multiplayer menus' for every map.
+struct Walls {
+    std::uint32_t veldin;
+    std::uint32_t multiplayer;
+};
+
+constexpr Walls kPalWalls{0x001EAA00, 0x0025F740};
+constexpr Walls kUsWalls{0x001EAA80, 0x0025F840};
+// Whether the camera is under water, past its rows (games/rac3's D_L01_001E2E90 and D_L39_0024E2D0), and how far the
+// second player's camera is from the first's.
+constexpr std::uint32_t kUnderwaterPastRows = 0x4B0;
+constexpr std::uint32_t kNextCamera = 0x460;
+
 // The game's profile: its memory read by program, and the display list it sends.
 class Profile final : public host::GameProfile {
 public:
-    // Builds the profile over `release`'s addresses, kept by reference.
-    explicit constexpr Profile(const Release& release) : m_release(release) {}
+    // Builds the profile over `release`'s addresses, the multiplayer's `sounds` and the disc's `walls`, kept by
+    // reference.
+    constexpr Profile(const Release& release, const host::SoundSlots& sounds, const Walls& walls)
+        : m_release(release),
+          m_multiplayer_sounds(sounds),
+          m_walls(walls) {}
+
+    [[nodiscard]] host::SoundSlots sound_slots(int level) const override {
+        const bool multiplayer =
+            level >= kFirstMultiplayer && level < static_cast<int>(std::size(kPal.levels));
+
+        return multiplayer ? m_multiplayer_sounds : kSounds;
+    }
+
+    [[nodiscard]] taunter::GameSound sound() const override {
+        return {.library = taunter::LibraryVersion::Second};
+    }
+
+    [[nodiscard]] host::SoundWorldPlaces sound_world(int level) const override {
+        // The front end has no level.
+        if (level < 1 || level >= static_cast<int>(std::size(kPal.levels))) {
+            return {};
+        }
+
+        const std::uint32_t rows = addresses(level).camera_rows;
+        const bool maps = level >= kFirstMultiplayer;
+
+        return {
+            .walls = maps ? openrac_relocate_level_data(kFirstMultiplayer, m_walls.multiplayer)
+                          : openrac_relocate_level_data(1, m_walls.veldin),
+            .underwater = rows + kUnderwaterPastRows,
+            .second_eye = rows - kEyeBeforeRows + kNextCamera,
+        };
+    }
 
     [[nodiscard]] host::GameState read_state(
         std::span<const std::uint8_t> ram, int level
@@ -976,6 +1029,8 @@ private:
 
     // The release's addresses, a constant that outlives the profile.
     const Release& m_release;
+    const host::SoundSlots& m_multiplayer_sounds;  // The disc's.
+    const Walls& m_walls;                          // The same.
 };
 
 static_assert(kFrontbinOverlay >= static_cast<int>(std::size(kPal.levels)));
@@ -1067,8 +1122,8 @@ constexpr Release kUs{
 
 // The one instance per disc, a constant for the program's life.
 // The two releases' profiles, which game_profile picks between.
-const Profile kPalProfile{kPal};
-const Profile kUsProfile{kUs};
+const Profile kPalProfile{kPal, kPalMultiplayerSounds, kPalWalls};
+const Profile kUsProfile{kUs, kUsMultiplayerSounds, kUsWalls};
 
 }  // namespace
 }  // namespace openrac::game::rac3

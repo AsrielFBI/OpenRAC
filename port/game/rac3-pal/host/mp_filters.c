@@ -680,13 +680,13 @@ static void remember_names(void) {
 
 /* A visible player can share a lobby. Room codes stay private to invitations. */
 void mp_filters_activity(int platform, int input, const char* label) {
-    const openrac_social_profile* profile = openrac_social_read();
+    const openrac_social_profile* social = openrac_social_read();
 
-    if (profile && !profile->locked) {
+    if (social && !social->locked) {
         remember_names();
     }
 
-    if (!profile || profile->invisible) {
+    if (!social || social->invisible) {
         return;
     }
 

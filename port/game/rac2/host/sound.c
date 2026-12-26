@@ -65,8 +65,8 @@ void func_00132978(int a, int b) {
     openrac_snd_request(NULL, args, 2, 0, 0);
 }
 
-/* snd_SetReverbEx(core, type, depth, delay, feedback): the native reverb (audio/reverb.h) takes the
- * effect when the request is sent. */
+/* snd_SetReverbEx(core, type, depth, delay, feedback): the native reverb (taunter/effects/reverb.h)
+ * takes the effect when the request is sent. */
 static int answer_reverb(const int32_t* a) {
     openrac_sound_set_reverb(a[0], a[1], a[2], a[3], a[4]);
     return 0;

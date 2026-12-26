@@ -953,8 +953,8 @@ static const struct {
 
 /* Adds each player's score, then the clock and the captures. */
 static void write_scores(struct output* out) {
-    const gaddr match = rac3_mp_wide_mode();
-    const gaddr captures = GREF(gaddr, match + MATCH_CAPTURES);
+    const gaddr mode = rac3_mp_wide_mode();
+    const gaddr captures = GREF(gaddr, mode + MATCH_CAPTURES);
     uint8_t fields[RECORD_MAX] = {0};
     struct bytes b = {fields, sizeof fields, 0};
 
@@ -976,7 +976,7 @@ static void write_scores(struct output* out) {
         }
     }
 
-    field(&b, match, MATCH_CLOCK_BYTES, 0);
+    field(&b, mode, MATCH_CLOCK_BYTES, 0);
 
     /* Capture the Flag keeps its captures apart. */
     if (captures) {
@@ -1008,10 +1008,10 @@ static void apply_score(uint8_t* fields, size_t length) {
 
 /* Takes the clock and the captures. */
 static void apply_match(struct bytes* b) {
-    const gaddr match = rac3_mp_wide_mode();
-    const gaddr captures = GREF(gaddr, match + MATCH_CAPTURES);
+    const gaddr mode = rac3_mp_wide_mode();
+    const gaddr captures = GREF(gaddr, mode + MATCH_CAPTURES);
 
-    field(b, match, MATCH_CLOCK_BYTES, 1);
+    field(b, mode, MATCH_CLOCK_BYTES, 1);
 
     /* Capture the Flag keeps its captures apart. */
     if (captures) {

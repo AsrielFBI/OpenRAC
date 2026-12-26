@@ -15,6 +15,11 @@
 #include "mp_bot.h"
 #include "mp_bot_nav.h"
 
+/* Not every system's math.h has it. */
+#ifndef M_PI
+#define M_PI 3.14159265358979323846
+#endif
+
 /* The room's most slots. */
 #define MIND_SLOTS 24
 /* The ticks of a second. */

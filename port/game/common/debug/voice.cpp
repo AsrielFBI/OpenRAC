@@ -18,8 +18,12 @@
 #include "debug/menu_ui.h"
 #include "debug_overlay.h"
 #include "frontend/shortcuts.h"
+#include "game/common/sound_host.h"
 #include "openrac/social.h"
+#include "program/sound_places.h"
 #include "settings.h"
+#include "taunter/api/effects.h"
+#include "taunter/api/engine.h"
 #include "voice/session.h"
 
 namespace openrac::frontend::debug_overlay {
@@ -170,8 +174,13 @@ void snapshot(voice::Scene& scene) {
     scene.listener.spatial =
         view.spatial && !s.menu_open && !s.paused && option("game_voice_3d", 1);
     scene.listener.mono = option("game_voice_mono") != 0;
+    scene.listener.radio = view.team_places && !s.menu_open && !s.paused
+                           && option("game_voice_3d", 1)
+                           && (sound_engine().effects_need() & taunter::kNeedsTeam) != 0;
     std::ranges::copy(view.eye, scene.listener.eye.begin());
     std::ranges::copy(view.left, scene.listener.left.begin());
+    std::ranges::copy(view.front, scene.listener.front.begin());
+    std::ranges::copy(view.up, scene.listener.up.begin());
     scene.gain = static_cast<float>(option("game_voice_volume", 80, 100)) / 100;
     std::size_t count = 0;
     for (int i = 0; i < openrac_online.count; ++i) {
@@ -215,8 +224,13 @@ void snapshot(voice::Scene& scene) {
             const auto& seat = openrac_online.seats[slot];
             if (seat.session == member.session && !seat.local) {
                 source.slot = slot;
-                source.located = view.spatial && view.heroes[slot].valid;
+                source.located = (view.spatial || scene.listener.radio) && view.heroes[slot].valid;
                 std::ranges::copy(view.heroes[slot].position, source.position.begin());
+                source.walls = source.located ? program::voice_walls(
+                                                    static_cast<std::uint32_t>(slot),
+                                                    view.heroes[slot].position
+                                                )
+                                              : 0.0f;
                 break;
             }
         }
@@ -268,6 +282,7 @@ void tick(int logging) {
         p.testing = false;
     }
     config.test = p.testing;
+    config.engine = sound_engine().chat();
     const auto& keys = p.controls;
     config.held =
         keys.finger || keys.pad || keys.key != SDL_SCANCODE_UNKNOWN || openrac_online.voice.push;
@@ -455,10 +470,6 @@ void install_voice() {
 
 void close_voice() {
     disconnect(1);
-}
-
-void mix_voice(std::span<float> output, float gain) {
-    panel().link.mix(output, gain);
 }
 
 bool voice_event(const SDL_Event& event, bool talk_button) {

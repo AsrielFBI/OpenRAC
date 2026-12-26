@@ -122,6 +122,10 @@ void write_state_dump();
 // rate, which an uncapped run outpaces by a varying amount.
 bool audio_ticked();
 
+// Hands the player's sound settings (settings.h) on: to the engine, and to the output for the menu's and
+// the chat's volumes. At the start, once a tick, and as the menu changes them. Nothing without a window.
+void apply_sound_settings();
+
 // Renders one tick's samples and drops them, with OPENRAC_AUDIO_TICKED and a window (audio_ticked).
 void audio_tick();
 
@@ -130,17 +134,13 @@ void audio_tick();
 // renders from go (its callback ran on into their destruction, a crash at quit).
 void close_sound();
 
-// REPORT: whether a device that cannot be opened is logged (the first try is; the retries,
-// every few seconds on a machine without sound, are not).
-void open_sound(bool report = true);
+// Opens the sound's output, which looks after its device itself: one that stalls or is not there is opened again,
+// however often that takes (a phone's audio can be busy with a call or another app at the start).
+void open_sound();
 
-// Once a frame: a device that stalled is opened again, and one that could not be opened is tried
-// again every few seconds (a phone's audio can be busy with a call or another app at the start).
+// Once a frame: says in the log when the device went or came, and hands on the output's health.
 void watch_sound();
 
-// The app is back from the background (Android, iOS): the device is opened again at once, as a
-// stalled one would be, so the sound comes back with the picture.
-void reopen_sound();
 #endif
 
 // A level's program: the pieces the game's ParseBin copies in, each a header (load address, size,

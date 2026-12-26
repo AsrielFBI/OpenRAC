@@ -28,13 +28,17 @@
 #include "mod_touch.h"
 #include "mods.h"
 #include "openrac/game_host.h"
+#include "openrac/sound_engine.h"
 #include "options_menu.h"
 #include "polaris/assets/textures/pcsx2_pack.h"
 #include "polaris/assets/textures/texture_pack.h"
 #include "polaris/core/settings/enhanced_rendering.h"
 #include "polaris/enhanced/fsr3/fsr3.h"
 #include "polaris/features/ui/menu_icons.h"
+#include "program/delay_test.h"
+#include "program/program.h"
 #include "settings.h"
+#include "taunter/api/effects.h"
 
 #pragma clang diagnostic error "-Wswitch"
 
@@ -590,6 +594,96 @@ std::optional<Item> enhanced_pages_item(Id id, std::uint8_t /*where*/) {
     }
 }
 
+// Returns the volume entry `id` is, among those under the volume of everything; null for another.
+int* kind_volume(Id id, settings::Settings& set) {
+    // NOLINTNEXTLINE(clang-diagnostic-switch-enum): the others are none
+    switch (id) {
+        case Id::VolumeEffects:
+            return &set.volume_effects;
+        case Id::VolumeMusic:
+            return &set.volume_music;
+        case Id::VolumeSpeech:
+            return &set.volume_speech;
+        case Id::VolumeMovies:
+            return &set.volume_movies;
+        case Id::VolumeMenu:
+            return &set.volume_menu;
+        case Id::VolumeChat:
+            return &set.volume_chat;
+        default:
+            return nullptr;
+    }
+}
+
+// Returns what entry `id` of the sound's settings shows now; nothing for another.
+std::optional<Item> sound_item(Id id, std::uint8_t /*where*/) {
+    settings::Settings& set = settings::get();
+    Item it;
+
+    // One of the volumes.
+    if (const int* const percent = kind_volume(id, set)) {
+        it.value = std::format("{}%", *percent);
+        it.can_lower = *percent > 0;
+        it.can_raise = *percent < 100;
+        // Where there are other players.
+        it.shown = it.shown && (id != Id::VolumeChat || openrac_online.active);
+        return it;
+    }
+
+    // The device's own, once there is one.
+    if (id == Id::AudioDelay) {
+        const std::string device = program::sound_device();
+        const auto found = set.audio_delays.find(device);
+        const int ms = found != set.audio_delays.end() ? found->second : 0;
+
+        it.value = device.empty() ? "No device" : std::format("{} ms", ms);
+        it.can_lower = !device.empty() && ms > 0;
+        it.can_raise = !device.empty() && ms < settings::kMostAudioDelay;
+        return it;
+    }
+
+    // Whether the light and the click go.
+    if (id == Id::AudioDelayTest) {
+        it.on = s.audio_delay_test;
+        return it;
+    }
+
+    // Its rows are the effects.
+    if (id == Id::SoundEffects) {
+        it.shown = it.shown && taunter::effect_count() != 0;
+        return it;
+    }
+
+    // With a word where the device has too few speakers, or two players share the screen.
+    if (id == Id::SoundOutput) {
+        constexpr std::array<const char*, 4> kNames{
+            "Stereo", "Headphones", "5.1 surround", "7.1 surround"
+        };
+        const auto wanted = static_cast<std::size_t>(set.audio_output);
+
+        it.value = kNames[wanted];
+
+        if (program::sound_in_stereo()) {
+            it.value += " (now stereo)";
+        }
+
+        it.can_lower = wanted > 0;
+        it.can_raise = wanted + 1 < kNames.size();
+        return it;
+    }
+
+    // Another part's.
+    if (id != Id::SoundFilter) {
+        return std::nullopt;
+    }
+
+    it.value = set.original_sound_filter ? "Original" : "Clean";
+    it.can_lower = set.original_sound_filter;
+    it.can_raise = !set.original_sound_filter;
+
+    return it;
+}
+
 // Returns what entry `id` of the files, the game and Quit shows now on `where`; nothing for an
 // entry of another part.
 std::optional<Item> game_item(Id id, std::uint8_t /*where*/) {
@@ -925,6 +1019,18 @@ ItemPart item_part(Id id) {
         case Id::PhotoMode:
         case Id::Quit:
             return &game_item;
+        case Id::VolumeEffects:
+        case Id::VolumeMusic:
+        case Id::VolumeSpeech:
+        case Id::VolumeMovies:
+        case Id::VolumeMenu:
+        case Id::VolumeChat:
+        case Id::SoundFilter:
+        case Id::SoundOutput:
+        case Id::AudioDelay:
+        case Id::AudioDelayTest:
+        case Id::SoundEffects:
+            return &sound_item;
         case Id::ControlsFile:
         case Id::ControlsPlayer:
         case Id::ControlsPlayerReset:
@@ -1380,6 +1486,45 @@ std::optional<bool> enhanced_look_act(Id id, int by) {
     }
 }
 
+// Does what entry `id` of the sound's settings does (act); nothing for another.
+std::optional<bool> sound_act(Id id, int by) {
+    settings::Settings& set = settings::get();
+
+    // A volume moves in steps of 10 %.
+    if (int* const percent = kind_volume(id, set)) {
+        *percent = std::clamp(*percent + by * 10, 0, 100);
+    } else if (id == Id::SoundFilter) {
+        set.original_sound_filter = by > 0;
+    } else if (id == Id::SoundOutput) {
+        constexpr int kLast = static_cast<int>(settings::AudioOutput::Count) - 1;
+
+        set.audio_output = static_cast<settings::AudioOutput>(
+            std::clamp(static_cast<int>(set.audio_output) + by, 0, kLast)
+        );
+    } else if (id == Id::AudioDelay) {
+        // In steps of 10 ms, for the device that plays.
+        if (const std::string device = program::sound_device(); !device.empty()) {
+            int& ms = set.audio_delays[device];
+
+            ms = std::clamp(ms + by * 10, 0, settings::kMostAudioDelay);
+        }
+    } else if (id == Id::AudioDelayTest) {
+        // Nothing to keep.
+        s.audio_delay_test = !s.audio_delay_test;
+        return false;
+    } else if (id == Id::SoundEffects) {
+        // Its rows do it themselves.
+        return false;
+    } else {
+        return std::nullopt;
+    }
+
+    settings::save();
+    program::apply_sound_settings();
+
+    return false;
+}
+
 // Does what entry `id` of the files, the game and Quit does (act); nothing for an entry of another
 // part.
 std::optional<bool> game_act(Id id, int by) {
@@ -1664,6 +1809,18 @@ ActPart act_part(Id id) {
         case Id::PhotoMode:
         case Id::Quit:
             return &game_act;
+        case Id::VolumeEffects:
+        case Id::VolumeMusic:
+        case Id::VolumeSpeech:
+        case Id::VolumeMovies:
+        case Id::VolumeMenu:
+        case Id::VolumeChat:
+        case Id::SoundFilter:
+        case Id::SoundOutput:
+        case Id::AudioDelay:
+        case Id::AudioDelayTest:
+        case Id::SoundEffects:
+            return &sound_act;
         case Id::ControlsFile:
         case Id::ControlsPlayer:
         case Id::ControlsPlayerReset:
@@ -2136,6 +2293,8 @@ void draw_entry(Id id, std::uint8_t where) {
         case menu::Kind::Panel:
             if (id == Id::MultiplayerChat || id == Id::ChatControls) {
                 chat_panel(id == Id::ChatControls);
+            } else if (id == Id::SoundEffects) {
+                sound_effects_panel();
             } else {
                 draw_controls_panel(id);
             }

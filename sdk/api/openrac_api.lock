@@ -247,3 +247,6 @@
 245	menu_view	1944	int (*)(openrac_mod *, int, openrac_menu_view *)
 246	menu_row	1952	int (*)(openrac_mod *, int, int, openrac_menu_row *)
 247	menu_rows_take	1960	int (*)(openrac_mod *, uint32_t)
+248	sound_play_at	1968	uint32_t (*)(openrac_mod *, int, const openrac_sound_place *, float, float, int)
+249	sound_move	1976	int (*)(openrac_mod *, uint32_t, const float *)
+250	sound_effect_set	1984	int (*)(openrac_mod *, uint32_t, int, float)

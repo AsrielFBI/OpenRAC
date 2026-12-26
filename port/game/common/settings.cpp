@@ -835,6 +835,63 @@ float gain_now() {
     return g_muted || g_quiet ? 0.0f : static_cast<float>(g_settings.volume) / 100.0f;
 }
 
+// The volumes under the one of everything: each one's key in the file, and its place in Settings.
+struct KindVolume {
+    std::string_view key;     // Its key.
+    int Settings::* percent;  // Its value.
+};
+
+constexpr std::array<KindVolume, 6> kKindVolumes{{
+    {"volume_effects", &Settings::volume_effects},
+    {"volume_music", &Settings::volume_music},
+    {"volume_speech", &Settings::volume_speech},
+    {"volume_movies", &Settings::volume_movies},
+    {"volume_menu", &Settings::volume_menu},
+    {"volume_chat", &Settings::volume_chat},
+}};
+
+// Returns the volume of `s` that `key` names, or null for another key.
+int* volume_of(std::string_view key, Settings& s) {
+    const auto found = std::ranges::find(kKindVolumes, key, &KindVolume::key);
+
+    return found != kKindVolumes.end() ? &(s.*found->percent) : nullptr;
+}
+
+// The file's words for AudioOutput, in its order.
+constexpr std::array<std::string_view, static_cast<std::size_t>(AudioOutput::Count)> kAudioOutputs{
+    "stereo", "headphones", "surround51", "surround71"
+};
+
+// Reads a device's delay, "MS NAME", into `s`. Returns false for anything else.
+bool parse_audio_delay(std::string_view value, Settings& s) {
+    const std::size_t space = value.find(' ');
+    int ms = 0;
+
+    // No name, or no number.
+    if (space == std::string_view::npos || space + 1 == value.size()
+        || !parse_int(std::string(value.substr(0, space)), 0, kMostAudioDelay, ms)) {
+        return false;
+    }
+
+    s.audio_delays[std::string(value.substr(space + 1))] = ms;
+
+    return true;
+}
+
+// Reads the names of effects into `s`. Returns false for what cannot be names; one there is not is kept, since another
+// version of the port may know it.
+bool parse_sound_effects(std::string_view value, Settings& s) {
+    constexpr std::string_view kLetters = "abcdefghijklmnopqrstuvwxyz_, ";
+
+    if (value.find_first_not_of(kLetters) != std::string_view::npos) {
+        return false;
+    }
+
+    s.sound_effects = value;
+
+    return true;
+}
+
 // What load() saw of the keys an older file lacks or has, for the steps after the last line.
 struct FileKeys {
     // A file from before `vsync` was a key of its own: a frame waited for the display only at the
@@ -1165,6 +1222,28 @@ bool read_key(const std::string& key, const std::string& value, Settings& s, Fil
         seen.old_strafe = true;
     } else if (key == "volume") {
         known = parse_int(value, 0, 100, s.volume);
+    } else if (int* const kind = volume_of(key, s); kind != nullptr) {
+        known = parse_int(value, 0, 100, *kind);
+    } else if (key == "sound_filter") {
+        known = value == "clean" || value == "original";
+
+        // A word other than the two keeps the default.
+        if (known) {
+            s.original_sound_filter = value == "original";
+        }
+    } else if (key == "audio_output") {
+        const auto found = std::ranges::find(kAudioOutputs, value);
+
+        known = found != kAudioOutputs.end();
+
+        // A word that is none of them keeps the default.
+        if (known) {
+            s.audio_output = static_cast<AudioOutput>(found - kAudioOutputs.begin());
+        }
+    } else if (key == "sound_effects") {
+        known = parse_sound_effects(value, s);
+    } else if (key == "audio_delay") {
+        known = parse_audio_delay(value, s);
     } else if (key == "touch_scale") {
         known = parse_within(value, kTouchScales, s.touch_scale);
     } else if (key == "touch_camera") {
@@ -1672,6 +1751,32 @@ void write_kept_lines(std::ostream& out, const Settings& s) {
     // A pad the player never moved has no layout to write.
     if (!s.touch_layout.empty()) {
         out << "touch_layout = " << s.touch_layout << "\n";
+    }
+
+    // The sound's are written only when the player changed them.
+    for (const KindVolume& kind : kKindVolumes) {
+        if (s.*kind.percent != 100) {
+            out << kind.key << " = " << s.*kind.percent << "\n";
+        }
+    }
+
+    if (s.original_sound_filter) {
+        out << "sound_filter = original\n";
+    }
+
+    if (s.audio_output != AudioOutput::Stereo) {
+        out << "audio_output = " << kAudioOutputs[static_cast<std::size_t>(s.audio_output)] << "\n";
+    }
+
+    if (s.sound_effects) {
+        out << "sound_effects = " << *s.sound_effects << "\n";
+    }
+
+    // One line a device that has one.
+    for (const auto& [device, ms] : s.audio_delays) {
+        if (ms != 0) {
+            out << "audio_delay = " << ms << " " << device << "\n";
+        }
     }
 
     // The detailed log is written only when on, so a file keeps it off by default.

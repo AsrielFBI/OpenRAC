@@ -188,6 +188,12 @@ class Links(unittest.TestCase):
         (self.folder / "mp/game.c").write_text("int f(void) {\n    return h();\n}\n")
         self.assertNotIn(("mp/game.c", "f"), link_proof.read_bodies(self.folder))
 
+    def test_the_ports_own_c_is_not_the_translation(self):
+        """The build renames the C that releases share into the translation's folder."""
+        (self.folder / "host_shared").mkdir()
+        (self.folder / "host_shared" / "own.c").write_text("int f(int a) {\n    return g(a);\n}\n", encoding="utf-8")
+        self.assertNotIn(("host_shared/own.c", "f"), link_proof.read_bodies(self.folder))
+
 
 class AddressRows(unittest.TestCase):
     """The addresses that the search of another program's code gets wrong."""

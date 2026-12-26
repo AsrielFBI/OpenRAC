@@ -48,6 +48,12 @@ public:
         m_heard = std::max(m_heard, m_handed - std::min<std::uint64_t>(queued, m_handed));
     }
 
+    // Counts what is heard by another's word: `frames` of the movie so far.
+    void heard_to(std::uint64_t frames) {
+        m_heard = std::max(m_heard, frames);
+        m_handed = std::max(m_handed, m_heard);
+    }
+
     // Counts a pass with no device to hear the sound on: the movie goes on by one blank.
     void silent_blank() {
         m_heard += static_cast<std::uint64_t>(m_blank_rate.samples(m_silent++, m_rate));

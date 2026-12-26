@@ -19,9 +19,9 @@
 #include <SDL3/SDL_events.h>
 #include <SDL3/SDL_gamepad.h>
 
-#include "audio/ui_sounds.h"
 #include "debug/overlay.h"
 #include "menu_catalog.h"
+#include "taunter/library/ui_sounds.h"
 #include "ui_colors.h"
 
 namespace openrac::frontend::debug_overlay {
@@ -356,6 +356,9 @@ void draw_controls_panel(menu::Id id);
 bool keyboard_mouse_shown();
 void keyboard_mouse_panel();
 
+// The Sound effects panel (debug/menu_sound.cpp): a switch for each of the sound engine's effects.
+void sound_effects_panel();
+
 // The Storage tab's rows (debug/menu_files.cpp): each folder OpenRAC writes to, opened when pressed.
 void file_places_panel();
 // The built-in's gyro settings, a heading and a card of their own (the Gamepad sub tab).
@@ -382,7 +385,7 @@ void draw_mod_menu(int index);
 void set_menu(bool open);
 void menu_closed();
 
-// The menu's own soft tones (audio/ui_sounds.h).
+// The menu's own soft tones (taunter/library/ui_sounds.h).
 using MenuSound = audio::ui_sounds::Sound;
 // Plays one now, unless one already played this frame (debug/menu_sound.cpp).
 void menu_sound(MenuSound sound);

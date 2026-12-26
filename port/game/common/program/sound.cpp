@@ -1,16 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
 //
-// The game's sounds on the player's device (program.h): the output opened at the start, watched
-// each frame and opened again when it stalls or was missing, closed before the program's globals
-// go. With OPENRAC_AUDIO_TICKED there is no device, and each tick renders its own samples.
+// The game's sounds on the player's device (program.h): the output opened at the start and closed before the program's
+// globals go. It looks after its device itself (taunter/output/output.h). With OPENRAC_AUDIO_TICKED there is no
+// device, and each tick renders its own samples.
 //
-// On a desktop the output mixes 20 ms ahead of the device on a thread of its own
-// (OPENRAC_AUDIO_BUFFER_MS, platform/audio.h): Windows' device asks every 10 ms, and a mix that
-// waited for the game's lock or for the processor longer than that was a gap in the sound. The
-// sound engine is told which frames are not heard yet, so what the game reads back from it is what
-// is heard, as before. Each frame the output's health goes to the performance capture, and gaps to
-// the log.
+// The output mixes ahead of the device on a thread of its own (OPENRAC_AUDIO_BUFFER_MS), but on Android: Windows'
+// device asks every 10 ms, and a mix that waited for the processor longer than that was a gap in the sound. The
+// engine is told which frames are not heard yet, so what the game reads back from it is what is heard. Each frame the
+// output's health goes to the performance capture, and gaps to the log.
 
 #include <algorithm>
 #include <array>
@@ -22,24 +20,39 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "common/env.h"
 #include "common/log.h"
 #include "common/stats.h"
 #include "openrac/sound_engine.h"
+#include "program/delay_test.h"
 #include "program/program.h"
+#include "program/scene_report.h"
 
 #ifdef OPENRAC_FRONTEND
+#include <SDL3/SDL_events.h>
+#include <SDL3/SDL_hints.h>
+#include <SDL3/SDL_thread.h>
 #include <SDL3/SDL_timer.h>
 
-#include "audio/limiter.h"
-#include "audio/ui_sounds.h"
+#include "taunter/library/ui_sounds.h"
+#include "taunter/mix/limiter.h"
+#include "taunter/mix/master.h"
 #ifdef OPENRAC_VOICE
 #include "debug/voice.h"
 #endif
-#include "platform/audio.h"
+#include "frontend.h"
+#include "game/common/sound_host.h"
 #include "settings.h"
+#include "taunter/api/effects.h"
+#include "taunter/api/engine.h"
+#include "taunter/control/timeline.h"
+#include "taunter/output/device.h"
+#include "taunter/output/output.h"
+#include "taunter/spatial/layout.h"
+#include "taunter/streams/scene_sync.h"
 #endif
 
 namespace openrac::program {
@@ -62,9 +75,13 @@ struct HealthWindow {
 // The program's sound: the output, the dump of what it plays and its health.
 struct SoundState {
     // The game's sounds (openrac/sound_engine.h), rendered on the output's thread.
-    std::unique_ptr<platform::AudioOutput> output;
-    // The frame from which watch_sound next tries to open a device that could not be opened.
-    long retry_frame = 0;
+    std::unique_ptr<taunter::Output> output;
+    // Whether it played when it was last looked at.
+    bool plays = false;
+    // What it plays on, for the settings and the menu; empty while there is nothing.
+    std::string device;
+    // The light and the click of the menu's delay test.
+    DelayTest delay_test;
 
     // OPENRAC_AUDIO_DUMP=FILE: the game and UI mix without chat, as a WAV file. The header's sizes
     // are written when the output closes; a run killed before that leaves them 0, with the samples
@@ -95,7 +112,8 @@ std::array<std::uint8_t, 44> wav_header(std::uint32_t data_bytes) {
     const auto tag = [&h](std::size_t at, const char* text) {
         std::copy_n(text, 4, h.begin() + static_cast<std::ptrdiff_t>(at));
     };
-    const std::uint32_t frame = platform::kAudioChannels * sizeof(std::int16_t);
+    constexpr std::uint16_t kChannels = 2;
+    const std::uint32_t frame = kChannels * sizeof(std::int16_t);
 
     // The RIFF header's fields at their offsets: the sizes after the first 8 bytes, the 16-byte fmt
     // chunk (format 1 is PCM, 16 bits a sample), then the data chunk (documented).
@@ -105,9 +123,9 @@ std::array<std::uint8_t, 44> wav_header(std::uint32_t data_bytes) {
     tag(12, "fmt ");
     put(16, 16, 4);
     put(20, 1, 2);
-    put(22, platform::kAudioChannels, 2);
-    put(24, platform::kAudioRate, 4);
-    put(28, platform::kAudioRate * frame, 4);
+    put(22, kChannels, 2);
+    put(24, taunter::kOutputRate, 4);
+    put(28, taunter::kOutputRate * frame, 4);
     put(32, frame, 2);
     put(34, 16, 2);
     tag(36, "data");
@@ -164,31 +182,36 @@ void close_dump() {
     g_sound.dump = nullptr;
 }
 
-// The frames mixed ahead of the device: OPENRAC_AUDIO_BUFFER_MS, by default 20 ms on a desktop.
-// Android's devices take bigger blocks and have never had gaps, so it mixes on request as before.
-int ahead_frames() {
+// The milliseconds mixed ahead of the device: OPENRAC_AUDIO_BUFFER_MS, by default 20 ms on a desktop.
+// Android's devices take bigger blocks and have never had gaps, so it mixes on request.
+int ahead_ms() {
 #if defined(__ANDROID__)
     constexpr std::int64_t kDefaultMs = 0;
 #else
     constexpr std::int64_t kDefaultMs = 20;
 #endif
     // The setting is held between 0 and 200 ms; more would be heard as lag.
-    const std::int64_t ms =
-        std::clamp<std::int64_t>(env::integer(env::Var::AudioBufferMs, kDefaultMs), 0, 200);
-
-    return static_cast<int>(ms * platform::kAudioRate / 1000);  // 1000 ms a second
+    return static_cast<int>(
+        std::clamp<std::int64_t>(env::integer(env::Var::AudioBufferMs, kDefaultMs), 0, 200)
+    );
 }
 
-// Returns the frames `output` (a platform::AudioOutput) has mixed and the device not yet played.
-// The sound engine calls it through openrac_sound_set_unheard.
+// How far the limiter looks ahead: not at all where each request is mixed as it comes, so that
+// nothing is later there.
+std::size_t look_ahead() {
+    return ahead_ms() > 0 ? taunter::kLookAhead : 0;
+}
+
+// Returns the frames `output` (a taunter::Output) has mixed and the device not yet taken, with those the limiter
+// holds. The sound engine calls it through openrac_sound_set_unheard.
 std::size_t unheard(void* output) {
-    return static_cast<platform::AudioOutput*>(output)->unheard_frames();
+    return static_cast<taunter::Output*>(output)->core().unheard_frames() + look_ahead();
 }
 
 // Hands the output's health to the performance capture, and says in the log, once a stretch, how
 // much silence the device got. Needs an open output.
 void report_health() {
-    const platform::AudioOutput::Health h = g_sound.output->take_health();
+    const taunter::OutputHealth h = g_sound.output->core().take_health();
 
     // The capture takes this frame's numbers only when one is running.
     if (stats::enabled()) {
@@ -217,7 +240,7 @@ void report_health() {
         log::warn(
             "audio: {:.1f} ms of silence in the last {} s, the mixer fell behind (longest mix "
             "{:.2f} ms, longest wait between the device's requests {:.1f} ms)",
-            static_cast<double>(g_sound.health.short_frames) * 1000.0 / platform::kAudioRate,
+            static_cast<double>(g_sound.health.short_frames) * 1000.0 / taunter::kOutputRate,
             kHealthSeconds,
             g_sound.health.worst_render_ms,
             g_sound.health.worst_gap_ms
@@ -227,11 +250,170 @@ void report_health() {
     g_sound.health = {now, 0, 0.0, 0.0};
 }
 
+// Mixes the output's next frames into `mix`: the engine's, and what comes after it.
+void mix_output(std::span<float> mix, taunter::Layout layout) {
+    // Kept between calls: the output's thread is the only caller.
+    static taunter::Master master(look_ahead());
+    static std::vector<float> dumped;
+
+    // Without a dump nothing is kept for it.
+    dumped.resize(g_sound.dump != nullptr ? mix.size() / taunter::channels_of(layout) * 2 : 0);
+    sound_engine().render(mix, layout);
+    master.finish(sound_engine(), mix, settings::output_gain(), dumped, layout);
+
+    // Everything but the chat.
+    if (!dumped.empty()) {
+        static std::vector<std::int16_t> samples;
+
+        samples.resize(dumped.size());
+        taunter::to_int16(dumped, samples);
+        write_dump(samples);
+    }
+
+    const taunter::Limiter::Taken taken = master.heard().take();
+
+    openrac_sound_limited(taken.limited, taken.lowest);
+}
+
+// Returns what the player wants the sound made for. With two on the screen, who look in different directions, that is
+// stereo, as the game pans it for both.
+taunter::Layout wanted_layout() {
+    return frontend::split_screen() ? taunter::Layout::Stereo
+                                    : static_cast<taunter::Layout>(settings::get().audio_output);
+}
+
+// Returns the effects that are to be on: what the player chose, or OPENRAC_AUDIO_EFFECTS names. In a match one that
+// could give an advantage has to be the same for every player, and as long as nothing says so to all of them, it is
+// off for each.
+taunter::EffectSet wanted_effects() {
+    const std::optional<std::string>& chosen = settings::get().sound_effects;
+    taunter::EffectSet wanted = chosen ? taunter::effects_named(*chosen) : taunter::usual_effects();
+
+    // A developer's word goes over the player's.
+    if (const auto asked = env::value(env::Var::AudioEffects)) {
+        wanted = taunter::effects_named(*asked);
+    }
+
+    return openrac_online.match != 0 ? wanted & ~taunter::fair_effects() : wanted;
+}
+
 }  // namespace
 #endif
 
+SoundClock sound_clock() {
+    SoundClock clock;
+
+#ifdef OPENRAC_FRONTEND
+    // Without an output there is none.
+    if (!g_sound.output) {
+        return clock;
+    }
+
+    const taunter::OutputCore& core = g_sound.output->core();
+
+    clock.there = true;
+    clock.trust = core.heard().trust();
+    clock.device_ms = core.heard().device_seconds() * 1000.0;
+    clock.ring_ms = static_cast<double>(core.ring_frames()) * 1000.0 / taunter::kOutputRate;
+    clock.drift_ppm = core.heard().drift() * 1e6;
+    clock.underruns = core.underruns();
+    clock.opens = core.opens();
+#endif
+
+    return clock;
+}
+
 bool audio_ticked() {
     return env::flag(env::Var::AudioTicked);
+}
+
+void apply_sound_settings() {
+#ifdef OPENRAC_FRONTEND
+    const settings::Settings& set = settings::get();
+    const auto volume = [](int percent) {
+        return static_cast<float>(percent) / 100.0f;
+    };
+    const openrac_sound_settings wanted{
+        .effects = volume(set.volume_effects),
+        .music = volume(set.volume_music),
+        .speech = volume(set.volume_speech),
+        .original_filter = set.original_sound_filter ? 1 : 0,
+        .movies = volume(set.volume_movies),
+        .menu = volume(set.volume_menu),
+        .chat = volume(set.volume_chat),
+        .output = static_cast<int>(set.audio_output),
+        .effects_on = wanted_effects(),
+    };
+
+    openrac_sound_apply_settings(&wanted);
+
+    // The device may have to be opened again for it.
+    if (g_sound.output) {
+        g_sound.output->core().set_layout(wanted_layout());
+    }
+
+    // The player's own delay for what plays now.
+    if (taunter::HeardLink* const link = sound_engine().heard_link()) {
+        const auto found = set.audio_delays.find(g_sound.device);
+
+        link->extra_ns =
+            found != set.audio_delays.end() ? std::int64_t{found->second} * 1'000'000 : 0;
+    }
+#endif
+}
+
+bool sound_in_stereo() {
+#ifdef OPENRAC_FRONTEND
+    const taunter::Layout asked = static_cast<taunter::Layout>(settings::get().audio_output);
+
+    return asked != taunter::Layout::Stereo && g_sound.output
+           && g_sound.output->core().layout() == taunter::Layout::Stereo;
+#else
+    return false;
+#endif
+}
+
+const char* sound_device() {
+#ifdef OPENRAC_FRONTEND
+    return g_sound.device.c_str();
+#else
+    return "";
+#endif
+}
+
+bool delay_test(bool on) {
+#ifdef OPENRAC_FRONTEND
+    // The next time it begins with a click.
+    if (!on || !g_sound.output) {
+        g_sound.delay_test = {};
+        return false;
+    }
+
+    const taunter::HeardClock& clock = g_sound.output->core().heard();
+    const std::int64_t now = sound_engine().timeline()->time_ns();
+
+    // The click is in the next quantum that is mixed.
+    if (g_sound.delay_test.due(now)) {
+        g_sound.delay_test.clicked(now, sound_engine().next_frame());
+        audio::ui_sounds::play(audio::ui_sounds::Sound::Click);
+    }
+
+    // No light without a clock.
+    if (clock.trust() == taunter::Trust::None) {
+        return false;
+    }
+
+    const taunter::HeardLink& link = *sound_engine().heard_link();
+    // When this picture is on the screen, and what is heard then.
+    const std::int64_t shown = now + frontend::picture_delay().count();
+    const double late = static_cast<double>(link.extra_ns.load()) * taunter::kOutputRate / 1e9
+                        + static_cast<double>(link.limiter.load());
+
+    return g_sound.delay_test.lit(clock.frame_at(shown) - late);
+#else
+    (void)on;
+    return false;
+#endif
 }
 
 void audio_tick() {
@@ -246,7 +428,7 @@ void audio_tick() {
     static std::int64_t tick = 0;
 
     samples.resize(
-        static_cast<std::size_t>(field_rate().samples(tick++, platform::kAudioRate)) * 2
+        static_cast<std::size_t>(field_rate().samples(tick++, taunter::kOutputRate)) * 2
     );
     openrac_sound_render(samples.data(), samples.size() / 2);
     // OPENRAC_AUDIO_DUMP works here too: the tick's samples, as a device would have had them.
@@ -256,125 +438,146 @@ void audio_tick() {
 }
 
 #ifdef OPENRAC_FRONTEND
+namespace {
+
+// Tells the engine what is heard, or, for null, that there is no word of it any more.
+void link_clock(const taunter::HeardClock* clock) {
+    taunter::HeardLink* const link = sound_engine().heard_link();
+
+    // Nobody hears this program.
+    if (link == nullptr) {
+        return;
+    }
+
+    link->limiter = static_cast<std::int64_t>(look_ahead());
+    link->clock.store(clock, std::memory_order_release);
+}
+
+#if !defined(OPENRAC_IOS)
+// Returns whether the run is to play to nobody: OPENRAC_AUDIO_OUTPUT=none, or a script's word for it to SDL.
+bool plays_to_nobody() {
+    // SDL_AUDIO_DRIVER, or SDL_AUDIODRIVER, its name before.
+    const char* const driver = SDL_GetHint(SDL_HINT_AUDIO_DRIVER);
+
+    return env::value(env::Var::AudioOutput) == "none"
+           || (driver != nullptr && std::string_view(driver) == "dummy");
+}
+#endif
+
+// Called by SDL as each event is queued: the sound rests while a phone's app is in the background. Android holds the
+// game's thread there, so that would read it too late.
+bool SDLCALL on_app_event(void* /*user*/, SDL_Event* event) {
+    if (event->type == SDL_EVENT_WILL_ENTER_BACKGROUND) {
+        g_sound.output->rest(true);
+    } else if (event->type == SDL_EVENT_DID_ENTER_FOREGROUND) {
+        g_sound.output->rest(false);
+    }
+
+    return true;
+}
+
+// Opens the output, which mixes by `timeline`. It opens its device by itself, and again when that is lost.
+void open_output(taunter::Timeline& timeline) {
+    const int ahead = ahead_ms();
+    taunter::OutputParts parts;
+
+#if defined(OPENRAC_IOS)
+    parts.device = taunter::make_sdl_device();
+#else
+    parts.device = taunter::make_miniaudio_device(plays_to_nobody());
+#endif
+    parts.render_for = &mix_output;
+    parts.layout = wanted_layout();
+    parts.timeline = &timeline;
+    parts.begin = sound_engine().next_frame();
+    // On a Linux desktop SDL knows whom to ask: RealtimeKit.
+    parts.ask_priority = [] {
+        SDL_SetCurrentThreadPriority(SDL_THREAD_PRIORITY_TIME_CRITICAL);
+    };
+
+    // Asked for: a ring of that much less what a command and the limiter take. Else as much as it needs.
+    if (ahead == 0) {
+        parts.ring = 0;
+    } else if (env::value(env::Var::AudioBufferMs)) {
+        parts.ring = std::max<std::int64_t>(
+            std::int64_t{ahead} * taunter::kOutputRate / 1000 - taunter::kQuantumFrames
+                - static_cast<std::int64_t>(taunter::kLookAhead),
+            taunter::kQuantumFrames
+        );
+    }
+
+    g_sound.output = std::make_unique<taunter::Output>(std::move(parts));
+    openrac_sound_set_unheard(&unheard, g_sound.output.get());
+    link_clock(&g_sound.output->core().heard());
+    SDL_AddEventWatch(&on_app_event, nullptr);
+}
+
+// Says once when the output's device went, and once when there is one.
+void watch_output() {
+    taunter::OutputCore& core = g_sound.output->core();
+    const bool plays = core.playing();
+
+    static std::uint32_t opens = 0;
+
+    // Another one, maybe.
+    if (std::exchange(opens, core.opens()) != core.opens() || plays != g_sound.plays) {
+        g_sound.device = plays ? core.device().name : std::string();
+    }
+
+    // It does, and did not.
+    if (std::exchange(g_sound.plays, plays) != plays && plays) {
+        const taunter::DeviceInfo device = core.device();
+
+        log::info(
+            "sound: plays on \"{}\", {} Hz, {} frames at a time",
+            device.name,
+            device.rate,
+            device.period
+        );
+    }
+
+    static bool narrow = false;
+    const bool in_stereo = plays && sound_in_stereo() && !frontend::split_screen();
+
+    // Once each time.
+    if (std::exchange(narrow, in_stereo) != in_stereo && in_stereo) {
+        log::warn("sound: \"{}\" has too few speakers for surround sound: stereo", g_sound.device);
+    }
+
+    static std::string said;
+    const std::string why = core.why_not();
+
+    // A reason that was not said yet.
+    if (std::exchange(said, why) != why && !why.empty()) {
+        log::warn("no sound: {}; tried again", why);
+    }
+}
+
+}  // namespace
+
 void close_sound() {
+    SDL_RemoveEventWatch(&on_app_event, nullptr);
     // The engine stops asking the output before the output goes.
     openrac_sound_set_unheard(nullptr, nullptr);
+    link_clock(nullptr);
     g_sound.output.reset();
     close_dump();
 }
 
-void open_sound(bool report) {
-    std::string why;
-    const int ahead = ahead_frames();
-
+void open_sound() {
     open_dump();
-    g_sound.output = platform::AudioOutput::open(
-        why,
-        [](std::span<std::int16_t> samples) {
-            // The game's sound and the menu's tones in float, the player's volume (settings.h: at
-            // 0 the output is silence itself), the one limiter, then the device's 16 bits.
-            // The output's thread is the only caller, so the buffers can be kept between calls.
-            static std::vector<float> mix;
-            static audio::Limiter limiter;
-            mix.resize(samples.size());
-            openrac_sound_render_float(mix.data(), mix.size() / 2);
-            audio::ui_sounds::mix(std::span<float>(mix));
 
-            // The player's volume, before the limiter so that a quieter output is never limited.
-            if (const float gain = settings::output_gain(); gain < 1.0f) {
-                // The volume scales both channels alike.
-                for (float& sample : mix) {
-                    sample *= gain;
-                }
-            }
-
-#ifdef OPENRAC_VOICE
-            // Dumps get their own limiter history. Even its gain envelope must not carry
-            // microphone or remote voice into a recording.
-            if (g_sound.dump) {
-                static audio::Limiter dump_limiter;
-                static std::vector<float> clean;
-                clean = mix;
-                dump_limiter.process(clean);
-                audio::to_int16(clean, samples);
-                write_dump(samples);
-            }
-            frontend::debug_overlay::mix_voice(mix, settings::output_gain());
-#endif
-            limiter.process(mix);
-            audio::to_int16(mix, samples);
-            const audio::Limiter::Taken taken = limiter.take();
-            openrac_sound_limited(taken.limited, taken.lowest);
-#ifndef OPENRAC_VOICE
-            write_dump(samples);
-#endif
-        },
-        ahead
-    );
-
-    // No device: the run goes on silent, and watch_sound tries again later.
-    if (!g_sound.output) {
-        // A retry stays quiet, so the log has one line for a missing device.
-        if (report) {
-            log::warn("no sound: {}", why);
-        }
-
-        return;
-    }
-
-    // Mixing ahead means the engine must count what is mixed but not heard yet.
-    if (ahead > 0) {
-        openrac_sound_set_unheard(&unheard, g_sound.output.get());
-        log::verbose("sound: mixed {} ms ahead of the device", ahead * 1000 / platform::kAudioRate);
-    }
-}
-
-void reopen_sound() {
-    // A run whose sound follows the game's ticks has no device to open again.
-    if (g_sound.output && !audio_ticked()) {
-        log::info("sound: opened again after the background");
-        g_sound.output->reopen_soon();
+    // Nobody hears a program without one.
+    if (taunter::Timeline* const timeline = sound_engine().timeline()) {
+        open_output(*timeline);
     }
 }
 
 void watch_sound() {
     // Without a window, or in a ticked run, there is no device to watch.
-    if (!g_window || audio_ticked()) {
-        return;
-    }
-
-    // No device yet: try to open one again every 300 frames (5 or 6 s at the game's tick rate).
-    if (!g_sound.output) {
-        // The time for the next try has come.
-        if (g_frame >= g_sound.retry_frame) {
-            g_sound.retry_frame = g_frame + 300;
-            open_sound(false);
-
-            // This try found a device.
-            if (g_sound.output) {
-                log::info("sound is back");
-            }
-        }
-
-        return;
-    }
-
-    report_health();
-
-    std::string why;
-    static bool reported = false;
-
-    // A stalled device that cannot be opened again is said once, and its return once.
-    if (!g_sound.output->watch(why)) {
-        // The stop was already said.
-        if (!reported) {
-            log::warn("sound stopped and the device could not be opened again: {}", why);
-            reported = true;
-        }
-    } else if (reported) {
-        // The device works again after a stop the log has said.
-        log::info("sound is back");
-        reported = false;
+    if (g_sound.output) {
+        watch_output();
+        report_health();
     }
 }
 #endif

@@ -9,6 +9,7 @@
 // docs/port/DEBUGGING.md), and ends the program at --frames or when the window closes (finish,
 // leave).
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <cmath>
@@ -22,6 +23,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "common/breadcrumbs.h"
@@ -30,6 +32,7 @@
 #include "common/log.h"
 #include "common/precise_wait.h"
 #include "common/stats.h"
+#include "game/common/sound_host.h"
 #include "mods.h"
 #include "openrac/game_copy.h"
 #include "openrac/game_host.h"
@@ -40,7 +43,12 @@
 #include "program/moby_states.h"
 #include "program/presence_line.h"
 #include "program/program.h"
+#include "program/scene_report.h"
+#include "program/scene_sound.h"
+#include "program/sound_places.h"
 #include "program/undrawn_ticks.h"
+#include "taunter/api/engine.h"
+#include "taunter/streams/scene_sync.h"
 
 #ifdef OPENRAC_FRONTEND
 #include "debug_overlay.h"
@@ -426,6 +434,8 @@ TickPicture take_picture() {
 struct Lateness {
     double entered = 0.0;  // When end_game_tick began.
     double set = 0.0;      // When the window was given the tick's timing.
+    // The time the window moves the world on from: its due time, or, a period late or more, now.
+    std::chrono::steady_clock::time_point counted{};
 };
 
 // Gives the window the tick's timing, and notes in `late` how late the tick is. `entered` is when
@@ -442,9 +452,11 @@ void set_tick_timing(std::chrono::steady_clock::time_point entered, Lateness& la
                          && now <= g_next_frame + std::chrono::milliseconds(100);
     late.entered = std::chrono::duration<double>(entered - g_next_frame).count();
     late.set = std::chrono::duration<double>(now - g_next_frame).count();
+    late.counted = g_next_frame.time_since_epoch().count() == 0 || now > g_next_frame + period
+                       ? now
+                       : g_next_frame;
     frontend::set_tick(
-        g_next_frame.time_since_epoch().count() == 0 || now > g_next_frame + period ? now
-                                                                                    : g_next_frame,
+        late.counted,
         period,
         counted && now > g_next_frame ? std::chrono::duration<double>(now - g_next_frame)
                                       : std::chrono::duration<double>(0.0),
@@ -549,11 +561,161 @@ void say_presence() {
     }
 }
 
+// How far the recordings of the scene now playing run from its picture.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): kept between calls of end_game_tick, a free function of program.h, as g_next_frame is
+SceneSound g_scene_sound(video_rate(openrac_game.id, tick_rate()));
+
+// The output as the scene that plays began.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): as above
+SoundClock g_scene_output;
+
+// Says in the log how each recording of `ended` kept step with its scene.
+void say_scene_drifts(std::span<const SceneDrift> ended, int level) {
+    // A second is the least that says anything about a drift.
+    constexpr double kLeastMs = 1000.0;
+
+    // One line a recording.
+    for (const SceneDrift& drift : ended) {
+        // Shorter than that: left out.
+        if (drift.length_ms < kLeastMs) {
+            continue;
+        }
+
+        log::info(
+            "scene sound: level {}, group {}, {} Hz, {:.1f} s: {:+.0f} ms at most, {:+.0f} ms at "
+            "the end (late ticks {:+.0f}, sound clock and gaps {:+.0f}), held {:.0f} ms",
+            level,
+            drift.group,
+            drift.rate,
+            drift.length_ms / 1000.0,
+            drift.largest_ms,
+            drift.last_ms,
+            drift.picture_ms,
+            drift.sound_ms,
+            drift.held_ms
+        );
+    }
+}
+
+// Says each recording once as it starts, with OPENRAC_SOUND_LOG: which phase of the game it is in,
+// its group and its rate.
+void say_new_recordings(std::span<const openrac_stream_state> recordings, int phase, int level) {
+    static const bool on = env::flag(env::Var::SoundLog);
+    static std::uint32_t last = 0;
+
+    // Handles only rise, so one above the last is a new recording's.
+    for (const openrac_stream_state& recording : recordings) {
+        // Nobody asked, or it was said.
+        if (!on || recording.newest <= last) {
+            continue;
+        }
+
+        last = recording.newest;
+        log::info(
+            "recording {:08x}: phase {}, level {}, group {}, {} Hz",
+            recording.newest,
+            phase,
+            level,
+            recording.group,
+            recording.rate
+        );
+    }
+}
+
+// Tells the sound engine of this tick, so that it keeps a scene's recordings with their picture, and says
+// in the log how it did once a scene is over. The tick's picture counts from `late` ago.
+void keep_scene_sound(bool scene, int level, std::chrono::nanoseconds late) {
+    taunter::Engine& engine = sound_engine();
+    taunter::SceneSync* const scenes = engine.scenes();
+
+    // Nobody hears this program.
+    if (scenes == nullptr) {
+        return;
+    }
+
+    static const double video = video_rate(openrac_game.id, tick_rate());
+    static bool was_scene = false;
+    std::chrono::nanoseconds show{0};
+
+#ifdef OPENRAC_FRONTEND
+    // Without a window nothing is shown.
+    if (g_window) {
+        show = frontend::show_delay();
+    }
+#endif
+
+    engine.scene_tick(
+        {.index = g_frame,
+         .late_ns = late.count(),
+         .show_delay_ns = show.count(),
+         .tick_rate = field_rate().hz(),
+         .video_rate = video,
+         .scene = scene}
+    );
+
+    // The scene begins.
+    if (!std::exchange(was_scene, scene) && scene) {
+        g_scene_output = sound_clock();
+    }
+
+    taunter::SceneReport report;
+
+    // Each recording that was let go, or ended.
+    while (scenes->take_report(report)) {
+        log::info(
+            "{}",
+            scene_line(
+                report,
+                {.tick_rate = field_rate().hz(),
+                 .video_rate = video,
+                 .before = g_scene_output,
+                 .now = sound_clock()},
+                level
+            )
+        );
+    }
+}
+
+// Follows the recordings of a scene against its picture at `now`, this tick's time, and says how far
+// they came apart. The tick's picture counts from `late` ago.
+void watch_scene_sound(std::chrono::steady_clock::time_point now, std::chrono::nanoseconds late) {
+    // More than any scene plays at once: music, speech and the scene's own.
+    std::array<openrac_stream_state, 16> states{};
+
+    // A game that gives no phase has no scene to tell; a ticked run's sound has no clock.
+    if (openrac_game_play_host == nullptr || audio_ticked()) {
+        return;
+    }
+
+    std::int32_t level = -1;
+    const int phase = openrac_game_play_host->phase(&level);
+
+    keep_scene_sound(phase == OPENRAC_GAME_PHASE_SCENE, level, late);
+    const int count = openrac_stream_states(states.data(), static_cast<int>(states.size()));
+    const std::span<const openrac_stream_state> recordings(
+        states.data(), static_cast<std::size_t>(count)
+    );
+
+    say_new_recordings(recordings, phase, level);
+
+    // Out of a scene there is nothing to follow.
+    if (phase != OPENRAC_GAME_PHASE_SCENE) {
+        say_scene_drifts(g_scene_sound.end(), level);
+        return;
+    }
+
+    const std::chrono::nanoseconds at = now.time_since_epoch();
+
+    say_scene_drifts(g_scene_sound.tick(at.count(), recordings), level);
+}
+
 // The frame's own work, after the picture: the count, the sound, the crash state, the mods, the
 // scripted runs, the level line, the game's and the tools' work, and the files written each 600.
 void frame_work() {
     g_frame++;
     openrac_sound_ticked();
+    apply_sound_settings();
+    place_sounds();
     audio_tick();
     sample_state();
     crash_test();
@@ -785,6 +947,8 @@ void set_next_tick(std::chrono::steady_clock::time_point now) {
     // The sound stood silent this long while the game stood (a load, a hitch, the port's menu):
     // the ticks drop the same time, so the picture and the sound stay in step.
     const nanoseconds held(openrac_sound_take_held_ns());
+
+    g_scene_sound.add_held(held.count());
     // The rest of a lateness up to what the sound plays on is caught up; past it the game runs
     // slower than real time, and the clock starts again from now.
     const nanoseconds catch_up(openrac_sound_stall_ns());
@@ -957,6 +1121,15 @@ int end_game_tick() {
     }
 
     set_next_tick(now);
+    // After the clock took the time the sound waited, so that no wait counts in a later tick.
+    std::chrono::nanoseconds behind{0};
+#ifdef OPENRAC_FRONTEND
+    // Without a window nothing is counted.
+    if (g_window) {
+        behind = now - late.counted;
+    }
+#endif
+    watch_scene_sound(now, behind);
 #ifdef OPENRAC_FRONTEND
     draw_between(tick_work, late);
 #endif

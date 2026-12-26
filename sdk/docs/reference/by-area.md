@@ -300,6 +300,9 @@ The members of `openrac_api` ([c-api.md](c-api.md)) grouped by what they do. The
 | `music_volume` | 1.35 | experimental | yes | part | part |
 | `moby_sound_play` | 1.35 | experimental | yes | part | part |
 | `moby_sound_stop` | 1.35 | experimental | yes | no | no |
+| `sound_play_at` | 1.43 | experimental | yes | yes | yes |
+| `sound_move` | 1.43 | experimental | yes | yes | yes |
+| `sound_effect_set` | 1.43 | experimental | yes | yes | yes |
 
 ## touch
 

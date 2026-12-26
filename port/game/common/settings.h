@@ -51,6 +51,16 @@ enum class DisplayMode {
     Count,
 };
 
+// What the player listens with: two loudspeakers or plain headphones, headphones with the sounds around the head, and
+// two sets of loudspeakers around the room. In the order of the menu, and of openrac/sound_engine.h.
+enum class AudioOutput {
+    Stereo,
+    Headphones,
+    Surround51,
+    Surround71,
+    Count,
+};
+
 // The picture's shape. The game draws for a 4:3 television; a wider picture shows more of the
 // world to the sides (the vertical field of view is the game's), with the 2D layer where it was.
 enum class Aspect {
@@ -158,6 +168,9 @@ scene::DirectionalLightDefaults fill_light_defaults(const scene::LevelData& leve
 
 // The player's settings, all of them: what the file holds, plus a few the session sets and never
 // saves. The program keeps one, get().
+// The longest delay of the sound a player can set, in ms (Settings::audio_delays).
+inline constexpr int kMostAudioDelay = 500;
+
 struct Settings {
     // Windowed or borderless.
     DisplayMode display_mode = DisplayMode::Windowed;
@@ -430,6 +443,24 @@ struct Settings {
     // while still being queued the moment the GPU is free, so the frame rate stays the same.
     bool low_latency_frames = false;
     int volume = 100;  // of everything the port plays, 0 (nothing at all) to 100 (as mixed)
+    // The volume of each kind of sound under that one, 0 to 100, over the game's own options; and
+    // whether sounds are read as the console does it, darker.
+    int volume_effects = 100;
+    int volume_music = 100;
+    int volume_speech = 100;
+    int volume_movies = 100;
+    int volume_menu = 100;
+    int volume_chat = 100;
+    bool original_sound_filter = false;
+    // What the sound is made for.
+    AudioOutput audio_output = AudioOutput::Stereo;
+    // The effects on the sound that are on, by name with commas between them (taunter/api/effects.h); without it
+    // those that usually are.
+    std::optional<std::string> sound_effects;
+    // The player's own delay of the sound, in ms, 0 to 500, by the name of the device: what it takes to be
+    // heard beyond what the system says, as with some headphones and TVs. As the volumes, the new sound
+    // engine's alone.
+    std::map<std::string, int> audio_delays;
     // The on-screen pad (platform/touch_pad.h): its controls' size and the camera's speed, in
     // percent of the pad's own, and where the player moved its groups (TouchPad::layout()).
     int touch_scale = 75;

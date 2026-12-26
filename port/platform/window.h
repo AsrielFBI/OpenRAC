@@ -33,7 +33,7 @@ class OpenGlContext;
 enum Subsystem : unsigned {
     kVideo = 1u << 0,    // SDL_INIT_VIDEO
     kGamepad = 1u << 1,  // SDL_INIT_GAMEPAD
-    kAudio = 1u << 2,    // SDL_INIT_AUDIO
+    kAudio = 1u << 2,    // SDL_INIT_AUDIO, for iOS alone: elsewhere SDL plays nothing.
 };
 
 // SDL for the life of the program: SDL_Init in the constructor, SDL_Quit in
