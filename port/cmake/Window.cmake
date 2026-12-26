@@ -929,7 +929,7 @@ openrac_add_test(rac2_moby_view LIBS openrac_game_rac2_profile)
 # library for its test and for openrac-rac3-ntsc, which finds it as the game's
 # (openrac_game_rac3_profile, cmake/Games.cmake): it holds both discs' tables, picked by the id.
 add_library(openrac_game_rac3_pal_profile STATIC game/rac3-pal/profile.cpp)
-target_include_directories(openrac_game_rac3_pal_profile PRIVATE runtime/include
+target_include_directories(openrac_game_rac3_pal_profile PRIVATE runtime/include game/common/include
   "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_link_libraries(openrac_game_rac3_pal_profile PUBLIC openrac_scene_renderer openrac_game_moby_proc)
 openrac_warnings(openrac_game_rac3_pal_profile)

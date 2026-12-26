@@ -29,6 +29,7 @@
 #include "game/common/moby_proc.h"
 #include "game/common/scenery_sway.h"
 #include "game/rac3-pal/backdrop_water.h"
+#include "openrac/game_host.h"
 #include "openrac/guest.h"
 #include "polaris/core/math.h"
 
@@ -639,6 +640,53 @@ bool essential_moby(int class_id) {
            || class_id == 0xCDB;
 }
 
+// The turret of Marcadia and the Kerwan Ranger missions, and its state while the hero rides it
+// (host/vehicle_mouse.c, host/touch.c).
+constexpr std::int16_t kTurretClass = 0x1AD5;
+constexpr std::uint32_t kMobyState = 0x20;
+constexpr std::uint8_t kTurretRidden = 2;
+
+// The turret's two guns: each one's four joints, the first carrying the others, the second the
+// barrel's.
+constexpr std::array<std::size_t, 2> kTurretGuns = {4, 8};
+constexpr std::size_t kTurretGunJoints = 4;
+
+// How far before the riding camera the sides of the game's 4:3 picture cut the guns, in the
+// model's units: the guns stand 9.1 to either side, and half the view's tangent is 0.63.
+constexpr float kTurretGunsCut = 9.1f / 0.63f;
+
+// Draws the ridden turret's guns nearer the camera in a view `wider` times the game's. The riding
+// animations hide the turret's body and leave the guns, whose open rear ends the sides of the 4:3
+// picture cut off; a wider view shows them floating in the air. Along its barrel each gun moves
+// back by as much as the wider sides cut nearer, so they cut it where the game's do.
+void pull_turret_guns(float wider, std::span<assets::rac1::JointMatrix> pose) {
+    const float back = kTurretGunsCut * (1.0f - 1.0f / wider) * 1024.0f;
+
+    // Both guns, each along its own barrel.
+    for (const std::size_t gun : kTurretGuns) {
+        // A pose without the gun's joints is not the turret's.
+        if (gun + kTurretGunJoints > pose.size()) {
+            return;
+        }
+
+        const std::array<float, 4> barrel = pose[gun + 1][0];
+        const float length = std::hypot(barrel[0], barrel[1], barrel[2]);
+
+        // A gun an animation scales away has no direction to move in.
+        if (length < 0.1f) {
+            continue;
+        }
+
+        // All its joints together.
+        for (std::size_t j = gun; j < gun + kTurretGunJoints; ++j) {
+            // The translation's three axes.
+            for (std::size_t axis = 0; axis < 3; ++axis) {
+                pose[j][3][axis] -= barrel[axis] / length * back;
+            }
+        }
+    }
+}
+
 // The scene of the loading screen the game chose, 0 to kShipScene (host/tools.c).
 extern "C" int rac3_loading_scene(void);
 constexpr int kShipScene = 5;
@@ -807,6 +855,27 @@ public:
     // func_L01_00439CB8, moby_pose_build func_L01_0043E8D0), not keys; a layer blending from a
     // snapshot points its record slot at the snapshot.
     [[nodiscard]] bool moby_layer_records() const override { return true; }
+
+    // Marcadia's turret (game fix fix_wide_turret_guns): see pull_turret_guns.
+    void fit_pose_to_view(
+        const std::uint8_t* moby, float wider, std::span<assets::rac1::JointMatrix> pose
+    ) const override {
+        std::int16_t oclass = 0;
+
+        std::memcpy(&oclass, moby + kMobyClass, sizeof(oclass));
+
+        // Any other moby, a turret not ridden and a 4:3 view keep the game's pose.
+        if (oclass != kTurretClass || moby[kMobyState] != kTurretRidden || wider <= 1.0f) {
+            return;
+        }
+
+        static const unsigned char* const fix = openrac_game_fix("fix_wide_turret_guns");
+
+        // The fix switched off leaves the guns where the game has them.
+        if (*fix != 0) {
+            pull_turret_guns(wider, pose);
+        }
+    }
 
     // The glow word MobyProc copies to its job: +0x78 (boot 0x003CCD38, lw a2 0x78($fp)), as Going
     // Commando's; the bangles' word is +0x7C there too (0x003CBEDC).

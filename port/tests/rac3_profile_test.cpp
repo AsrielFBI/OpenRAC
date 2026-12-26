@@ -34,6 +34,13 @@ extern "C" int rac3_loading_scene(void) {
     return 5;
 }
 
+// The game fix the profile reads, which this test does not use.
+extern "C" const unsigned char* openrac_game_fix(const char* /*key*/) {
+    static const unsigned char on = 1;
+
+    return &on;
+}
+
 // Returns `address` as is for the loaded level, and 0x100 further for any other.
 extern "C" std::uint32_t openrac_relocate_level_data(int from, std::uint32_t address) {
     return g_overlay == from ? address : address + 0x100;

@@ -691,10 +691,15 @@ void MobyReader::pose_queued() {
                        : scene::moby_palette(m_ram, m_pose_jobs[i].address);
     });
 
+    const float wider = picture_wider() * view_opened();
+
     // The poses take their palette slots in the loop's order.
     for (std::size_t k = 0; k < m_pose_jobs.size(); ++k) {
         // A moby with no pose keeps no palette.
         if (!poses[k].empty()) {
+            const std::uint8_t* moby = m_ram.data() + m_pose_jobs[k].address;
+
+            g->render.profile->fit_pose_to_view(moby, wider, poses[k]);
             add_pose(m_pose_jobs[k], poses[k]);
         }
     }

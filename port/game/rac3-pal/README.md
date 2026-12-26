@@ -469,7 +469,10 @@ vertical blank callback (`func_0013D208`).
   nanotech cluster's update runs (`func_L01_00302118`, the orb on a nanotech crate, which registers
   its draw only when in view: `fix_wide_nanotech_orbs`). Each callback's argument is the owner
   of the world quads it draws, and each quad has an id from its callback, owner and order, so a frame
-  between ticks moves it. The multiplayer maps' lists run the same way, on the maps' own blocks. `port/game/rac3/differences.json` lists the fixes.
+  between ticks moves it. The multiplayer maps' lists run the same way, on the maps' own blocks.
+  The guns of the turret Ratchet rides on Marcadia are drawn nearer the camera, so that the wider
+  picture's sides cut off their open rear ends as the 4:3 ones do (`profile.cpp`,
+  `fix_wide_turret_guns`). `port/game/rac3/differences.json` lists the fixes.
 
 ## What the port answers
 

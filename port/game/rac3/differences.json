@@ -47,6 +47,17 @@
       "refs": ["port/game/rac3-pal/host/ui2d.c", "port/game/rac3-pal/host/scope_sides.h"]
     },
     {
+      "id": "wide-turret-guns",
+      "kind": "fix",
+      "group": "widescreen",
+      "name": "Turret's guns",
+      "discs": ["pal", "ntsc"],
+      "original": "While Ratchet rides the turret of Marcadia and the Kerwan Ranger missions, its body is hidden and the sides of the 4:3 picture cut off the rear ends of its guns.",
+      "port": "In a wider picture, or with a wider Field of View, the guns are drawn nearer the camera, so that its sides still cut them off. Only the drawing changes: the shots come from the same place. Off, the guns float in the air with their open ends in view.",
+      "setting": {"key": "fix_wide_turret_guns", "default": true},
+      "refs": ["port/game/rac3-pal/profile.cpp"]
+    },
+    {
       "id": "mp-input-delay",
       "kind": "always",
       "group": "gameplay",

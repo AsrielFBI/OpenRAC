@@ -24,6 +24,7 @@
 #include <string_view>
 #include <vector>
 
+#include "assets/geometry/moby_animation.h"
 #include "polaris/core/math.h"
 #include "polaris/core/settings/cloud_shadow_settings.h"
 #include "polaris/features/scene/point_light_rules.h"
@@ -310,6 +311,14 @@ public:
 
     // Returns where a moby keeps its animation fields (scene::set_moby_anim_fields).
     [[nodiscard]] virtual std::uint32_t moby_anim_fields() const { return 0x50; }
+
+    // Changes the pose the window draws the moby whose record starts at `moby` with, in the game's
+    // packed units (1024 to a unit of the model), where the game counts on the sides of its 4:3
+    // picture to hide a part. `wider` is how many times the shown view's horizontal tangent is the
+    // game's. The game's memory keeps its own pose.
+    virtual void fit_pose_to_view(
+        const std::uint8_t* /*moby*/, float /*wider*/, std::span<assets::rac1::JointMatrix> /*pose*/
+    ) const {}
 
     // Returns where a moby keeps its glow word, the RGB its glow vertices are drawn in while its
     // mode has bit 0x10 (MobyProc's glow list).
