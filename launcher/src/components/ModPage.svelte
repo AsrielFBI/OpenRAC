@@ -43,6 +43,7 @@
     source = null,
     update = null,
     purist = false,
+    games = [],
     developer = false,
     updating = false,
     onsave,
@@ -61,6 +62,8 @@
     source?: ModSources["mods"][string] | null;
     update?: ModUpdate | null;
     purist?: boolean;
+    /** The games it reads files of that are not installed, by name. */
+    games?: string[];
     developer?: boolean;
     updating?: boolean;
     /** Saves one setting; rejects with the core's reason. */
@@ -356,6 +359,11 @@
         </div>
       {:else if !mod.enabled && mod.settings.length}
         <p class="notice dim"><Icon name="info" size={16} /><span>{T.MOD_PAGE.offNote}</span></p>
+      {/if}
+      {#if games.length > 0}
+        <p class="notice">
+          <Icon name="warn" size={16} /><span>{T.needsGamesHint(mod.name, games)}</span>
+        </p>
       {/if}
       {#if shared && mod.enabled}
         <p class="notice"><Icon name="info" size={16} /><span>{shared}</span></p>

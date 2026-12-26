@@ -97,6 +97,7 @@ pub fn view(data_home: &Path, game: &str, version: &str) -> PluginView {
         kind: "always-on".into(),
         path: String::new(),
         missing: Vec::new(),
+        missing_games: Vec::new(),
         tool: None,
     }
 }

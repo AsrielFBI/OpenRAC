@@ -175,7 +175,7 @@ files. Script mods and data packs work there as elsewhere.
 | `hooks` | no | the hook points the mod takes, each by its id (`rac1.player.take_damage`) or an alias (`Hero_TakeDamage`; section 4). The launcher shows which mods share one; the port warns about a hook a mod takes but does not list; `package_mod.py` refuses one the SDK's table (`bindings/<game>.ids.lock`) does not have |
 | `settings` | no | the mod's settings (below) |
 | `multiplayer` | no | what the mod is to a multiplayer party (interface 1.14). `gameplay`, the default: it must be the same in every game of a party, its id, version and settings. `input`, `cosmetic`: each player's own. `solo`: it cannot be played in a party at all |
-| `reads_games` | no | the games whose data folders the mod reads (interface 1.33, `openrac_api.game_data_dir`): a list of game ids (`"rac2"`). The running game needs no entry; another game's folder is refused unless it is named here. Read only: the mod keeps its own files in its data_dir |
+| `reads_games` | no | the games whose data folders the mod reads (interface 1.33, `openrac_api.game_data_dir`): a list of game ids (`"rac2"`). The running game needs no entry; another game's folder is refused unless it is named here. The launcher says when a named game is not installed; the mod can still be switched on. Read only: the mod keeps its own files in its data_dir |
 | `requires` | no | mods that must be on and load before it; `version` is `>=X.Y.Z`, `=X.Y.Z` or absent |
 | `conflicts` | no | mods it cannot run with; either side may list the other |
 | `load` | no | `after` and `before`: ids it should load after or before when both are on (an order hint the launcher applies when a mod is installed or switched on) |
