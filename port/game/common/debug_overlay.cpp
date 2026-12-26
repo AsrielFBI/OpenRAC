@@ -254,7 +254,8 @@ void configure() {
     // OPENRAC_KEYS=FRAME[+HELD]:KEY,...: keys pressed by script at those window frames, as
     // OPENRAC_PRESS presses pad buttons: KEY is SDL's name of a key (F3, F5, Return, ...), or
     // click@X,Y for a left click at that place of the window (in its own units, not pixels).
-    // +HELD: that many pictures later while the game is paused at FRAME, where frames do not count.
+    // +HELD: that many pictures into the pause at FRAME or the next after it (script_pause.h), as
+    // frames do not count while the game is paused.
     // The scripted keys are parsed once, here.
     if (const auto value = env::value(env::Var::Keys)) {
         configure_scripted_input(*value);

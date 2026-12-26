@@ -1081,6 +1081,8 @@ openrac_add_test(frontend_photo_output SOURCES tests/frontend_photo_output_test.
                  game/common/frontend/photo_output.cpp INCLUDES .)
 # Photo mode's held arrow repeats (frontend/held_repeat.h), pure arithmetic.
 openrac_add_test(held_repeat SOURCES tests/held_repeat_test.cpp INCLUDES .)
+# Which held keys of an OPENRAC_KEYS script a pause takes (debug/script_pause.h), pure logic.
+openrac_add_test(script_pause SOURCES tests/script_pause_test.cpp INCLUDES .)
 # Photo mode's Panorama projection (polaris/features/ui/photo_projection.h), pure arithmetic.
 openrac_add_test(photo_projection INCLUDES .)
 # The effects that go with photo mode's hidden mobys (frontend/photo_hide.cpp).

@@ -184,7 +184,7 @@ enum class ScriptedAction {
 // One action of the OPENRAC_KEYS script: what it does, at which frame, and whether it was sent.
 struct ScriptedInput {
     std::uint64_t frame = 0;  // the window frame it happens at
-    int held = 0;             // and that many held pictures later, while paused there
+    int held = 0;             // and that many held pictures into the pause there or next after
     ScriptedAction action = ScriptedAction::Stroke;  // what it does
     std::uint8_t button = SDL_BUTTON_LEFT;           // the mouse button of a click or button action
     SDL_Keycode key = 0;                             // 0: a pointer or wheel action
@@ -342,6 +342,8 @@ struct State {
     std::filesystem::path script_file;            // the @file the script is polled from; empty none
     std::filesystem::file_time_type script_file_time{};  // its write time when last read
     std::uint64_t script_poll_at = 0;                    // OPENRAC_KEYS, in order
+    std::uint64_t script_pause = 0;                      // the script frame this pause takes
+    bool script_noted = false;                           // the log said why the keys wait
     SDL_Window* window = nullptr;                        // as last drawn into
     int held_pictures = 0;                               // pictures of the tick held now
     bool wanted = false;                                 // shown from the start
