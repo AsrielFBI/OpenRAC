@@ -4559,6 +4559,33 @@ class Places(unittest.TestCase):
         # Up Your Arsenal's func_L01_003D8C80 leaves what its last call returned, one that its C has as void, and is void in some levels.
         self.assertRegex(self.long_call("void", "void", "CALL;"), self.LONG_CALL)
 
+    def linked_release(self, release: str) -> str:
+        """The C of a function whose copies call two functions with nothing, both of them RELEASE after the name."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "game" / "mine"
+            links = Path(tmp) / "links" / "mine" / "links.tsv"
+            links.parent.mkdir(parents=True)
+            links.write_text("low\t15F000\n0:270738 8:2DC9A8\t=25B458,264930\n")
+            with mock.patch.object(facts, "GAMES", Path(tmp) / "links"):
+                out = self.generate(root,
+                    f"void func_L00_0025B458{release}\nvoid func_L08_00264930{release}\n"
+                    "extern void release(void) __asm__(\"func_L00_0025B458\");\n"
+                    "void func_L00_00270738(int slot) { if (slot < 8) release(); }\n",
+                    "func_L00_0025B458\tlevel\t28\tfp\t1\t00:0025B458\n"
+                    "func_L08_00264930\tlevel\t28\tfp1\t1\t08:00264930\n"
+                    "func_L00_00270738\tshared\t64\tfp2\t2\t00:00270738,08:002DC9A8\n",
+                    {"relocate": [0x15F000, 0x500000]})
+            return (out / "a.c").read_text()
+
+    def test_a_call_with_nothing_hands_on_what_the_functions_it_reaches_take(self):
+        # Up Your Arsenal's light_remove(slot) calls light_pieces_release() with the slot still in $a0.
+        text = self.linked_release("(int slot) { *(int *)0x00160000 = slot; }")
+        self.assertRegex(text, r"openrac_guest_call_regs\(openrac_link\(.*\(const uint64_t\[8\]\)\{\(uint64_t\)slot, 0,")
+
+    def test_a_call_with_nothing_stays_plain_where_nothing_is_taken(self):
+        text = self.linked_release("(void) { *(int *)0x00160000 = 1; }")
+        self.assertRegex(text, r"GFN\(void \(\*\)\(void\), openrac_link\(")
+
     def test_an_argument_that_nobody_takes_runs_in_its_turn(self):
         # rac2's sparks pick a random colour, then a random size that the drawing function does not take:
         # both come from one row of random numbers.

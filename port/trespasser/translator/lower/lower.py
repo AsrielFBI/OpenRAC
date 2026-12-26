@@ -3947,7 +3947,8 @@ class Unit:
             # take a float before an integer, which would read their integers a register late.
             # A cast of a named function (wide_ret) reaches a definition hostgen knows: not computed.
             by_kind = self._call_by_kind(fp, args, result_t, integers_too=mixed or computed and wide_ret is None,
-                                         forwarded=computed and self._forwards_unpassed(ft))
+                                         forwarded=computed and self._forwards_unpassed(ft)
+                                         or mixed and self._link_hands_on(reached, args))
             if by_kind is not None:
                 return by_kind
         if mixed:
@@ -4037,6 +4038,22 @@ class Unit:
         if not getattr(self.program, "unpassed_registers", False) or ft.variadic or self.fn is None:
             return False
         return any(r not in self.fn.record_params for r in self.fn.int_params) or bool(self.fn.float_params)
+
+    def _link_hands_on(self, link: binder.Link, args: list) -> bool:
+        """Whether a function that LINK reaches takes a register past ARGS that still holds this function's
+        own argument, as _match_args hands it on in a call to one function. Up Your Arsenal's light_remove(slot)
+        calls light_pieces_release() with the slot still in $a0: called with nothing, it took any number for the
+        slot, and a weapon's light that went out crashed the game."""
+        classes = [self._arg_class(a) for a in args]
+        names = {self._function_at(program, address) for (program, _), address in link.targets}
+        for function in (self.program.lookup(self.unit, name) for name in names if name is not None):
+            if function is None:
+                continue
+            taken = [self._reg_class(self.sig_cls(p)) for p in function.sig.params]
+            if any(classes.count(kind) < min(taken.count(kind), len(own))
+                   for kind, own in (("i", self.fn.int_params), ("f", self.fn.float_params))):
+                return True
+        return False
 
     def _cast_function(self, callee: dict) -> str | None:
         """The function that a call through a cast of its name names (`((int (*)(float, int))f)(x, n)`), or None."""
