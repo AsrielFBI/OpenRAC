@@ -2,7 +2,8 @@
  * Copyright (c) 2026 the OpenRAC contributors
  *
  * A bot at the wheels of two Siege nodes, on guest memory with a small stand-in for the wheels. It
- * takes a node whose wheel turns, however slowly, and lets go of one that does not. */
+ * takes a node whose wheel turns, however slowly, and lets go of one that does not. Then one whose
+ * way leads through a teleporter: it goes through once, whatever the tick it comes at. */
 #undef NDEBUG
 #include <assert.h>
 #include <math.h>
@@ -48,6 +49,13 @@
 #define WALK (7.0f / MIND_SECOND)
 #define SECONDS(n) ((n) * MIND_SECOND)
 
+/* The ticks a teleporter takes, those between two presses of a bot, and how near the hero has to be
+ * (seen in game code: hero_update_state_mp, vehicle_pad_update). */
+#define HERO_TELEPORTS 0x13D4u
+#define TRIP_TICKS 60
+#define PRESS_TICKS 30
+#define PAD_REACH 1.0f
+
 uint8_t* openrac_guest_base;
 struct mind mind;
 
@@ -57,6 +65,17 @@ static struct {
     int free, held, full;
     int grabs, holds; /* How often and how long the bot had it. */
 } wheels[NODES];
+
+/* The two teleporters, and the place the bot goes to from the second one. */
+static const float ends[2][3] = {{100, 100, 70}, {110, 100, 35}};
+static const float beyond[3] = {140, 100, 35};
+
+static struct {
+    int on;    /* The way of this match leads through it. */
+    int left;  /* The ticks until the hero is at the other end. */
+    int trips; /* How often it went through. */
+    int now, before;
+} trip;
 
 /* The mobys: the nodes first, then their wheels. */
 static gaddr moby_of(int index) {
@@ -180,12 +199,27 @@ void mp_nav_watch(const struct mp_nav_watcher* watchers, int count) {
     (void)count;
 }
 
-/* The map is flat and empty, so the way is a straight line. */
+/* Returns 1 for a place on the floor of the first teleporter. */
+static int upstairs(const float place[3]) {
+    return place[2] > (ends[0][2] + ends[1][2]) / 2;
+}
+
+/* The map is flat and empty, so the way is a straight line, but from the first teleporter's floor
+ * it goes through that. */
 int mp_nav_way(const float from[3], const float to[3], struct mp_nav_point* out) {
-    (void)from;
-    memset(out, 0, sizeof *out);
-    memcpy(out->at, to, sizeof out->at);
-    return 1;
+    int length = 0;
+
+    memset(out, 0, 2 * sizeof *out);
+
+    if (trip.on && upstairs(from)) {
+        memcpy(out[length].at, ends[1], sizeof out->at);
+        memcpy(out[length].pad, ends[0], sizeof out->pad);
+        out[length++].step = MP_NAV_TELEPORT;
+    }
+
+    memcpy(out[length++].at, to, sizeof out->at);
+
+    return length;
 }
 
 /* ---- The match ---- */
@@ -390,6 +424,52 @@ static void check_flees(void) {
     assert(GREF(int32_t, wheel_of(0) + CRANK_HOLDER) == -1);
 }
 
+/* One tick of the teleporters. A press is seen a tick late, wherever the hero is by then. */
+static void teleport(void) {
+    const int end = !upstairs(mind.at);
+    const int pressed = trip.now && !trip.before;
+
+    trip.before = trip.now;
+    trip.now = mind.use;
+
+    if (trip.left > 0) {
+        if (--trip.left == 0) {
+            memcpy(mind.at, ends[!end], sizeof mind.at);
+            GREF(int32_t, HERO + HERO_TELEPORTS) = 0;
+            trip.trips++;
+        }
+    } else if (pressed && mind_distance(mind.at, ends[end]) < PAD_REACH) {
+        trip.left = TRIP_TICKS - 1;
+        GREF(int32_t, HERO + HERO_TELEPORTS) = 1;
+    }
+}
+
+/* A bot that stands on a teleporter at tick `start` goes through it once and walks on. */
+static void check_teleporter(unsigned start) {
+    begin(1);
+    memset(&trip, 0, sizeof trip);
+    trip.on = 1;
+    mind.tick = start;
+    mind.task_until = start + SECONDS(100);
+    memcpy(mind.goal, beyond, sizeof mind.goal);
+    memcpy(mind.at, ends[0], sizeof mind.at);
+
+    for (int i = 0; i < SECONDS(15); i++) {
+        mind.use = 0;
+        tick();
+        teleport();
+
+        /* The goal ends the walk. */
+        if (mind_distance(mind.at, beyond) < 4) {
+            break;
+        }
+    }
+
+    assert(trip.trips == 1);
+    assert(mind_distance(mind.at, beyond) < 4);
+    trip.on = 0;
+}
+
 int main(void) {
     openrac_guest_base = calloc(1, MEMORY);
     assert(openrac_guest_base != NULL);
@@ -404,6 +484,11 @@ int main(void) {
     check_no_capture();
     check_turned_back();
     check_flees();
+
+    for (unsigned start = 0; start < PRESS_TICKS; start++) {
+        check_teleporter(SECONDS(10) + start);
+    }
+
     free(openrac_guest_base);
 
     return 0;

@@ -68,6 +68,9 @@
 /* How near to a pad's middle to stand, and how often its button is pressed. */
 #define PAD_NEAR 0.5f
 #define PAD_EVERY 30
+/* Not 0 while a teleporter takes the hero, which lasts a second (seen in game code:
+ * player_start_vehicle_board, hero_update_state_mp). */
+#define HERO_TELEPORTS 0x13D4u
 #define STATE_GONE 0xFD
 
 /* The match's teams (seen in game code: mp_match_update). */
@@ -392,7 +395,8 @@ static void use_pad(const struct mp_nav_point* point) {
     if (point->step == MP_NAV_LEAP) {
         mind.jump = 1;
         mind.leap = 1;
-    } else {
+    } else if (GREF(int32_t, mind.hero + HERO_TELEPORTS) == 0) {
+        /* A press at the end of the trip would count on the other teleporter and lead back. */
         mind.use = mind.tick % PAD_EVERY < CRANK_PRESS;
     }
 }

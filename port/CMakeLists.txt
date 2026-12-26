@@ -783,7 +783,7 @@ openrac_add_c_test(rac3_mp_playback NO_STRICT_ALIASING MATH
 openrac_add_c_test(rac3_mp_bot_nav NO_STRICT_ALIASING MATH
   SOURCES tests/rac3_mp_bot_nav_test.c game/rac3-pal/host/mp_bot_nav.c
   INCLUDES tests/rac3_host game/rac3-pal/host game/common/include runtime/include)
-# A bot at the wheels of Siege nodes, those that turn and those that do not.
+# A bot at the wheels of Siege nodes, those that turn and those that do not, and at a teleporter.
 openrac_add_c_test(rac3_mp_bot_goal NO_STRICT_ALIASING MATH
   SOURCES tests/rac3_mp_bot_goal_test.c game/rac3-pal/host/mp_bot_goal.c
   INCLUDES tests/rac3_host game/rac3-pal/host game/common/include runtime/include)
