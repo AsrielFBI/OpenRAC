@@ -740,6 +740,7 @@ python extractor/occlusion.py <owned-disc.iso> <port-levels-directory>
 Terrain mappings check counts/triangle keys for staleness. Ties use placement
 keys; live mobys use +0x36, with invalid keys/spawned objects visible. Shrubs have
 no mapping. Geometry overrides and edited tie/moby placements disable baked PVS.
+A level with edited placements or terrain (Play Level, a shared map) ignores the game's own mask too.
 
 Each camera selects a 128-byte mask for its 4-unit cell, conservatively unioning
 adjacent cells when the exact cell is absent. With no cell or neighbour (deep under

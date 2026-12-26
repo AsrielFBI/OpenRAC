@@ -646,6 +646,15 @@ void finish_level(LevelLoad& load, void (*prepare_geometry)(LevelData&)) {
         out.pvs.grid.clear();
     }
 
+    // From a place the editor added, or where a tie, shrub or moby stood, the disc's visibility
+    // would hide what is in plain sight. The game's own mask is the disc's too.
+    out.pvs.edited = out.pvs.edited || load.edits["ties"].is_array()
+                     || load.edits["shrubs"].is_array() || load.edits["mobys"].is_array();
+
+    if (out.pvs.edited) {
+        log::info("level {}: edited, so the disc's visibility hides nothing", out.level);
+    }
+
     log::info(
         "level {}: baked PVS {} ({} bytes)",
         out.level,

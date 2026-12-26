@@ -610,6 +610,11 @@ bool read_terrain(LevelLoad& load) {
     }
 
     auto model = model_at(load, load.manifest["terrain"]);
+    int edited_terrain = 0;
+
+    // A mod's terrain in place of the level's was not there when the visibility was baked.
+    override_of(load.dir / load.manifest["terrain"].string(), load.out, &edited_terrain);
+    load.out.pvs.edited = edited_terrain > 0;
 
     // A terrain that cannot be read fails the load.
     if (!model) {

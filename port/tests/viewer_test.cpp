@@ -95,6 +95,14 @@ void test_pvs_lookup() {
     CHECK(follow.follow({NAN, 0, 0}) == b);
     CHECK(follow.follow({0, 0, 0}) == a);
 
+    // Outside the grid the game's own mask is taken. On an edited level nothing hides anything.
+    follow.game = b;
+    CHECK(follow.follow({400, 0, 0}) == b);
+    follow.edited = true;
+    CHECK(follow.follow({400, 0, 0}) == scene::Pvs::all_visible());
+    CHECK(follow.follow({0, 0, 0}) == scene::Pvs::all_visible());
+    CHECK(follow.select({0, 0, 0}) == scene::Pvs::all_visible());
+
     // A grid too short for its header or its first mask shows everything.
     for (const unsigned size : {0u, 7u, 31u, 33u}) {
         auto broken = pvs;
@@ -130,6 +138,22 @@ void test_pvs_loader(const fs::path& dir) {
     metadata("pal");
     CHECK(scene::load_level(dir, loaded, error));
     CHECK(loaded.pvs.grid == pvs.grid);
+    CHECK(!loaded.pvs.edited);
+
+    // Edited placements of any kind: the disc's visibility no longer fits, nor does the game's mask.
+    const fs::path mods = dir.parent_path() / (dir.filename().string() + "_pvs_mods") / "level_03";
+
+    fs::remove_all(mods.parent_path());
+    fs::create_directories(mods);
+
+    for (const char* family : {"ties", "shrubs", "mobys"}) {
+        std::ofstream(mods / "placements.json") << "{\"" << family << "\":[]}";
+        CHECK(scene::load_level(dir, loaded, error, {.edited = mods / "placements.json"}));
+        loaded.pvs.game = pvs.select({0, 0, 0});
+        CHECK(loaded.pvs.follow({0, 0, 0}) == scene::Pvs::all_visible());
+    }
+
+    fs::remove_all(mods.parent_path());
     fs::remove(dir / "pvs.json");
     fs::remove(dir / "pvs.bin");
 }
@@ -1611,6 +1635,7 @@ void test_overrides(const fs::path& dir) {
 
     CHECK(scene::load_level(dir, level, error, {.edited = mods / "placements.json"}));
     CHECK(level.overridden_models == 1);
+    CHECK(!level.pvs.edited);  // other looks, but everything stands where the disc has it
     CHECK(level.overridden_images == 1);
     CHECK(level.missing_images == 0);
     CHECK(level.images.size() == 2);
@@ -1817,6 +1842,7 @@ void test_denser_terrain(const fs::path& dir) {
     std::string error;
     CHECK(scene::load_level(dir, level, error, {.edited = mods / "placements.json"}));
     CHECK(level.overridden_models == 1);
+    CHECK(level.pvs.edited);
     CHECK(level.overridden_images == 0);  // the texture is the level's
     CHECK(level.missing_images == 0);
     const auto& terrain = level.instances[static_cast<std::size_t>(scene::Layer::Terrain)];
