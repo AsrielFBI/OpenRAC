@@ -27,6 +27,10 @@ void games_lists_read() {
     CHECK(rac2.has(2198));  // an Electrolyzer board's controller
     CHECK(rac2.has(3927));  // Grelbin's Arctic Leviathan
     CHECK(rac2.has(4304));  // Grelbin's Y.E.T.I.
+    CHECK(rac2.has(2409));  // one of Barlow's turning platforms
+
+    // Their hub is a part of the tower.
+    CHECK(!rac2.has(2408));
 
     const DrawDistanceList rac2_ties{openrac::host::kRac2DrawDistanceTies};
 

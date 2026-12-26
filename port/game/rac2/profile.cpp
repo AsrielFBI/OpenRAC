@@ -923,7 +923,7 @@ public:
     }
 
     // The classes in game/rac2/draw_distance.tsv (the Electrolyzer boards, Grelbin's Yetis and
-    // Leviathans) keep the game's draw distance at every Draw distance.
+    // Leviathans, Barlow's turning platforms) keep the game's draw distance at every Draw distance.
     [[nodiscard]] bool keeps_game_draw_distance(int class_id) const override {
         static const host::DrawDistanceList list{host::kRac2DrawDistanceList};
 
