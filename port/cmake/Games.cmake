@@ -710,7 +710,8 @@ function(openrac_add_game config)
     endif()
     # Up Your Arsenal's custom online maps, which its host C asks for (mp_map_store.h).
     if(host MATCHES "(^|/|;)mp_custom_map[.]c(;|$)")
-      target_sources(${target} PRIVATE "${OPENRAC_GAME_DIR}/rac3-pal/mp_map_store.cpp")
+      target_sources(${target} PRIVATE "${OPENRAC_GAME_DIR}/rac3-pal/mp_map_store.cpp"
+                                       "${OPENRAC_GAME_DIR}/rac3-pal/mp_map_borrowed.cpp")
       target_link_libraries(${target} PRIVATE openrac_online_map)
     endif()
     # The window: the renderer draws what the game holds in memory (game/common/frontend.h).

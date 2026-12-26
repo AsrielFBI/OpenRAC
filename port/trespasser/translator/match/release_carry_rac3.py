@@ -1043,8 +1043,7 @@ def carry(args: argparse.Namespace, source: Path) -> int:
             # What an includer did not define, before the lines, and none left defined after them.
             if line.startswith("#"):
                 (undefs if line.startswith("#undef") else maps_lines).append(line)
-            # The classes of other maps are PAL's alone (host/mp_foreign_class.c).
-            if not m or m.group(1) == "MP_MAP_CLASSES":
+            if not m:
                 continue
             level = int(m.group(2))
             new_places = [mp.function(f"func_L{level}_{a}") for a in m.group(3).split(", ")]
@@ -1103,10 +1102,9 @@ def carry(args: argparse.Namespace, source: Path) -> int:
         def fixes_row_left(cols: list[str], level: int) -> bool:
             return level in fixes_left and len(cols) > 4 and cols[4].endswith("(host/mp_fixes.c)")
 
-        # NTSC-U retains the translated eight-slot builders, including on 54 and 55, and runs no
-        # moby classes of other maps (host/mp_foreign_class.c).
+        # NTSC-U retains the translated eight-slot builders, including on 54 and 55.
         def pal_only(cols: list[str]) -> bool:
-            return len(cols) >= 3 and cols[2].startswith(("rac3LiveScoresMap", "rac3ClassSizesMap"))
+            return len(cols) >= 3 and cols[2].startswith("rac3LiveScoresMap")
 
         mp_rows = ["# Written by port/trespasser/translator/match/release_carry_rac3.py from port/game/rac3-pal/mp/libraries.tsv in",
                    "# NTSC-U's names (release/mp_pairs.json); do not edit. The notes are PAL's."]

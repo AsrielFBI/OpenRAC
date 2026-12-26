@@ -26,7 +26,7 @@
 
 #ifdef OPENRAC_HAS_DISC
 #include "assets/disc/disc.h"
-#include "assets/disc/wad.h"
+#include "assets/disc/later_level.h"
 #endif
 #ifdef OPENRAC_FRONTEND
 #include "polaris/features/scene/level.h"
@@ -98,20 +98,10 @@ bool rac2_level_program(int level, std::vector<std::uint8_t>* bytes) {
 #endif
 
 #ifdef OPENRAC_HAS_DISC
-// Up Your Arsenal's programs (extractor/wads.py, WadDisc and level_ranges, the editor's reader of the
-// disc): its table of contents from sector 1001, global headers (each sized by its first word,
-// the last padded with zeros) and then the level table, three (header sector, sector count) pairs
-// a level. A level's header is 0x60 bytes: +4 the file's first sector, +8 the level's number,
-// +0x10 the level data's sector in the file, which opens with the (offset, size) of the program,
-// WAD-compressed. The functions every level carries are written with Veldin's (level 1's)
-// addresses, so any level other than Veldin needs Veldin's program to pair them.
-// NOLINTNEXTLINE(readability-function-size): per-game branches owned by P3-02; module passes do layout and comments only
+// Up Your Arsenal's programs, a part of each level's data (assets/disc/later_level.h). The functions
+// every level carries are written with Veldin's (level 1's) addresses, so any level other than
+// Veldin needs Veldin's program to pair them.
 bool rac3_level_program(int level, std::vector<std::uint8_t>* bytes) {
-    constexpr std::uint32_t kTocSector = 1001;
-    constexpr std::uint64_t kSector = 2048;
-    constexpr std::size_t kTocLimit = 0x200000;
-    constexpr std::size_t kPair = 24;
-    constexpr std::uint32_t kLevelHeader = 0x60;
     static std::optional<assets::disc::IsoImage> iso;
     static std::vector<std::uint8_t> toc;
     static bool tried = false;
@@ -124,10 +114,7 @@ bool rac3_level_program(int level, std::vector<std::uint8_t>* bytes) {
         if (!tried) {
             tried = true;
             iso.emplace(assets::disc::IsoImage::open(image));
-            const std::uint64_t sectors = iso->sector_count();
-            const std::uint64_t size = sectors > kTocSector ? (sectors - kTocSector) * kSector : 0;
-
-            toc = iso->read_bytes(kTocSector * kSector, std::min<std::uint64_t>(kTocLimit, size));
+            toc = assets::disc::read_later_toc(*iso);
         }
 
         // The image did not open, or it has no table of contents.
@@ -135,123 +122,16 @@ bool rac3_level_program(int level, std::vector<std::uint8_t>* bytes) {
             return false;
         }
 
-        // Reads the little-endian word at `at` of `from`, 0 past its end.
-        const auto word = [](const std::vector<std::uint8_t>& from, std::size_t at) {
-            std::int32_t value = 0;
+        const std::optional<assets::disc::LaterLevelPlace> place =
+            assets::disc::find_later_level(toc, level);
 
-            // A word that does not fit in `from` reads as 0.
-            if (at + 4 <= from.size()) {
-                std::memcpy(&value, from.data() + at, sizeof(value));
-            }
-
-            return value;
-        };
-        // The size of the header at sector `lba` of the table, 0 when it is not a header the
-        // games use (wads.HEADER_KINDS).
-        const auto header_size = [&](std::int32_t lba) -> std::uint32_t {
-            // A header lies after the table's first sector.
-            if (lba <= static_cast<std::int32_t>(kTocSector)) {
-                return 0;
-            }
-
-            const std::size_t at = (static_cast<std::size_t>(lba) - kTocSector) * kSector;
-            const auto size = static_cast<std::uint32_t>(word(toc, at));
-
-            // A header's first word is its size, one of the sizes the games use (assumed).
-            switch (size) {
-                // The known header sizes; one whose 8 bytes run past the table is not a header.
-                case 0x60:
-                case 0xC68:
-                case 0x1018:
-                case 0x1818:
-                case 0x2A0:
-                case 0x137C:
-                case 0x26F0:
-                    return at + 8 <= toc.size() ? size : 0;
-                // Any other first word is not a header.
-                default:
-                    return 0;
-            }
-        };
-
-        // The level table: the first entry whose first two pairs point at headers and whose third
-        // does too or is empty.
-        std::size_t table = 0;
-
-        // Ends at the level table, or when the table of contents runs out or makes no sense.
-        for (;;) {
-            // The level table was not found before the end.
-            if (table + kPair > toc.size()) {
-                return false;
-            }
-
-            // Each pair is a header's sector and its sector count, 8 bytes apart.
-            const std::int32_t first = word(toc, table);
-            const std::int32_t second = word(toc, table + 8);
-            const std::int32_t third = word(toc, table + 16);
-
-            // This is the level table.
-            if (header_size(first) != 0 && header_size(second) != 0
-                && (third == 0 || header_size(third) != 0)) {
-                break;
-            }
-
-            const std::int32_t size = word(toc, table);
-
-            // Zero padding goes a word at a time.
-            if (size == 0) {
-                table += 4;
-                continue;
-            }
-
-            // A global header is 8 bytes to 64 KiB, in whole words; anything else is not one.
-            if (size < 8 || size > 0x10000 || size % 4 != 0) {
-                return false;
-            }
-
-            table += static_cast<std::size_t>(size);
+        // The disc has no such level.
+        if (!place) {
+            return false;
         }
 
-        // At most 100 levels, as wads.MAX_LEVELS has it.
-        for (std::size_t at = table; at + kPair <= toc.size() && at < table + 100 * kPair;
-             at += kPair) {  // wads.MAX_LEVELS
-            // Each of the level's three pairs may point at its level header.
-            for (std::size_t pair = 0; pair < 3; ++pair) {
-                const std::int32_t lba = word(toc, at + pair * 8);
-
-                // Only a level header has the level's number and data.
-                if (header_size(lba) != kLevelHeader) {
-                    continue;
-                }
-
-                const std::size_t header = (static_cast<std::size_t>(lba) - kTocSector) * kSector;
-
-                // The header is another level's.
-                if (word(toc, header + 8) != level) {
-                    continue;
-                }
-
-                // The level data's sector is the file's first sector plus the one at +0x10.
-                const std::uint64_t data = (static_cast<std::uint64_t>(word(toc, header + 4))
-                                            + static_cast<std::uint64_t>(word(toc, header + 0x10)))
-                                           * kSector;
-                const std::vector<std::uint8_t> slot = iso->read_bytes(data, 8);
-                const std::int32_t offset = word(slot, 0);
-                const std::int32_t size = word(slot, 4);
-
-                // The level has no program.
-                if (size <= 0) {
-                    return false;
-                }
-
-                std::vector<std::uint8_t> raw = iso->read_bytes(data + offset, size);
-
-                // A program that is not WAD-compressed is used as it is.
-                *bytes =
-                    assets::disc::is_wad(raw) ? assets::disc::wad_decompress(raw) : std::move(raw);
-                return !bytes->empty();
-            }
-        }
+        *bytes = assets::disc::read_later_part(*iso, *place, assets::disc::LaterLevelPart::Program);
+        return !bytes->empty();
     } catch (const std::exception& e) {
         log::warn("level {}'s program cannot be read from {}: {}", level, image.string(), e.what());
     }

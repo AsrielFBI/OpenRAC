@@ -51,9 +51,9 @@ class MapAbi(unittest.TestCase):
                     droid = ("gameplay", "rac3DroidMotionMap", "wrap")
                     self.assertEqual(contracts.count(hud), int(version == "rac3-pal"))
                     self.assertEqual(contracts.count(droid), int(level not in range(46, 50)))
-                    # Only PAL runs the moby classes of other maps (host/mp_foreign_class.c).
+                    # Every map runs the moby classes of others (host/mp_foreign_class.c).
                     classes = ("moby", "rac3ClassSizesMap", "wrap", "int (int, int, int)")
-                    self.assertEqual(contracts.count(classes), int(version == "rac3-pal"))
+                    self.assertEqual(contracts.count(classes), 1)
                     # Only the maps with open water draw its plane.
                     water = ("render", "rac3WaterPlaneDrawMap", "host", "void (int)")
                     self.assertEqual(contracts.count(water), int(level in WATER_MAPS))

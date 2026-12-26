@@ -6,6 +6,9 @@
 #ifndef RAC3_PAL60_DATA_H
 #define RAC3_PAL60_DATA_H
 
+#include <stddef.h>
+#include <stdint.h>
+
 #include "openrac/guest.h"
 
 #ifdef __cplusplus
@@ -31,6 +34,11 @@ void rac3_pal60_program(int program);
 /* Sets NTSC-U's numbers in a level's moby settings, when the WAD stream unpacked from `source` to
  * `file` was the gameplay file the level load reads through the word at `buffer_word`. */
 void rac3_pal60_settings(gaddr source, gaddr file, gaddr buffer_word);
+
+/* Sets NTSC-U's numbers in the moby settings of level `level`'s gameplay file, unpacked at `file`
+ * with `size` bytes. For a file outside game memory: another map's, which a custom map borrows
+ * objects from. */
+void rac3_pal60_gameplay(uint8_t* file, size_t size, int level);
 
 #ifdef __cplusplus
 }
