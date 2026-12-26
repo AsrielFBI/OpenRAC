@@ -224,6 +224,7 @@ struct Capture {
             for (std::size_t k = 0; k < 4; ++k) {
                 sphere[k] = sphere_units[k] / 1024.0f;
             }
+
             const auto z = depth(sphere.data());
 
             // Far only with a cap and a limit, and a view to measure along.
@@ -272,7 +273,59 @@ struct Capture {
     }
 };
 
+// `values`, one per record of the game's, as one per number in `records`; `none` where that is -1
+// or past the values. An empty list stays empty: nothing was captured.
+template <typename T>
+void reorder(std::vector<T>& values, std::span<const int> records, const T& none) {
+    // Nothing was captured.
+    if (values.empty()) {
+        return;
+    }
+
+    std::vector<T> out(records.size(), none);
+
+    // Each loaded instance's record.
+    for (std::size_t i = 0; i < records.size(); ++i) {
+        // Only one the game holds has values.
+        if (records[i] >= 0 && static_cast<std::size_t>(records[i]) < values.size()) {
+            out[i] = values[static_cast<std::size_t>(records[i])];
+        }
+    }
+
+    values = std::move(out);
+}
+
 }  // namespace
+
+void order_as_loaded(
+    scene::GameScenery& scenery,
+    std::size_t k,
+    std::span<const int> records,
+    std::span<const scene::Instance> loaded
+) {
+    constexpr std::uint16_t kNoLights = 0xFFFF;  // A record's light list with no light in it.
+    auto& matrices = scenery.matrices[k];
+
+    reorder(matrices, records, {});
+
+    // One the game does not hold stands where it was loaded.
+    for (std::size_t i = 0; i < matrices.size() && i < loaded.size(); ++i) {
+        // The game's own matrix stays.
+        if (records[i] >= 0) {
+            continue;
+        }
+
+        // The three affine lanes of each column.
+        for (std::size_t c = 0; c < 4; ++c) {
+            std::copy_n(loaded[i].matrix.data() + c * 4, 3, matrices[i].data() + c * 3);
+        }
+    }
+
+    reorder(k == 0 ? scenery.tie_spheres : scenery.shrub_spheres, records, {});
+    reorder(k == 0 ? scenery.tie_lights : scenery.shrub_lights, records, kNoLights);
+    reorder(k == 0 ? scenery.tie_hidden : scenery.shrub_hidden, records, std::uint8_t{0});
+    reorder(scenery.sway[k], records, {});
+}
 
 // NOLINTNEXTLINE(readability-function-size): eight parameters, kept for its callers (frame.cpp and its test)
 CapturedScenery capture_scenery(

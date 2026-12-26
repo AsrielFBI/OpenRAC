@@ -14,6 +14,7 @@
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <stb_image_write.h>
 #include <string>
@@ -338,6 +339,62 @@ void test_draw_distances(const fs::path& dir) {
     CHECK(level.draw_distances[static_cast<std::size_t>(scene::Layer::Shrubs)].empty());
 
     check_shrub_distances(dir, manifest);
+}
+
+// Checks that an edited list knows which of its ties the game holds: the disc's own by their class
+// and place, whatever their number, and none for one added or moved.
+void test_edited_ties(const fs::path& dir) {
+    const fs::path level = dir / "edited-ties";
+
+    const auto tie = [](int index, int height) {
+        return std::format(
+            R"({{"index": {}, "class": 5, "matrix": [1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,{},1]}})",
+            index,
+            height
+        );
+    };
+
+    write_level(level);
+    write_text(
+        level / "placements.json",
+        std::format(
+            R"({{"format": 4, "ties": [{}, {}, {}], "shrubs": [], "mobys": []}})",
+            tie(0, 1),
+            tie(1, 2),
+            tie(2, 3)
+        )
+    );
+    scene::LevelData own;
+    std::string error;
+
+    CHECK(scene::load_level(level, own, error));
+    CHECK(own.edited[0].records.empty());
+    CHECK(own.tie_classes == std::vector<int>({5, 5, 5}));
+
+    // The disc's first is gone, its second was moved, and two were added, one where the third is.
+    const fs::path edits = level / "edits.json";
+
+    write_text(
+        edits,
+        std::format(
+            R"({{"format": 4, "ties": [{}, {}, {}, {}]}})",
+            tie(0, 9),
+            tie(1, 3),
+            tie(2, 3),
+            tie(3, 7)
+        )
+    );
+    scene::LevelLoadOptions options;
+
+    options.edited = edits;
+    scene::LevelData edited;
+
+    CHECK(scene::load_level(level, edited, error, options));
+    CHECK(edited.instances[static_cast<std::size_t>(scene::Layer::Ties)].size() == 4);
+    CHECK(edited.edited[0].game_count == 3);
+    CHECK(edited.edited[0].records == std::vector<int>({-1, 2, -1, -1}));
+    CHECK(edited.tie_classes == std::vector<int>({5, 5, 5}));
+    CHECK(edited.edited[1].records.empty());
 }
 
 // Checks that the JSON reader reads numbers, strings, booleans and null, and refuses broken text.
@@ -2012,6 +2069,7 @@ int main(int argc, char** argv) {
     test_translucent_texels(dir);
     test_pvs_loader(dir);
     test_draw_distances(dir);
+    test_edited_ties(dir);
 
     // A frame drawn on a broken level says nothing; the failures above are the result.
     if (openrac::test::failures() != 0) {

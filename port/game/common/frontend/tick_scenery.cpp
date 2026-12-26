@@ -4,6 +4,7 @@
 // The scenery of a tick: what the game leaves out, where it moved it, and the log of both.
 
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <cstdint>
 #include <cstring>
@@ -137,6 +138,33 @@ void log_scenery_left_out(
     }
 }
 
+// How many instances the game's table of scenery layer `k` (0 the ties, 1 the shrubs) holds: the
+// loaded ones, or the disc's when the list is edited.
+std::size_t game_count(std::size_t k, scene::Layer layer) {
+    const scene::EditedScenery& edited = g->render.level.edited[k];
+
+    return edited.records.empty()
+               ? g->render.level.instances[static_cast<std::size_t>(layer)].size()
+               : edited.game_count;
+}
+
+// Puts what the game says of an edited level's ties and shrubs in the loaded lists' order.
+void follow_edits(scene::GameScenery& scenery) {
+    constexpr std::array kLayers{scene::Layer::Ties, scene::Layer::Shrubs};
+
+    // Each scenery layer.
+    for (std::size_t k = 0; k < kLayers.size(); ++k) {
+        const auto& records = g->render.level.edited[k].records;
+
+        // The disc's own list is in the game's order already.
+        if (!records.empty()) {
+            order_as_loaded(
+                scenery, k, records, g->render.level.instances[static_cast<std::size_t>(kLayers[k])]
+            );
+        }
+    }
+}
+
 }  // namespace
 
 std::optional<scene::GameScenery> scenery_matrices(
@@ -161,6 +189,7 @@ std::optional<scene::GameScenery> scenery_matrices(
         scene::GameScenery swaying;
 
         swaying.sway = std::move(sway);
+        follow_edits(swaying);
         return swaying;
     }
 
@@ -169,8 +198,7 @@ std::optional<scene::GameScenery> scenery_matrices(
         words,
         state,
         settings::get().draw_distance_scale(),
-        {g->render.level.instances[static_cast<std::size_t>(scene::Layer::Ties)].size(),
-         g->render.level.instances[static_cast<std::size_t>(scene::Layer::Shrubs)].size()},
+        {game_count(0, scene::Layer::Ties), game_count(1, scene::Layer::Shrubs)},
         g->render.profile->scenery_matrices_level(),
         g->render.profile->tie_cap_after_records(),
         {g->render.level.tie_classes, g->render.profile->game_distance_ties()}
@@ -197,6 +225,7 @@ std::optional<scene::GameScenery> scenery_matrices(
     log_scenery_culls(result, mask.has_value(), tie_cap, shrub_cap);
     log_scenery_left_out(result, mask, tie_cap, shrub_cap);
     captured.scenery.sway = std::move(sway);
+    follow_edits(captured.scenery);
 
     return std::move(captured.scenery);
 }

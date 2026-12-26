@@ -29,7 +29,8 @@ struct GameDistanceTies {
 };
 
 // Reads records on the capture thread; `words` names matrix and record-pointer globals from
-// the game profile, `counts` matches the loaded ties and shrubs, and `scale` is zero for unlimited.
+// the game profile, `counts` is how many ties and shrubs the game holds, and
+// `scale` is zero for unlimited.
 // `words_level`: the level whose program the words are named in (GameProfile::
 // scenery_matrices_level), -1 the executable's; `tie_cap_after`: the ties' cap past the records'
 // word (GameProfile::tie_cap_after_records); `game_distance`: the ties `scale` does not reach.
@@ -42,6 +43,16 @@ CapturedScenery capture_scenery(
     int words_level = -1,
     std::uint32_t tie_cap_after = 0x48,
     const GameDistanceTies& game_distance = {}
+);
+
+// Puts layer `k` (0 the ties, 1 the shrubs) of `scenery`, captured in the game's records' order,
+// in the order of the `loaded` instances of an edited list, each at its number in `records`. One
+// without a record (-1) is as loaded: neither moved, hidden, lit nor swayed by the game.
+void order_as_loaded(
+    scene::GameScenery& scenery,
+    std::size_t k,
+    std::span<const int> records,
+    std::span<const scene::Instance> loaded
 );
 
 // Marks as far each captured terrain fragment in one of `boxes` of `level` while the camera at

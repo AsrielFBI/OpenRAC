@@ -121,6 +121,7 @@ void test_listed_ties_keep_the_games_distance() {
     const openrac::host::DrawDistanceList listed{"5\tany\tname\treason\n"};
     constexpr std::array<int, 3> kFarListed{5, 4, 5};
     constexpr std::array<int, 3> kFarOther{5, 4, 4};
+
     // Returns the hidden ties at `scale` with the ties of `classes`.
     const auto hidden = [&](float scale, std::span<const int> classes) {
         return openrac::frontend::capture_scenery(
@@ -224,6 +225,43 @@ void test_level_words_and_tie_cap_offset() {
     CHECK(captured.scenery.matrices[0].size() == kCounts[0]);
 }
 
+// An edited list keeps what the game says of the disc's own instances, wherever they are in it, and
+// one the game does not hold stands as loaded: not moved, hidden, lit or swayed.
+void test_edited_list_follows_its_own_records() {
+    constexpr std::uint16_t kLights = 0xFF21;  // Two point lights.
+    constexpr std::array<float, 2> kLean{0.5f, 0.25f};
+    Fixture fixture;
+
+    // Each record's matrix has its number as its place.
+    for (std::size_t i = 0; i < kCounts[0]; ++i) {
+        fixture.put(0x400 + i * 0x40 + 0x30, static_cast<float>(i));
+        fixture.put(kTieRecords + i * 0x20 + 0x1A, kLights);
+    }
+
+    // The disc's first was removed, and one was added between the other two.
+    constexpr std::array<int, 3> kRecords{1, -1, 2};
+    std::array<openrac::scene::Instance, 3> loaded;
+
+    loaded[1].matrix = {1, 2, 3, 0, 4, 5, 6, 0, 7, 8, 9, 0, 10, 11, 12, 1};
+    auto scenery = fixture.capture().scenery;
+
+    scenery.sway[0] = {kLean, {}, kLean};
+    openrac::frontend::order_as_loaded(scenery, 0, kRecords, loaded);
+    CHECK(scenery.matrices[0].size() == loaded.size());
+    CHECK(scenery.matrices[0][0][9] == 1.0f);
+    CHECK(scenery.matrices[0][2][9] == 2.0f);
+    const std::array<float, 12> added{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12};
+
+    CHECK(scenery.matrices[0][1] == added);
+    CHECK(scenery.tie_hidden == std::vector<std::uint8_t>({1, 0, 1}));
+    CHECK(scenery.tie_lights == std::vector<std::uint16_t>({kLights, 0xFFFF, kLights}));
+    const std::vector<std::array<float, 2>> leans{{}, {}, kLean};
+
+    CHECK(scenery.sway[0] == leans);
+    // The other layer is not touched.
+    CHECK(scenery.shrub_hidden == std::vector<std::uint8_t>({0, 1, 1}));
+}
+
 }  // namespace
 
 // Runs CPU-only capture regressions independently of any region, backend or optional lighting.
@@ -237,6 +275,7 @@ int main() {
         test_terrain_capture_and_distance_units();
         test_level_words_and_tie_cap_offset();
         test_near_terrain_hides_from_afar();
+        test_edited_list_follows_its_own_records();
     } catch (...) {
         CHECK(false);
     }

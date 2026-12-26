@@ -376,6 +376,14 @@ struct SwappedTexture {
     std::vector<int> images;
 };
 
+// Which of the game's records each instance of an edited list is.
+struct EditedScenery {
+    std::size_t game_count = 0;  // The disc's instances, as many as the game's tables hold.
+    // Each loaded instance's record, -1 for one the game does not hold there (added, moved or of
+    // another class). Empty: the list is the disc's own, in the records' order.
+    std::vector<int> records;
+};
+
 // Everything one level holds for the viewer and the game's renderer: meshes, textures, placements
 // and the lighting data, filled by load_level.
 class LevelReadAhead;
@@ -479,8 +487,13 @@ struct LevelData {
     // The ties' and shrubs' lit colours, 64 or 24 per instance, RGBA bytes (0x80 = 1.0), from
     // placements.json.
     std::vector<std::uint32_t> light_colours;
-    // Each tie's class number, parallel to the ties.
+    // The class number of each of the game's own ties, in its records' order: the loaded ties',
+    // unless `edited` lists them.
     std::vector<int> tie_classes;
+    // The ties (0) and shrubs (1) of an edited list (a mod's placements or a shared map's). The game
+    // still loads the disc's list, so its tables do not hold what was added, and hold what was
+    // removed.
+    std::array<EditedScenery, 2> edited;
     // Going Commando's ties, lit again when the game moves one (polaris/features/scene/tie_relight.h, format 15):
     // the classes' relighting data, each tie's (parallel to the ties; empty without), and the
     // ties' slots before lighting that those index.
