@@ -160,6 +160,12 @@ void EngineSounds::glide_reverb(std::int32_t depth, std::int32_t delta) {
     }
 }
 
+void EngineSounds::set_ducker(std::size_t index, const DuckerSetting& setting) {
+    if (m_calls.on_game_thread()) {
+        m_registry.set_ducker(index, setting);
+    }
+}
+
 // ---- The engine ----
 
 PlayingEngine::PlayingEngine(const Host& host)

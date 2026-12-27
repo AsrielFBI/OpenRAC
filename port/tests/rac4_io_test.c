@@ -49,6 +49,8 @@ enum {
 static int sound_starts, sound_commands, shared_flushes;
 static int volume_calls, stop_all_calls;
 static int32_t last_volume_group, last_volume;
+static int ducker_calls;
+static int32_t last_ducker[6];
 static uint32_t last_sound_command, last_sound_size;
 static const void* last_sound_data;
 static int callback_calls, callback_last_reply;
@@ -111,6 +113,16 @@ static void test_sound_callback(int reply, long long userdata) {
 openrac_host_fn openrac_guest_function(gaddr address) {
     CHECK(address == 0x200u);
     return (openrac_host_fn)test_sound_callback;
+}
+
+/* Records a ducker. */
+void openrac_sound_set_ducker(
+    uint32_t index, int32_t source, uint32_t targets, int32_t level, int32_t down, int32_t up
+) {
+    const int32_t set[6] = {(int32_t)index, source, (int32_t)targets, level, down, up};
+
+    memcpy(last_ducker, set, sizeof set);
+    ducker_calls++;
 }
 
 /* Records a sound command and returns a handle for the two commands that give one. */
@@ -239,7 +251,16 @@ int main(void) {
     CHECK(last_sound_command == OPENRAC_SND_SET_REVERB_EX);
     CHECK(func_00158C60(0xB, 4, 16, 0, 0) == 1);
     CHECK(func_00158C60(0x4E, 12, 16, 0, 0) == 1);
-    CHECK(func_00158C60(0x60, 28, 16, 0, 0) == 1);
+    /* A ducker, and one taken away with no more than its number and -1. */
+    const int32_t ducker[7] = {1, 7, 0x3B, 0x8CCC, 0x8000, 0x4000, 99};
+
+    memcpy(memory + 16, ducker, sizeof ducker);
+    CHECK(func_00158C60(0x60, 28, 16, 0, 0) == 1 && ducker_calls == 1);
+    CHECK(memcmp(last_ducker, ducker, sizeof last_ducker) == 0);
+    memcpy(memory + 20, (const int32_t[1]){-1}, 4);
+    CHECK(func_00158C60(0x60, 8, 16, 0, 0) == 1 && ducker_calls == 2);
+    CHECK(last_ducker[0] == 1 && last_ducker[1] == -1 && last_ducker[2] == 0);
+    CHECK(func_00158C60(0x60, 4, 16, 0, 0) == 0 && ducker_calls == 2);
     CHECK(func_00158C60(0x64, 4, 16, 0, 0) == 1);
     CHECK(sound_commands == 3);
     /* Astrm requests of each kind, by their second word, and the waits that need a callback. */

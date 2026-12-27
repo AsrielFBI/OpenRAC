@@ -171,6 +171,21 @@ void openrac_sound_auto_reverb(int32_t core, int32_t depth, int32_t delta) {
     call("openrac_sound_auto_reverb", [&] { engine().sounds().glide_reverb(depth, delta); });
 }
 
+void openrac_sound_set_ducker(
+    uint32_t index, int32_t source, uint32_t targets, int32_t level, int32_t down, int32_t up
+) {
+    // The library has four, and passes over any other.
+    if (index >= openrac::taunter::kDuckers) {
+        return;
+    }
+
+    call("openrac_sound_set_ducker", [&] {
+        engine().sounds().set_ducker(
+            index, {.source = source, .targets = targets, .level = level, .down = down, .up = up}
+        );
+    });
+}
+
 int openrac_sound_playing(uint32_t sound) {
     return call("openrac_sound_playing", 0, [&] {
         return engine().sounds().playing(sound) ? 1 : 0;

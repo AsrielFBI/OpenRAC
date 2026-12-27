@@ -66,6 +66,7 @@ public:
         std::int32_t type, std::int32_t depth, std::int32_t delay, std::int32_t feedback
     ) override;
     void glide_reverb(std::int32_t depth, std::int32_t delta) override;
+    void set_ducker(std::size_t index, const DuckerSetting& setting) override;
 
     // Asks `place_of` where each sound is that starts (Engine::ask_places).
     void ask_places(PlaceOfStart place_of) { m_place_of = place_of; }

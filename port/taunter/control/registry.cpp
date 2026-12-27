@@ -369,6 +369,11 @@ void Registry::glide_reverb(std::int32_t depth, std::int32_t delta) {
     }
 }
 
+void Registry::set_ducker(std::size_t index, const DuckerSetting& setting) {
+    m_duckers[index] = setting;
+    send(SetDucker{static_cast<std::uint32_t>(index), setting});
+}
+
 void Registry::send_reverb(bool fresh) {
     // The one the mixer has, or is about to have, with new numbers.
     if (!fresh && !m_reverb_waits) {
@@ -588,13 +593,19 @@ bool Registry::load_snapshot(
     m_next_bank = snapshot->next_bank;
     m_next_sound = snapshot->next_sound;
 
-    // The volumes as saved, and the reverb as it is now, which a snapshot does not hold.
+    // The volumes as saved, and the reverb and the duckers as they are now, which a snapshot does not hold.
     for (std::size_t group = 0; group < kVolumeGroups; ++group) {
         set_group_volume(group, snapshot->group_volumes[group]);
     }
 
-    // The mixer has none after the Reset.
+    // The mixer has none after the Reset, and no ducker.
     send_reverb(true);
+
+    for (std::size_t index = 0; index < kDuckers; ++index) {
+        if (m_duckers[index].source >= 0) {
+            send(SetDucker{static_cast<std::uint32_t>(index), m_duckers[index]});
+        }
+    }
 
     return true;
 }

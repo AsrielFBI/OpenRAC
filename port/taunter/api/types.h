@@ -14,6 +14,20 @@ namespace openrac::taunter {
 // The library's volume groups: 0, 3, 4 and 5 carry effects, 1 music, 2 speech.
 constexpr std::size_t kVolumeGroups = 16;
 
+// A ducker of the console's sound library: while anything of one volume group sounds, others are turned down. Numbers are
+// 16.16, 0x10000 being 1.
+struct DuckerSetting {
+    std::int32_t source = -1;   // The group that turns the others down; -1 for no ducker.
+    std::uint32_t targets = 0;  // Those it turns down: bit n is group n. The sixteenth never is.
+    std::int32_t level = 0x1'0000;  // Down to what, squared as a group's volume is.
+    // How long the way there takes, and the way back: a time of 1 is 30 steps of 1/60 of a second.
+    std::int32_t down = 0;
+    std::int32_t up = 0;
+};
+
+// The duckers there are.
+constexpr std::size_t kDuckers = 4;
+
 // The rate of the mix, and of everything given to it, in hertz.
 constexpr int kOutputRate = 48'000;
 

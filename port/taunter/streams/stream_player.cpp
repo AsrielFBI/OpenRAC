@@ -148,6 +148,7 @@ void StreamPlayer::reset(std::int64_t frame) noexcept {
     }
 
     m_group_volumes.fill(kFullVolume);
+    m_ducks.fill(Ramp());
     m_music_held = false;
 }
 
@@ -187,9 +188,9 @@ void StreamPlayer::leave(std::size_t slot, std::int32_t frames) noexcept {
 
     NextFrames next;
     const std::span<float> part = next.first(frames);
-    StreamLoudness loud = loudness(stream);
+    StreamLoudness loud = loudness(stream, 0);
 
-    // The port's gain stays where it is for so long.
+    // The gains stay where they are for so long.
     loud.eased_from += loud.eased_by * static_cast<double>(std::exchange(loud.at, 0));
     loud.eased_by = 0.0;
     // A copy plays on. It reads frames that are its original's still, and lets go of none.
@@ -210,17 +211,66 @@ void StreamPlayer::hold() noexcept {
     }
 }
 
-StreamLoudness StreamPlayer::loudness(const Stream& stream) const noexcept {
+std::uint32_t StreamPlayer::groups_sounding() const noexcept {
+    std::uint32_t groups = 0;
+
+    for (std::size_t n = 0; n < m_count; ++n) {
+        const Stream& stream = m_streams[m_order[n]];
+
+        // One that waits for its first frames has no voice in the library either. One that has begun counts while its
+        // ring is dry, or while it comes up from a pause.
+        if (!waits(stream) && stream.voice.active() && stream.voice.played() > 0.0) {
+            groups |= 1u << stream.group;
+        }
+    }
+
+    return groups;
+}
+
+void StreamPlayer::duck(std::uint32_t groups, const Duckers& duckers) noexcept {
+    for (std::size_t group = 0; group < kVolumeGroups; ++group) {
+        if ((groups >> group & 1) != 0) {
+            m_ducks[group].go_to(duckers.gain(group), static_cast<std::int32_t>(kDuckerStep));
+        }
+    }
+}
+
+StreamLoudness StreamPlayer::loudness(const Stream& stream, std::size_t frames) const noexcept {
     const double master = static_cast<double>(m_group_volumes[stream.group]) / kFullVolume;
     const double from = m_gains_from[stream.group];
+    const Ramp& duck = m_ducks[stream.group];
 
-    return {
+    StreamLoudness loud{
         // The library squares a group's volume.
         .volume = static_cast<double>(stream.volume) / kFullVolume * master * master * stream.level,
         .eased_from = from,
         .eased_by = (m_gains[stream.group] - from) / static_cast<double>(m_block),
         .at = m_done,
     };
+
+    // As nearly always. Not in the volume, whose changes the voice eases by itself.
+    if (duck.still() || frames == 0) {
+        loud.eased_from *= static_cast<double>(duck.now());
+        loud.eased_by *= static_cast<double>(duck.now());
+        return loud;
+    }
+
+    Ramp later = duck;
+
+    later.skip(static_cast<std::int32_t>(frames));
+
+    // Both gains in one line over these frames.
+    const auto done = static_cast<double>(m_done);
+    const double first = (from + loud.eased_by * done) * static_cast<double>(duck.now());
+
+    const double last = (from + loud.eased_by * (done + static_cast<double>(frames)))
+                        * static_cast<double>(later.now());
+
+    loud.eased_from = first;
+    loud.eased_by = (last - first) / static_cast<double>(frames);
+    loud.at = 0;
+
+    return loud;
 }
 
 void StreamPlayer::begin(std::size_t frames) noexcept {
@@ -306,7 +356,7 @@ void StreamPlayer::mix(std::size_t frames) noexcept {
 
         stream.voice.add_to(
             m_mixer.resampler(),
-            loudness(stream),
+            loudness(stream, frames),
             m_mixer.bus(m_mixer.group_bus(static_cast<int>(stream.group))).use(),
             pace
         );
@@ -314,6 +364,10 @@ void StreamPlayer::mix(std::size_t frames) noexcept {
     }
 
     m_done += frames;
+
+    for (Ramp& duck : m_ducks) {
+        duck.skip(static_cast<std::int32_t>(frames));
+    }
 }
 
 void StreamPlayer::end_held(std::int64_t frame) noexcept {

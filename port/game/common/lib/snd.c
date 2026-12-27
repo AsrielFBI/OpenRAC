@@ -447,6 +447,18 @@ void openrac_snd_request(
     openrac_lib_snd_Pump(); /* the library pumps as it takes each request */
 }
 
+void openrac_snd_request_ducker(OpenracSndAnswer answer_of, int index, gaddr settings) {
+    int32_t args[6] = {index, -1, 0, 0, 0, 0};
+
+    /* The block is on the caller's stack, so it is copied now, as the library copies it. Its sixth word is where the
+     * library keeps its own state; no block takes the ducker away. */
+    if (settings != 0) {
+        memcpy(args + 1, G(settings), 5 * sizeof args[0]);
+    }
+
+    openrac_snd_request(answer_of, args, 6, 0, 0);
+}
+
 int openrac_snd_request_sync(OpenracSndAnswer answer_of, const int32_t* args) {
     /* The answer must come after every request taken before it: pump until none is out. */
     while (answers_out) {

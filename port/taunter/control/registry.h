@@ -97,6 +97,8 @@ public:
     );
     // Moves its depth (Sounds::glide_reverb).
     void glide_reverb(std::int32_t depth, std::int32_t delta);
+    // Sets one of the duckers (Sounds::set_ducker).
+    void set_ducker(std::size_t index, const DuckerSetting& setting);
 
     // The output mixes ahead: `unheard` says how many frames mixed it has not played. Null: every
     // frame is heard as it is mixed.
@@ -199,9 +201,10 @@ private:
     // What a loaded save state sends again.
     std::array<std::int32_t, kVolumeGroups> m_group_volumes{};  // As the game last set them.
     ReverbSetting m_reverb;
-    std::set<const LentObject*> m_reverbs;  // Of m_lent, the reverbs.
-    const bool m_reverb_on;                 // OPENRAC_AUDIO_REVERB, a developer's switch.
-    bool m_reverb_waits = false;            // True while the mixer has too many to get another.
+    std::array<DuckerSetting, kDuckers> m_duckers{};  // As the game set them.
+    std::set<const LentObject*> m_reverbs;            // Of m_lent, the reverbs.
+    const bool m_reverb_on;                           // OPENRAC_AUDIO_REVERB, a developer's switch.
+    bool m_reverb_waits = false;  // True while the mixer has too many to get another.
 
     UnheardFrames m_unheard = nullptr;  // The output's count; null when it does not mix ahead.
     void* m_unheard_user = nullptr;     // What it is called with; the output's.

@@ -18,6 +18,7 @@
 
 #include "taunter/control/loaded_bank.h"
 #include "taunter/dsp/noise.h"
+#include "taunter/sequencer/duckers.h"
 #include "taunter/sequencer/sequencer.h"
 #include "taunter/sequencer/volume.h"
 #include "tests/check.h"
@@ -117,6 +118,11 @@ public:
 
     // Sends one command.
     void act(const Action& action) { CHECK(m_sequencer->act(action, voices.tick)); }
+
+    // Applies one step of the duckers with the groups in `sounding` playing.
+    void duck(Duckers& duckers, std::uint32_t sounding) {
+        m_sequencer->duck(duckers.step(sounding), duckers);
+    }
 
     // Runs `count` script ticks.
     void run(int count) {
@@ -309,18 +315,44 @@ void waits() {
     CHECK((voices.voices.started == std::vector<Started>{{0, 1}, {5, 2}}));
 }
 
-// Checks the grains that end the script's voices while it goes on.
+// Checks that KeyOffVoices lets the first tone release at its own volume.
 void voices_let_go() {
     Rig release({tone(1), control_grain(GrainType::KeyOffVoices, {}, 2), tone(2, 1)});
 
     CHECK((release.tones(3) == std::vector<Started>{{0, 1}, {3, 2}}));
     CHECK(release.voices.voices[0].released && release.voices.voices[0].gain[0] > 0.0f);
     CHECK(!release.voices.voices[1].released);
-    Rig kill({tone(1), control_grain(GrainType::KillVoices), tone(2, 5)});
+}
 
-    kill.play();
-    CHECK(kill.voices.voices[0].released);
-    CHECK((kill.voices.voices[0].gain == std::array<float, 2>{}));
+// Checks that only the later tone follows volume changes while the killed one releases.
+void test_killed_voice_stays_muted() {
+    Rig rig({tone(1), control_grain(GrainType::KillVoices), tone(2, 5)});
+    const std::uint32_t sound = rig.play();
+    const NotingVoices::Voice& killed = rig.voices.voices[0];
+    const NotingVoices::Voice& later = rig.voices.voices[1];
+    const std::array<float, 2> silence{};
+
+    CHECK(killed.active && killed.released && killed.gain == silence);
+    rig.run(5);
+    const float full = later.gain[0];
+
+    rig.act(SetGroupVolume{0, Rig::kFull / 2});
+    CHECK(killed.gain == silence && later.gain[0] < full);
+    const float before = later.gain[0];
+    Duckers duckers;
+
+    // Group 1 turns group 0 down to half in one step, before squaring.
+    duckers.set(0, {.source = 1, .targets = 1, .level = 0x8000});
+    rig.duck(duckers, 1u << 1);
+    CHECK(killed.gain == silence && later.gain[0] == before * 0.25f);
+    rig.act(PauseGroups{.pause = 1});
+    CHECK(killed.paused && killed.gain == silence);
+    rig.act(SetSound{sound, 1, {Rig::kFull / 2, 0, 0, 0}});
+    rig.act(PauseGroups{.resume = 1});
+    CHECK(!killed.paused && killed.gain == silence);
+    CHECK(later.gain[0] > 0.0f && later.gain[0] < before * 0.25f);
+    rig.act(SetSound{sound, 1, {Rig::kFull, 0, 0, 0}});
+    CHECK(killed.gain == silence && later.gain[0] == before * 0.25f);
 }
 
 // Returns the gain of a tone whose volume register 0 of the script, or global register 0, rules after
@@ -741,6 +773,7 @@ void waves() {
     // One so fast that its step runs over 32 bits wraps: from 0 by 0x90000000 a move, which is below 0
     // and stays there, then by as much again to 0x20000000, past the cycle's end, less one cycle.
     Random unused;
+
     settings = pan(4);
     settings.step_size = 0x4800'0000;
     Lfo fast(settings, 127, unused);
@@ -897,6 +930,7 @@ int main() {
     one_of_several();
     waits();
     voices_let_go();
+    test_killed_voice_stays_muted();
     registers();
     register_tests();
     pitch_grains();

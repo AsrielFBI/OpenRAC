@@ -175,26 +175,24 @@ void EffectRack::finish_sounds(std::span<float> out) noexcept {
     }
 }
 
-void EffectRack::shared(
-    EffectPlace place, std::size_t channel, std::span<float> frames, std::span<const float> speech
-) noexcept {
+void EffectRack::shared(EffectPlace place, EffectBlock block) noexcept {
+    block.channel += m_sounds;
+
     for (Slot& slot : slots()) {
         if (slot.left > 0 && slot.row->place == place) {
-            const float amount =
-                slot.on ? slot.row->amount({.spot = nowhere(), .world = m_world}) : 0.0f;
-
-            slot.effect->process(
-                {.samples = frames,
-                 .channel = m_sounds + channel,
-                 .amount = amount,
-                 .speech = speech}
-            );
+            block.amount = slot.on ? slot.row->amount({.spot = nowhere(), .world = m_world}) : 0.0f;
+            slot.effect->process(block);
         }
     }
 }
 
-void EffectRack::music(std::span<float> frames, std::span<const float> speech) noexcept {
-    shared(EffectPlace::Music, kMusicChannel, frames, speech);
+void EffectRack::music(
+    std::span<float> frames, std::span<const float> speech, const std::array<float, 2>& down
+) noexcept {
+    shared(
+        EffectPlace::Music,
+        {.samples = frames, .channel = kMusicChannel, .speech = speech, .down = down}
+    );
 }
 
 void EffectRack::world(std::span<float> front, std::span<float> around) noexcept {
@@ -203,7 +201,7 @@ void EffectRack::world(std::span<float> front, std::span<float> around) noexcept
     std::array<float, kMostEffectFrames * 2> samples{};
     const std::span<float> pair = std::span(samples).first(front.size());
 
-    shared(EffectPlace::World, kWorldChannel, front, {});
+    shared(EffectPlace::World, {.samples = front, .channel = kWorldChannel});
 
     // The others in pairs, as an effect has them.
     for (std::size_t first = 0; first < others; first += 2) {
@@ -212,7 +210,7 @@ void EffectRack::world(std::span<float> front, std::span<float> around) noexcept
             pair[n * 2 + 1] = around[n * others + first + 1];
         }
 
-        shared(EffectPlace::World, kWorldChannel + 1 + first / 2, pair, {});
+        shared(EffectPlace::World, {.samples = pair, .channel = kWorldChannel + 1 + first / 2});
 
         for (std::size_t n = 0; n < frames; ++n) {
             around[n * others + first] = pair[n * 2];

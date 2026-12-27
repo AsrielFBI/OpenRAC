@@ -118,6 +118,8 @@ openrac_add_test(taunter_sequencer
 set_tests_properties(taunter_sequencer PROPERTIES TIMEOUT 300)
 openrac_add_test(taunter_library_sounds SOURCES tests/taunter/library_sounds.cpp
   LIBS openrac_audio_bench_sounds openrac_taunter_guard)
+openrac_add_test(taunter_duckers SOURCES tests/taunter/duckers.cpp
+  LIBS openrac_audio_bench_sounds openrac_taunter_guard)
 # The voice, its filters, and the mixer's pools and buses.
 openrac_add_test(taunter_voices SOURCES tests/taunter/voices.cpp LIBS openrac_audio_bench_sounds)
 openrac_add_test(taunter_resampler SOURCES tests/taunter/resampler.cpp
@@ -201,7 +203,8 @@ openrac_add_test(taunter_scene_sound
 
 # The native sound client's answer/callback order, without a game or audio device.
 openrac_add_test(snd_client SOURCES tests/snd_client_test.cpp tests/snd_client_rac2.c
-                 INCLUDES game/rac2-ntsc/host LIBS openrac_game_common)
+                 tests/snd_client_rac3.c
+                 INCLUDES . game/rac2-ntsc/host game/rac3-ntsc/host LIBS openrac_game_common)
 
 # The decomps are git submodules (docs/SOURCES.md). A build folder made before that keeps its old
 # cached OPENRAC_<ID>_SOURCE; a submodule is empty until it is checked out, and upstream's own

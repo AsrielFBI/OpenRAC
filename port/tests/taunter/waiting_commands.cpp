@@ -111,6 +111,7 @@ void Model::act(const Action& action) {
         sounds[play->handle] = {play->slot, {play->params.volume, 0, 0, 0}, false, false};
     } else if (const auto* set = std::get_if<SetSound>(&action)) {
         const auto it = sounds.find(set->handle);
+
         const std::array<std::int32_t, 4> values{
             set->params.volume, set->params.pan, set->params.pitch_mod, set->params.pitch_bend
         };
@@ -231,6 +232,19 @@ void a_bank_that_never_got_there_goes_back() {
     CHECK(waiting.size() == 1);
 }
 
+// Checks that a ducker waits once, with what was said of it last, and each by itself.
+void a_ducker_waits_once() {
+    WaitingCommands waiting;
+
+    waiting.add({.action = SetDucker{0, {.source = 6}}});
+    waiting.add({.action = SetDucker{1, {.source = 7}}});
+    waiting.add({.action = SetDucker{0, {}}});
+    CHECK(waiting.size() == 2);
+    const auto* const first = std::get_if<SetDucker>(&waiting.front().action);
+
+    CHECK(first != nullptr && first->index == 0 && first->setting.source == -1);
+}
+
 // Checks a reverb that never got there: it goes back once another takes its place, and stays while
 // only its numbers change.
 void a_reverb_that_never_got_there_goes_back() {
@@ -312,6 +326,7 @@ void no_reverb_is_lost() {
                         ++seen[set->effect];
                     }
                 }
+
                 break;
             default:
                 break;
@@ -359,6 +374,7 @@ private:
 
 Action Asker::next_of_streams() {
     const std::uint32_t slot = below(4);
+
     auto& [stream, before] = m_streams[slot];
     const auto value = static_cast<std::int32_t>(below(1000));
 
@@ -490,6 +506,7 @@ int main() {
     a_stop_is_never_lost();
     a_bank_that_never_got_there_goes_back();
     a_reverb_that_never_got_there_goes_back();
+    a_ducker_waits_once();
     a_stream_that_never_got_there_goes_back();
     no_reverb_is_lost();
     what_is_kept_does_the_same();

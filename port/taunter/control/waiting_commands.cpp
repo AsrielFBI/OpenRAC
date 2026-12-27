@@ -112,6 +112,11 @@ bool same_target(const Action& first, const Action& later) {
         return volume->group == std::get_if<SetGroupVolume>(&later)->group;
     }
 
+    // So is a ducker.
+    if (const auto* ducker = std::get_if<SetDucker>(&first)) {
+        return ducker->index == std::get_if<SetDucker>(&later)->index;
+    }
+
     // A second change, or a second stop, of the same sound.
     if (std::holds_alternative<SetSound>(first) || std::holds_alternative<StopSound>(first)
         || std::holds_alternative<PlaceSound>(first)) {

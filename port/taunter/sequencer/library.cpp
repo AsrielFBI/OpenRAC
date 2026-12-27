@@ -41,6 +41,7 @@ Library::Library(
       m_family(family),
       m_rules(rules) {
     m_group_volumes.fill(kFullVolume);
+    m_ducks.fill(1.0f);
 }
 
 void Library::reset() noexcept {
@@ -48,6 +49,7 @@ void Library::reset() noexcept {
     m_random = Random{};
     m_registers.fill(0);
     m_group_volumes.fill(kFullVolume);
+    m_ducks.fill(1.0f);
     m_ticks = 0;
     m_unsupported.fill(0);
 }
@@ -96,7 +98,7 @@ void Library::start_tone(Script& script, const assets::Tone& tone) noexcept {
          .speed = speed_of(script, tone),
          .place = script.place}
     );
-    m_voices.voices().set_gain(*voice, gains_of(use.sides, group_volume(script)));
+    m_voices.voices().set_gain(*voice, gains_in_group(script, use.sides));
 }
 
 std::array<std::int16_t, 2> Library::sides(
@@ -190,6 +192,11 @@ void Library::release_voices(const Script& script) noexcept {
 
 void Library::mute_voices(const Script& script) noexcept {
     for_each_voice(m_voices.of(script.handle), [this](std::size_t voice) {
+        VoiceUse& use = m_voices.use(voice);
+
+        // Group changes and resume reuse the sides, which script changes rebuild from the tone's volume.
+        use.volume = 0;
+        use.sides = {};
         m_voices.voices().release(voice);
         m_voices.voices().set_gain(voice, {0.0f, 0.0f});
     });
@@ -210,23 +217,29 @@ void Library::pause(Script& script) noexcept {
 }
 
 void Library::resume(Script& script) noexcept {
-    const std::int32_t group = group_volume(script);
-
     script.paused = false;
 
     // Whatever was set meanwhile is heard now.
     for_each_voice(m_voices.of(script.handle), [&](std::size_t voice) {
         const VoiceUse& use = m_voices.use(voice);
 
-        m_voices.voices().resume(voice, gains_of(use.sides, group), speed_of(script, use.tone));
+        m_voices.voices()
+            .resume(voice, gains_in_group(script, use.sides), speed_of(script, use.tone));
     });
 }
 
-std::int32_t Library::group_volume(const Script& script) const noexcept {
-    // A bank may name a group there is not: that has no volume to set.
-    return script.group >= 0 && script.group < static_cast<int>(kVolumeGroups)
-               ? m_group_volumes[static_cast<std::size_t>(script.group)]
-               : kFullVolume;
+std::array<float, 2> Library::gains_in_group(
+    const Script& script, const std::array<std::int16_t, 2>& sides
+) const noexcept {
+    // A bank may name a group there is not: that has no volume to set, and no ducker.
+    if (script.group < 0 || script.group >= static_cast<int>(kVolumeGroups)) {
+        return gains_of(sides, kFullVolume);
+    }
+
+    const auto group = static_cast<std::size_t>(script.group);
+    const std::array<float, 2> gains = gains_of(sides, m_group_volumes[group]);
+
+    return {gains[0] * m_ducks[group], gains[1] * m_ducks[group]};
 }
 
 void Library::set_group_volume(std::size_t group, std::int32_t volume) noexcept {
@@ -234,10 +247,8 @@ void Library::set_group_volume(std::size_t group, std::int32_t volume) noexcept 
 }
 
 void Library::apply_group_volume(const Script& script) noexcept {
-    const std::int32_t group = group_volume(script);
-
     for_each_voice(m_voices.of(script.handle), [&](std::size_t voice) {
-        m_voices.voices().set_gain(voice, gains_of(m_voices.use(voice).sides, group));
+        m_voices.voices().set_gain(voice, gains_in_group(script, m_voices.use(voice).sides));
     });
 }
 

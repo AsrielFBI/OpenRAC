@@ -1215,9 +1215,54 @@ menu and the voice chat are not. Whoever turns the volume up for the game then h
 what they were, and the chat still 6 dB above the speech of `rac2` and 3 dB above that of `rac3`. The mods' sounds
 stay: they go with the game's effects, which have not moved.
 
+## After the merge: the games' own ducking
+
+Two findings of Keros, checked in the `989snd.irx` of every disc and in PCSX2.
+
+**The library turns music and effects down under a message (#1527): so it is, and now here too.** Command `0x60` sets one
+of four "duckers": while a sound of its source group is heard, the groups it names go down step by step, and come back
+the same way.
+
+| | `rac1` | `rac2` | `rac3` | `rac4` |
+|---|---|---|---|---|
+| Setting, step, gain of a group in the module | none | `0x192F8`, `0x19080`, `0x18DE8` | `0x1BD48`, `0x1BAD8`, `0x1B82C` | `0x1CBAC`, not looked for, `0x1C68C` |
+
+`rac1`'s module is the same on its four discs, `rac2`'s on its three and `rac3`'s on both. `rac2` and `rac3` set one
+ducker as their sound starts: source group 6, the messages during play; down go 0, 1, 3, 4 and 5, the music and the
+effects; to 0.4, which is squared: 0.16, 15.9 dB down; in 16 steps of a 60th of a second, 0.27 s, each way.
+**Scenes duck nothing**: their speech is group 2.
+
+In `rac2` PCSX2 has shown the ducker as set, and a scene's speech that ducks nothing; no message came up there.
+
+| `rac3-pal`, the first message on Veldin | PCSX2 | Before | Now |
+|---|---|---|---|
+| The library's factor under the message | 0.400 in 16 steps, back in 16 | 1 | the same steps |
+| The music's gain before or after it | 0.26 | 0.28 | 0.28 |
+| The music's gain under it | 0.03 to 0.04 | 0.25 to 0.28 | 0.04 |
+| The message's own gain | 0.349 | 0.34 | 0.34 |
+
+- The levels measured for the speech in [the console's levels](#the-console-s-levels) stand: `rac2`'s is of a scene,
+  `rac3`'s is of the message, and no ducker names group 2 or 6. The fight was measured with none active: 15.9 dB would
+  have shown.
+- A message that is paused does not count, as in the library: the music comes back meanwhile. A save state that is loaded
+  puts the duckers back as the game set them, from the top. A new level leaves them set.
+- Our own ducking effect adds nothing to it: the music is as far down as whichever of the two has it lower. It is still
+  of use in scenes and in all of `rac1`.
+- The mods' sounds go down with the game's effects, group 0. The menu and the voice chat do not.
+
+Of the golden files' 72 levels 10 changed: two of `rac2-ntsc` and eight of `rac3-pal`, those with a message in them. No
+trace of a game did. That is against the files of `chore/golden-files`, which these take the place of.
+
+**`rac3` does not square the asked volume (#1528): not so.** Its function can leave the asked volume as it is, by a flag its
+callers pass. But a switch in the module, `0x1D718`, overrules the flags, and the module's start sets it (`0x72E4`); nothing
+clears it. In PCSX2 it is 1, and of 4,139 volumes read from the running library 4,114 are those of a squared asked
+volume, within 3 %. `rac4` has the same switch at `0x1E57C`; that is read, not run. The pan is not squared, as we have it.
+
 ### Open points
 
-- rac2's and rac3's own ducking of music and effects by speech, and whether rac3's asked volume is squared, are not checked.
+- The music of `rac2` and `rac3` has its sides the wrong way round, since before Taunter. The first file of a pair goes to
+  the left: the library gives it the pan 270 (`rac3`: `0x1506C`), and it is on the left in recordings of both games from
+  PCSX2. `snd.c` calls it the right one. Not changed yet.
 
 ## Found on the way
 

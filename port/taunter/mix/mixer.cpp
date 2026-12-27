@@ -202,6 +202,7 @@ void Mixer::leave_placed(std::size_t voice, std::int32_t frames) noexcept {
     }
 
     NextFrames next;
+
     std::array<float, static_cast<std::size_t>(kPauseFade)> samples{};
     const std::span<float> mono = std::span(samples).first(static_cast<std::size_t>(frames));
     const bool reverb = m_routes[voice].reverb;
@@ -627,7 +628,7 @@ void Mixer::change_music() noexcept {
     // What the player turned off is not heard, and nothing makes way for it.
     const bool speaks = said.used() && volume(Bus::Speech) > 0.0f;
 
-    m_effects.music(music.use(), speaks ? said.frames() : std::span<float>());
+    m_effects.music(music.use(), speaks ? said.frames() : std::span<float>(), m_music_down);
 }
 
 void Mixer::sum_bus(std::size_t bus, std::span<float> out, std::span<float> around) noexcept {

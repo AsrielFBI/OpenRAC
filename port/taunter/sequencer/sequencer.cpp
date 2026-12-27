@@ -269,14 +269,40 @@ void Sequencer::pause(const PauseGroups& pause) noexcept {
 
 void Sequencer::set_group_volume(const SetGroupVolume& set) noexcept {
     m_library.set_group_volume(set.group, set.volume);
+    apply_group_volume(set.group);
+}
 
-    // The group's sounds, but for paused ones, which get it when they go on.
+void Sequencer::apply_group_volume(std::size_t group) noexcept {
     for (std::size_t n = 0; n < m_scripts.size(); ++n) {
         const Script& script = m_scripts[n];
 
         // One of the group that plays.
-        if (script.group == static_cast<int>(set.group) && !script.paused) {
+        if (script.group == static_cast<int>(group) && !script.paused) {
             m_library.apply_group_volume(script);
+        }
+    }
+}
+
+std::uint32_t Sequencer::groups_sounding() noexcept {
+    std::uint32_t groups = 0;
+
+    for (std::size_t n = 0; n < m_scripts.size(); ++n) {
+        const Script& script = m_scripts[n];
+
+        // The library lets go of the voices of a sound that is stopped: they are nobody's then, and no group's.
+        if (!script.paused && !script.stopping && m_library.voices().of(script.handle) != 0) {
+            groups |= 1u << (script.group & 31);
+        }
+    }
+
+    return groups;
+}
+
+void Sequencer::duck(std::uint32_t groups, const Duckers& duckers) noexcept {
+    for (std::size_t group = 0; group < kVolumeGroups; ++group) {
+        if ((groups >> group & 1) != 0) {
+            m_library.set_duck(group, duckers.gain(group));
+            apply_group_volume(group);
         }
     }
 }
@@ -353,6 +379,7 @@ void Sequencer::tick_waves(Script& script) noexcept {
     // Each of the four, in order: a random one draws its numbers here.
     for (Lfo& lfo : script.lfos) {
         const std::optional<std::int32_t> moved = lfo.tick(m_library.random());
+
         std::int32_t* const added = added_by(lfo.target(), script.waves);
 
         // It does not move on this tick, or not to anywhere new. Of two waves on one target the last

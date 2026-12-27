@@ -14,7 +14,9 @@
 
 #include "taunter/control/commands.h"
 #include "taunter/control/events.h"
+#include "taunter/dsp/ramp.h"
 #include "taunter/mix/mixer.h"
+#include "taunter/sequencer/duckers.h"
 #include "taunter/sequencer/library_rules.h"
 #include "taunter/streams/positions.h"
 #include "taunter/streams/scene_sync.h"
@@ -74,6 +76,14 @@ public:
         return m_group_volumes[group];
     }
 
+    // Returns the groups whose streams are heard now, as a ducker hears them: bit n is group n.
+    [[nodiscard]] std::uint32_t groups_sounding() const noexcept;
+    // Has the streams of `groups` go to what `duckers` leave of them, in a line to the duckers' next step.
+    void duck(std::uint32_t groups, const Duckers& duckers) noexcept;
+
+    // Returns what the duckers leave of `group` now, 0 to 1.
+    [[nodiscard]] float ducked(std::size_t group) const noexcept { return m_ducks[group].now(); }
+
     // Returns how many streams there are.
     [[nodiscard]] std::size_t streams() const noexcept { return m_count; }
 
@@ -111,8 +121,8 @@ private:
     // Has the stream in `slot` leave out what its picture has passed. Returns whether it is not through
     // with it, and is to be silent meanwhile.
     bool seeks(std::size_t slot) noexcept;
-    // Returns how loud `stream` is from here on.
-    [[nodiscard]] StreamLoudness loudness(const Stream& stream) const noexcept;
+    // Returns how loud `stream` is from here on, for `frames` frames.
+    [[nodiscard]] StreamLoudness loudness(const Stream& stream, std::size_t frames) const noexcept;
     // Gives back the recordings the stream in place `slot` is done with.
     void give_back(std::size_t slot, std::int64_t frame) noexcept;
     // Forgets the stream in place `slot`.
@@ -129,6 +139,7 @@ private:
     std::array<std::size_t, kMostStreams> m_order{};
     std::size_t m_count = 0;                                    // How many of them.
     std::array<std::int32_t, kVolumeGroups> m_group_volumes{};  // By group.
+    std::array<Ramp, kVolumeGroups> m_ducks;                    // What the duckers leave, by group.
     bool m_music_held = false;                                  // HoldMusic's.
 
     std::array<std::atomic<float>, kVolumeGroups>

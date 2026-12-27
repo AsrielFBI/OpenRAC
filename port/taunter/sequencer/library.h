@@ -84,6 +84,9 @@ public:
     // Sets the volume of `group`, below kVolumeGroups; its sounds are the caller's to tell.
     void set_group_volume(std::size_t group, std::int32_t volume) noexcept;
 
+    // Sets what the duckers leave of `group`, 0 to 1, over its volume; its sounds are the caller's to tell.
+    void set_duck(std::size_t group, float gain) noexcept { m_ducks[group] = gain; }
+
     // Returns the register `which` of a script's grains: 0 to 3 its own, below 0 a global one. One
     // there is not is the last there is.
     [[nodiscard]] std::int8_t& reg(Script& script, std::int32_t which) noexcept;
@@ -128,8 +131,10 @@ private:
     ) const noexcept;
     // Returns the speed of `tone` in `script` now; of noise, how fast it changes.
     [[nodiscard]] static float speed_of(const Script& script, const assets::Tone& tone) noexcept;
-    // Returns the volume of the script's group.
-    [[nodiscard]] std::int32_t group_volume(const Script& script) const noexcept;
+    // Returns the gains of `sides` in the script's group: its volume, and what the duckers leave of it.
+    [[nodiscard]] std::array<float, 2> gains_in_group(
+        const Script& script, const std::array<std::int16_t, 2>& sides
+    ) const noexcept;
 
     VoiceTable m_voices;                                           // Whose each voice is.
     EventQueue& m_events;                                          // The engine's.
@@ -138,6 +143,7 @@ private:
     Random m_random;                                               // One sequence for all scripts.
     std::array<std::int8_t, 32> m_registers{};                     // The global registers.
     std::array<std::int32_t, kVolumeGroups> m_group_volumes{};     // By group.
+    std::array<float, kVolumeGroups> m_ducks{};                    // set_duck()'s.
     std::uint64_t m_ticks = 0;                                     // The script ticks so far.
     std::array<std::uint32_t, kUnsupportedKinds> m_unsupported{};  // By kind.
 };

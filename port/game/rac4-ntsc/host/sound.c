@@ -19,7 +19,7 @@
 #define RAC4_SND_STOP_ALL_SOUNDS 0x18u
 #define RAC4_SND_CUSTOM_USER_CMD 0x4Cu
 #define RAC4_SND_SET_GROUP_VOICE_RANGE 0x4Eu
-#define RAC4_SND_EFFECT_SETTINGS 0x60u
+#define RAC4_SND_SET_DUCKER 0x60u
 #define RAC4_SND_VOICE_MODE 0x64u
 
 /* The first word of an Astrm request: its IOP handler's id (seen in game code). */
@@ -202,6 +202,25 @@ static int rac4_dispatch_command(
             *reply_out = 0;
             return 1;
         }
+        case RAC4_SND_SET_DUCKER: {
+            /* The ducker's number, then what it does; the last word is the library's own. */
+            int32_t ducker[7];
+
+            /* One that takes a ducker away has no more than its number and -1. */
+            if (bytes < 8) {
+                return 0;
+            }
+
+            memset(ducker, 0, sizeof ducker);
+            memcpy(
+                ducker, host_data, (size_t)bytes < sizeof ducker ? (size_t)bytes : sizeof ducker
+            );
+            openrac_sound_set_ducker(
+                (uint32_t)ducker[0], ducker[1], (uint32_t)ducker[2], ducker[3], ducker[4], ducker[5]
+            );
+            *reply_out = 0;
+            return 1;
+        }
         case RAC4_SND_STOP_ALL_SOUNDS:
             openrac_sound_stop_all();
             *reply_out = 0;
@@ -212,7 +231,6 @@ static int rac4_dispatch_command(
             *reply_out = openrac_sound_command(command, host_data, (uint32_t)bytes);
             return 1;
         case RAC4_SND_SET_PLAYBACK_MODE:
-        case RAC4_SND_EFFECT_SETTINGS:
         case RAC4_SND_VOICE_MODE:
             /* These take one word at least; the port has nothing to set for them. */
             if (bytes < 4) {

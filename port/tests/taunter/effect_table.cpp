@@ -117,6 +117,7 @@ void rack() {
     EffectRack rack(kMadeUp, 4, false);
     std::array<float, kBlock * 2> frames{};
     const std::span<float> all(frames);
+
     const auto fill = [&] {
         frames.fill(1.0f);
     };
@@ -137,7 +138,7 @@ void rack() {
     rack.sound(1, SoundKind::Game, {.walls = 0.5f}, all);
     CHECK(frames[0] == 0.75f && frames.back() == 0.75f);
     fill();
-    rack.music(all, std::span<const float>(frames).first(10));
+    rack.music(all, std::span<const float>(frames).first(10), {1.0f, 1.0f});
     CHECK(frames[0] == 0.5f && MadeUpEffect::speech == 10);
     fill();
     std::array<float, kBlock * 6> around{};
@@ -200,6 +201,7 @@ struct Scene {
     explicit Scene(int voices, bool reverb = true, const SoundSpot& spot = {})
         : core(std::make_unique<WholeCore>(Filter::Clean)) {
         const std::array<BankSound, 1> sounds{BankSound{.reverb = reverb}};
+
         const std::uint32_t bank =
             core->registry.add_bank(test::make_playable_bank(test::sounds::make_bank(sounds)));
 
@@ -304,6 +306,7 @@ void all_together() {
         Renderer& renderer = scene.core->mixer;
         std::array<float, kBlock * 2> front{};
         std::array<float, kBlock * kMostChannels> others{};
+
         const std::span<float> around =
             std::span(others).first(kBlock * (channels_of(layout) - kFrontFeeds));
 
@@ -408,6 +411,7 @@ void occlusion() {
     // By the way the game's sounds go: known when it starts.
     const Scene scene(0);
     const std::array<BankSound, 1> sounds{BankSound{}};
+
     const std::uint32_t bank =
         scene.core->registry.add_bank(test::make_playable_bank(test::sounds::make_bank(sounds)));
     const SoundParams params{.volume = kFullVolume, .pan = kOwnPan};
@@ -473,6 +477,7 @@ void team_radio() {
         return heard;
     };
     const std::vector<float> near = spoken({.placed = true, .direction = {5.0f, 0.0f, 0.0f}});
+
     const std::vector<float> far =
         spoken({.placed = true, .direction = {80.0f, 0.0f, 0.0f}, .radio = 1.0f});
 
@@ -498,6 +503,7 @@ void distant_echo() {
     const EffectRow& row = row_named("distant_echo");
     const Scene scene(0);
     const std::array<BankSound, 1> sounds{BankSound{}};
+
     const std::uint32_t bank =
         scene.core->registry.add_bank(test::make_playable_bank(test::sounds::make_bank(sounds)));
     const auto play = [&](float distance, float blast) {
@@ -523,6 +529,7 @@ void distant_echo() {
     // A fifth of a second away.
     const std::uint32_t handle = play(68.6f, 1.0f);
     std::vector<float> mix = scene.mix(kRate);
+
     const auto first =
         std::ranges::find_if(mix, [](float sample) { return std::abs(sample) > 1e-3f; });
     const auto late = static_cast<std::size_t>(first - mix.begin()) / 2;
@@ -619,13 +626,16 @@ void ducking() {
     const std::unique_ptr<Effect> effect = make(row_named("ducking"));
     const std::vector<float> speech(kBlock * 2, 0.1f);
     std::vector<float> music(kBlock * 2);
+    float down = 1.0f;
+
     const auto run = [&](std::size_t frames, bool said) {
         for (std::size_t at = 0; at < frames; at += kBlock) {
-            std::ranges::fill(music, 0.5f);
+            std::ranges::fill(music, 0.5f * down);
             effect->process(
                 {.samples = music,
                  .amount = 1.0f,
-                 .speech = said ? std::span<const float>(speech) : std::span<const float>()}
+                 .speech = said ? std::span<const float>(speech) : std::span<const float>(),
+                 .down = {down, down}}
             );
         }
 
@@ -636,6 +646,12 @@ void ducking() {
     CHECK(std::abs(run(6'000, true) - 0.2f) < 1e-3f);
     CHECK(std::abs(run(20'000, false) - 0.2f) < 1e-3f);
     CHECK(run(60'000, false) == 0.5f);
+
+    // The console's library has it down already: further than this one would, or not as far.
+    down = 0.16f;
+    CHECK(run(6'000, true) == 0.5f * down);
+    down = 0.6f;
+    CHECK(std::abs(run(6'000, true) - 0.2f) < 1e-3f);
 }
 
 // A blast near by dulls everything, less and less.

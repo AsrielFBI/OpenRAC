@@ -46,6 +46,13 @@ void openrac_sound_set_reverb(
     int32_t core, int32_t type, int32_t depth, int32_t delay, int32_t feedback
 );
 void openrac_sound_auto_reverb(int32_t core, int32_t depth, int32_t delta);
+/* The library's command 0x60, in every game's but the first's: ducker `index` (0 to 3) turns the volume groups of the
+ * mask `targets` down to `level`, squared as their volumes are, while a sound or a stream of group `source` plays. The
+ * way down takes `down`, the way back `up`. Numbers are 16.16; a time of 1 is 30 of the library's steps of 1/60 of a
+ * second. A `source` of -1 takes the ducker away; another index changes nothing. */
+void openrac_sound_set_ducker(
+    uint32_t index, int32_t source, uint32_t targets, int32_t level, int32_t down, int32_t up
+);
 void openrac_sound_stop(uint32_t sound);
 void openrac_sound_stop_all(void);
 void openrac_sound_set_master_volume(int32_t group, int32_t volume);

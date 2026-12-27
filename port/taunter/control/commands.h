@@ -121,6 +121,12 @@ struct HoldMusic {
     bool held = false;  // What it is to be.
 };
 
+// Sets one of the library's duckers.
+struct SetDucker {
+    std::uint32_t index = 0;  // Which, below kDuckers.
+    DuckerSetting setting;    // What it does; without a source it is taken away.
+};
+
 // Pauses the sounds and streams there are of some groups, and lets those of others go on. A bit is a group; none
 // is in both masks.
 struct PauseGroups {
@@ -188,6 +194,7 @@ using Action = std::variant<
     LockStream,
     UnlockStreams,
     PlaceSound,
+    SetDucker,
     Reset>;
 
 // One command. Copied through the lane, so it is plain data and small.

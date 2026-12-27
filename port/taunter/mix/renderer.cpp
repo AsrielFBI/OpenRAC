@@ -14,6 +14,13 @@
 #include "taunter/sequencer/volume.h"
 
 namespace openrac::taunter {
+namespace {
+
+// The volume group of the music.
+constexpr std::size_t kMusicGroup = 1;
+
+}  // namespace
+
 Renderer::Renderer(
     CommandLanes& lanes,
     EventQueue& events,
@@ -149,6 +156,14 @@ void Renderer::act(const Action& action, std::int64_t frame) noexcept {
     m_sequencer.act(action, frame);
     m_streams.act(action, frame);
     act_on_reverb(action, frame);
+
+    // The duckers are for both, so they are nobody's of them.
+    if (const auto* ducker = std::get_if<SetDucker>(&action)) {
+        m_duckers.set(ducker->index, ducker->setting);
+    } else if (std::holds_alternative<Reset>(action)) {
+        m_duckers.reset();
+        m_until_duckers = 0;
+    }
 }
 
 void Renderer::play(std::span<float> out, std::int64_t end) noexcept {
@@ -165,24 +180,47 @@ void Renderer::play(std::span<float> out, std::int64_t end) noexcept {
     for (std::size_t at = 0; at < frames;) {
         const std::size_t until_tick = m_sequencer.advance(frames - at, end);
 
+        step_duckers(until_tick);
         mix(out.subspan(at * 2, until_tick * 2));
         at += until_tick;
     }
 }
 
+void Renderer::step_duckers(std::size_t frames) noexcept {
+    // A step is due with these frames, after the scripts' own tick.
+    if (m_until_duckers == 0) {
+        m_until_duckers = kDuckerStep;
+
+        // In the games without one, always.
+        if (!m_duckers.resting()) {
+            const std::uint32_t changed =
+                m_duckers.step(m_sequencer.groups_sounding() | m_streams.groups_sounding());
+
+            m_sequencer.duck(changed, m_duckers);
+            m_streams.duck(changed, m_duckers);
+        }
+    }
+
+    // Both end where a script tick is due, or before.
+    m_until_duckers -= std::min(frames, m_until_duckers);
+}
+
 void Renderer::mix(std::span<float> out) noexcept {
     const std::size_t frames = out.size() / 2;
 
-    // The library squares a group's volume, and the mods' sounds go with the game's.
+    // The library squares a group's volume. The mods' sounds go with the game's, under a ducker too.
     const float master =
         static_cast<float>(m_streams.group_volume(0)) / static_cast<float>(kFullVolume);
 
-    m_board.act(m_mixer, master * master, false);
+    m_board.act(m_mixer, master * master * m_streams.ducked(0), false);
     m_mixer.mix(frames);
     m_movie.mix(m_mixer, frames);
 
     // On the buses of their groups.
+    const float down = m_streams.ducked(kMusicGroup);
+
     m_streams.mix(frames);
+    m_mixer.music_is_down(down, m_streams.ducked(kMusicGroup));
 
     const std::span<float> around = next_around(frames);
 

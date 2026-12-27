@@ -69,6 +69,9 @@ public:
     ) = 0;
     // Moves the reverb's depth to `depth` over `delta` ticks.
     virtual void glide_reverb(std::int32_t depth, std::int32_t delta) = 0;
+    // Sets ducker `index`, below kDuckers, of the console's library; a setting without a source takes it away. It stays
+    // through a save state, which does not hold it: the game sets it as it starts its sound.
+    virtual void set_ducker(std::size_t index, const DuckerSetting& setting) = 0;
 };
 
 // The recordings: music, speech and the scenes' sound.

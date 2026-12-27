@@ -6,12 +6,14 @@
 // The values are made up; each check follows from the order the pump is documented to keep
 // (openrac/game_lib.h).
 
+#include <array>
 #include <cstdint>
 #include <vector>
 
 #include "openrac/game_host.h"
 #include "openrac/game_lib.h"
 #include "tests/check.h"
+#include "tests/snd_client_ducking.h"
 
 // Returns 0 when the rac2 movie-audio wrappers keep their integer results (snd_client_rac2.c).
 extern "C" int snd_test_rac2_movie_results(void);
@@ -138,6 +140,33 @@ void test_empty_requests_and_reset() {
     CHECK(g_events.size() == before);
 }
 
+// The six words of the last ducker a game set, and how many were set.
+// NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables): the recording fake writes them.
+std::array<std::int32_t, 6> g_ducker{};
+int g_duckers = 0;
+
+// NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
+
+// Both games send a ducker as their libraries' command 0x60 has it, copied from the caller's stack before the request
+// goes out; no block takes the ducker away.
+void test_duckers(void (*set)(int, std::uint32_t)) {
+    std::array<std::int32_t, 6> settings{6, 0x3B, 0x6666, 0x8000, 0x4000, 77};
+
+    openrac_guest_base = reinterpret_cast<std::uint8_t*>(settings.data()) - 0x100;
+    g_duckers = 0;
+    set(1, 0x100);
+    settings.fill(0);
+    openrac_lib_snd_Pump();
+    openrac_lib_snd_Pump();
+    CHECK(g_duckers == 1);
+    CHECK((g_ducker == std::array<std::int32_t, 6>{1, 6, 0x3B, 0x6666, 0x8000, 0x4000}));
+    set(1, 0);
+    openrac_lib_snd_Pump();
+    openrac_lib_snd_Pump();
+    CHECK(g_duckers == 2 && g_ducker[0] == 1 && g_ducker[1] == -1);
+    openrac_guest_base = nullptr;
+}
+
 // A savestate keeps the answers whose callbacks are still to run, and a load brings them back.
 void test_a_savestate_keeps_the_requests() {
     const std::int32_t args[1] = {9};
@@ -163,6 +192,18 @@ void test_a_savestate_keeps_the_requests() {
 
 }  // namespace
 
+// Keeps what a game asked for.
+void snd_test_record_ducker(
+    uint32_t index, int32_t source, uint32_t targets, int32_t level, int32_t down, int32_t up
+) {
+    const auto word = [](std::uint32_t value) {
+        return static_cast<std::int32_t>(value);
+    };
+
+    g_ducker = {word(index), source, word(targets), level, down, up};
+    ++g_duckers;
+}
+
 // Registers the callback at its guest address, runs the tests, then unregisters it.
 int main() {
     const openrac_fn_entry entry{
@@ -175,6 +216,8 @@ int main() {
     test_empty_requests_and_reset();
     test_a_savestate_keeps_the_requests();
     CHECK(snd_test_rac2_movie_results() == 0);
+    test_duckers(snd_test_rac2_ducker);
+    test_duckers(snd_test_rac3_ducker);
     openrac_snd_client_reset();
     openrac_guest_unregister_all();
 

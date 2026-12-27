@@ -81,8 +81,10 @@ public:
     // Adds to `out`, interleaved stereo, what the effects on the sounds have of their own. Once for each begin().
     void finish_sounds(std::span<float> out) noexcept;
 
-    // Changes the next frames of the music; `speech` is what is said meanwhile, or empty.
-    void music(std::span<float> frames, std::span<const float> speech) noexcept;
+    // Changes the next frames of the music; `speech` is what is said meanwhile, or empty, and `down` EffectBlock's.
+    void music(
+        std::span<float> frames, std::span<const float> speech, const std::array<float, 2>& down
+    ) noexcept;
     // Changes the next frames of everything: `front`, interleaved stereo, and `around`, a sample for each of the
     // other loudspeakers in every frame.
     void world(std::span<float> front, std::span<float> around) noexcept;
@@ -101,13 +103,8 @@ private:
         bool on = false;                     // Whether it is to be on.
     };
 
-    // Changes `frames` of the shared channel `channel` by every effect at `place`.
-    void shared(
-        EffectPlace place,
-        std::size_t channel,
-        std::span<float> frames,
-        std::span<const float> speech
-    ) noexcept;
+    // Changes the frames of `block`, one of a shared channel, by every effect at `place`; how much of it is the row's.
+    void shared(EffectPlace place, EffectBlock block) noexcept;
 
     // Returns those there are.
     [[nodiscard]] std::span<Slot> slots() noexcept { return std::span(m_slots).first(m_count); }

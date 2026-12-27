@@ -111,6 +111,9 @@ in PCSX2 for the first three. What our sound engine does with it is in
   voice on each side too. RAC2's and RAC3's speech has neither.
 - A stream's own volume and its group's are squared as well.
 - The sound of a movie has the envelope 0x000F, 0x1FC0 in all four, and a volume group: 5 in RAC1.
+- RAC2, RAC3 and RAC4 have four duckers (command 0x60): while a group is heard, others go down. RAC2 and RAC3 set one:
+  under a message during play (group 6) the groups 0, 1, 3, 4 and 5 go to 0.4, squared, in 16 steps at 60 Hz. RAC1's
+  library has none. See [the games' own ducking](../../taunter/PROGRESS.md#after-the-merge-the-games-own-ducking).
 
 ## 5. What triggers sounds
 

@@ -12,7 +12,7 @@
 //
 // So what waits is bounded by what there is: for each sound the registry has a play, a change and a
 // stop, for each bank's place two commands, for each stream's place its recordings (kMostParts) and
-// four more, for each group's volume one, a pause between two plays, and six more. A stop is dropped
+// four more, for each group's volume and each ducker one, a pause between two plays, and six more. A stop is dropped
 // only with the sound or the stream it is for.
 
 #pragma once

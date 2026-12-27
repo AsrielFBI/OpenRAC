@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
 //
-// Ducking: the music makes way for what is said, the game's alerts among it, which are recordings of speech too.
+// Ducking: the music makes way for what is said, the game's alerts among it, which are recordings of speech too. Where the
+// console's library does that by itself, for rac2's and rac3's messages (sequencer/duckers.h), this adds nothing: the music
+// is as far down as whichever of the two has it lower. What is left to it are the scenes, and all of rac1.
 
 #pragma once
 
@@ -41,11 +43,16 @@ public:
             return;
         }
 
-        for (std::size_t n = 0; n < block.samples.size(); n += 2) {
-            const float level = m_level.next();
+        const float step = (block.down[1] - block.down[0]) / static_cast<float>(frames);
+        float down = block.down[0];
 
-            block.samples[n] *= level;
-            block.samples[n + 1] *= level;
+        for (std::size_t n = 0; n < block.samples.size(); n += 2, down += step) {
+            const float level = m_level.next();
+            // The rest of the way to `level`, or none.
+            const float left = level < down ? level / down : 1.0f;
+
+            block.samples[n] *= left;
+            block.samples[n + 1] *= left;
         }
     }
 

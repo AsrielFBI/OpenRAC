@@ -8,6 +8,7 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -50,7 +51,10 @@ struct EffectBlock {
     std::size_t channel = 0;   // Which channel, below EffectContext::channels.
     float amount = 0.0f;       // How much of the effect it is to have, 0 to 1. The effect eases it.
     // For the music: what is said meanwhile, as long; empty for silence.
-    std::span<const float> speech;
+    std::span<const float> speech{};
+    // For the music: how far down the console's library has it already, 1 for not at all, from the first frame in a line
+    // to the last.
+    std::array<float, 2> down{1.0f, 1.0f};
     // The channel ends with them: the caller fades them, and what an effect keeps of them has to fade as well.
     bool last = false;
 };

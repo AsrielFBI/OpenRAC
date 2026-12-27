@@ -14,6 +14,7 @@
 #include "taunter/control/commands.h"
 #include "taunter/control/events.h"
 #include "taunter/control/lent_objects.h"
+#include "taunter/sequencer/duckers.h"
 #include "taunter/sequencer/library.h"
 #include "taunter/sequencer/library_rules.h"
 #include "taunter/sequencer/script.h"
@@ -43,6 +44,12 @@ public:
     // frames there are before the following one: the voices are to be mixed for so many, and then this
     // called again. `end` is the frame the quantum ends at, which sounds that end tell.
     std::size_t advance(std::size_t frames, std::int64_t end) noexcept;
+
+    // Returns the groups whose sounds play now, as a ducker hears them: bit n is group n. One that is paused, or was
+    // stopped and only fades, is not among them.
+    [[nodiscard]] std::uint32_t groups_sounding() noexcept;
+    // Gives the sounds of `groups` what `duckers` leave of them.
+    void duck(std::uint32_t groups, const Duckers& duckers) noexcept;
 
     // Returns how many sounds there are, those that release and those that others started included.
     [[nodiscard]] std::size_t sounds() const noexcept { return m_scripts.size(); }
@@ -109,6 +116,8 @@ private:
     void pause(const PauseGroups& pause) noexcept;
     // Sets a group's volume, for its sounds too.
     void set_group_volume(const SetGroupVolume& set) noexcept;
+    // Tells the sounds of `group` that its volume is another, but for paused ones, which get it when they go on.
+    void apply_group_volume(std::size_t group) noexcept;
     // Starts afresh.
     void reset(const Reset& reset, std::int64_t frame) noexcept;
 

@@ -16,6 +16,7 @@
 #include "taunter/mix/mixer.h"
 #include "taunter/mix/port_board.h"
 #include "taunter/mix/tail_buffer.h"
+#include "taunter/sequencer/duckers.h"
 #include "taunter/sequencer/sequencer.h"
 #include "taunter/streams/movie_player.h"
 #include "taunter/streams/stream_player.h"
@@ -90,28 +91,32 @@ private:
     void add_reverb(std::span<float> out) noexcept;
     // Does what `action` says, at `frame`.
     void act(const Action& action, std::int64_t frame) noexcept;
-    // Does the part of `action` that is not the sequencer's.
+    // Does the part of `action` that is the reverb's.
     void act_on_reverb(const Action& action, std::int64_t frame) noexcept;
     // Runs the scripts and mixes `out`; `end` is the frame the quantum ends at.
     void play(std::span<float> out, std::int64_t end) noexcept;
+    // Has the duckers take their step when it is due with the next `frames` frames.
+    void step_duckers(std::size_t frames) noexcept;
     // Mixes `out`, as many frames as there are up to the next script tick at most.
     void mix(std::span<float> out) noexcept;
 
-    CommandLanes& m_lanes;      // The engine's.
-    EventQueue& m_events;       // The engine's.
-    Mixer m_mixer;              // The voices and the buses.
-    Sequencer m_sequencer;      // The scripts.
-    StreamPlayer m_streams;     // The recordings.
-    MoviePlayer m_movie;        // A movie's sound.
-    PortBoard m_board;          // The mods' and the menu's.
-    ObjectSlot m_reverb;        // The game's reverb, a Reverb; none while it is off.
-    Ramp m_reverb_fade;         // Up from 0 after a hold.
-    ObjectSlot m_old_reverb;    // The one before it, as long as it fades.
-    Ramp m_old_fade{0.0f};      // Its way to silence.
-    TailBuffer m_reverb_tail;   // What is left of a reverb that went, or of one that is held.
-    bool m_held = false;        // What render() was last told.
-    std::span<float> m_around;  // What is left of render()'s.
-    std::int64_t m_mixed = 0;   // The frames mixed.
+    CommandLanes& m_lanes;            // The engine's.
+    EventQueue& m_events;             // The engine's.
+    Mixer m_mixer;                    // The voices and the buses.
+    Sequencer m_sequencer;            // The scripts.
+    StreamPlayer m_streams;           // The recordings.
+    Duckers m_duckers;                // The library's, for both.
+    std::size_t m_until_duckers = 0;  // The frames until their next step.
+    MoviePlayer m_movie;              // A movie's sound.
+    PortBoard m_board;                // The mods' and the menu's.
+    ObjectSlot m_reverb;              // The game's reverb, a Reverb; none while it is off.
+    Ramp m_reverb_fade;               // Up from 0 after a hold.
+    ObjectSlot m_old_reverb;          // The one before it, as long as it fades.
+    Ramp m_old_fade{0.0f};            // Its way to silence.
+    TailBuffer m_reverb_tail;         // What is left of a reverb that went, or of one that is held.
+    bool m_held = false;              // What render() was last told.
+    std::span<float> m_around;        // What is left of render()'s.
+    std::int64_t m_mixed = 0;         // The frames mixed.
 };
 
 }  // namespace openrac::taunter

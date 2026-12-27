@@ -384,7 +384,7 @@ int mp_func_00193D98(int handle) {
     return rac3_snd_stop_request(handle);
 }
 
-/* Forwards the mixer's block of effect settings to the boot program's replacement. */
+/* Forwards a ducker to the boot program's replacement. */
 int mp_func_00193BE8(int value, gaddr settings) {
     return func_0013BF68(value, settings);
 }

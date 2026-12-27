@@ -261,6 +261,8 @@ int openrac_lib_snd_BankLoadFromIOP(int);
  *   answered 0) is run when the requests taken are sent, and its answer goes to `callback(answer,
  *   argument)` at the pump after; `count` words of `args` are copied. A request of no words and no
  *   callback, with nothing taken or out, is answered at once, as the library sends it.
+ * - request_ducker: such a request, of the library's command 0x60: `answer_of` gets the ducker's
+ *   number and the first five words of the block at `settings`, or -1 for the first without one.
  * - request_sync: as snd_SendCommandSync: the callbacks out run first, then `answer_of(args)`,
  *   whose answer is returned (NULL: 0).
  * - client_reset: LoadExecPS2 ended the program: its requests dropped (their callbacks are its
@@ -270,6 +272,7 @@ typedef int (*OpenracSndAnswer)(const int32_t* args);
 void openrac_snd_request(
     OpenracSndAnswer answer_of, const int32_t* args, int count, gaddr callback, long long argument
 );
+void openrac_snd_request_ducker(OpenracSndAnswer answer_of, int index, gaddr settings);
 int openrac_snd_request_sync(OpenracSndAnswer answer_of, const int32_t* args);
 /* Gives an answering call its name in a save-state. OPENRAC_SND_ANSWER(answer_play), after the
  * function, does it as the program starts; a call given to openrac_snd_request needs it, and keeps

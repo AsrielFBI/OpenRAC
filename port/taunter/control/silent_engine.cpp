@@ -63,6 +63,8 @@ public:
 
     void glide_reverb(std::int32_t /*depth*/, std::int32_t /*delta*/) override {}
 
+    void set_ducker(std::size_t /*index*/, const DuckerSetting& /*setting*/) override {}
+
     std::uint32_t next_bank = 1;                        // The handle the next bank gets.
     std::array<std::int32_t, kVolumeGroups> volumes{};  // By group, for a save state.
 

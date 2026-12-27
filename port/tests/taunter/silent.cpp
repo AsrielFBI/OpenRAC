@@ -85,6 +85,7 @@ void nothing_plays(std::span<const std::uint8_t> bank, std::uint32_t recording) 
     CHECK(!engine->streams().live(0) && !engine->streams().buffered(0));
     CHECK(engine->streams().remaining_ms(0) == 0 && engine->streams().states(states) == 0);
     CHECK(engine->mods().play(0, 1.0f, 1.0f, false) == 0);
+    engine->sounds().set_ducker(0, {.source = 6, .targets = 0x3B, .level = 0x6666});
     engine->render(mix);
     CHECK(std::ranges::all_of(mix, [](float sample) { return sample == 0.0f; }));
 
@@ -121,6 +122,7 @@ void through_the_door(std::span<const std::uint8_t> bank) {
 int main() {
     constexpr std::array<BankSound, 2> kSounds{};
     const std::vector<std::uint8_t> bank = test::sounds::make_bank(kSounds);
+
     const std::uint32_t recording = test::put_vag(
         assets::encode_adpcm(test::sounds::sine(450.0, 44'100, 4'410, 0.4), false), 44'100
     );

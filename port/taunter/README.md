@@ -78,6 +78,7 @@ uses the formats, the end of the mix (`mix/master.h`), the output and the menu's
 | `sequencer/lfo.h` | `Lfo`: a script's slow waves |
 | `sequencer/library.h` | `Library`: what the scripts share (registers, random numbers, group volumes), and what a script does to its voices; `Family`, what it can do to other sounds, which the `Sequencer` does |
 | `sequencer/voices.h` | `Voices`, what a mixer's voices can be told, and `VoiceTable`, whose each one is |
+| `sequencer/duckers.h` | `Duckers`: the library's own ducking, which groups are how far down while another is heard |
 | `sequencer/library_rules.h` | `LibraryRules`: how loud each version of the console's library plays recordings, movies and a sound in the middle |
 | `sequencer/volume.h`, `sequencer/random.h` | the library's arithmetic of volumes and pans; its random numbers |
 | `dsp/sample.h`, `dsp/envelope.h`, `dsp/voice.h` | `Sample`, a sound decoded whole; `Envelope`, a tone's loudness over time; `Voice`, which plays the one through the other |
@@ -146,7 +147,7 @@ has to be the same for every player; as long as nothing says so to all of them, 
 | `distant_echo` | A blast more than 25 units away comes later, by the speed of sound at a metre a unit, and softer, down to 700 Hz and 4 dB at 100 units | each sound | off | 0.78 % |
 | `room` | In a small room sounds ring as in the console's Studio A, in a large one as in its Hall, without a roof not at all; a voice less | each sound | off | 0.34 % |
 | `underwater` | All but the port's menu and the voice chat is dull (from 700 Hz) while the camera is under water | the whole | off | 0.02 % |
-| `ducking` | The music goes down by 8 dB while somebody speaks | the music | as chosen | 0.00 % |
+| `ducking` | The music goes down by 8 dB while somebody speaks, unless the game has it lower already | the music | as chosen | 0.00 % |
 | `stun` | For up to 1.2 s after a blast within 10 units all but the port's menu and the voice chat is dull (from 500 Hz) and 3 dB quieter | the whole | off | 0.01 % |
 
 The cost is the most each takes, in percent of one core of an Intel desktop (`taunter_effect_table_test time`: 48 voices, all with
@@ -244,6 +245,8 @@ to (`tests/taunter/record.h`): every answer to the last bit, the loudness of eac
   sound sections of the gameplay file.
 - `taunter_wav`: what a pack may replace a sound with, and what is refused.
 - `taunter_pitch`: notes and bends as speeds.
+- `taunter_duckers`: the library's ducking step by step, for every group, bank sounds and recordings; pause, hold, save
+  state, two at once; the mix is the same bit for bit without one.
 - `taunter_library_sounds`: on banks built by the test, through the whole core: volume and pan, a tone keyed on a voice
   and released, register and skipping grains, instance limits, pausing, group volumes, unloading.
 - `taunter_sound_replacements`: the sounds packs replace and the keys, with the same answers as

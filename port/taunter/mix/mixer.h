@@ -189,6 +189,11 @@ public:
     // they send to the reverb. `around` gets what is for the other loudspeakers, added to it (Field::finish). With an
     // effect on everything the menu is left out, for finish().
     void sum(std::span<float> out, std::span<float> around = {}) noexcept;
+
+    // Says how far down the console's library has the music that is on its bus now, 1 for not at all: from `from` in a
+    // line to `to`. An effect that turns the music down too does not add to it.
+    void music_is_down(float from, float to) noexcept { m_music_down = {from, to}; }
+
     // Does the rest once the reverb is in `out`: the effects on everything, and the menu, which has none.
     void finish(std::span<float> out, std::span<float> around = {}) noexcept;
 
@@ -272,8 +277,9 @@ private:
     std::array<TailBuffer, kBuses> m_tails;                 // What is left of cut sounds, by Bus.
     std::array<TailBuffer, kBuses> m_send_tails;            // The same of what the reverb gets.
     bool m_held = false;                                    // From hold() to go_on().
-    EffectRack m_effects;      // The game's voices' channels, then the port's.
-    bool m_menu_left = false;  // Whether sum() left the menu out.
+    EffectRack m_effects;                           // The game's voices' channels, then the port's.
+    std::array<float, 2> m_music_down{1.0f, 1.0f};  // music_is_down()'s.
+    bool m_menu_left = false;                       // Whether sum() left the menu out.
 };
 
 }  // namespace openrac::taunter

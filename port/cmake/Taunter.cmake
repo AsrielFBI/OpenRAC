@@ -69,6 +69,7 @@ add_library(openrac_taunter STATIC
   taunter/output/output.cpp
   taunter/output/output_core.cpp
   taunter/output/thread_priority.cpp
+  taunter/sequencer/duckers.cpp
   taunter/sequencer/grains.cpp
   taunter/sequencer/lfo.cpp
   taunter/sequencer/library.cpp
