@@ -2423,6 +2423,33 @@ static void load_controls(void) {
     mp_net_party_gone();
 }
 
+/* A bot's fast lobby can leave NWUpdate at its stall limit with uptime ahead of the room. */
+static void test_room_time_after_stalled_lobby(void) {
+    /* Session.stalled and its limit in NWUpdate (seen in game code, src/mp_core/net/update.c). */
+    const gaddr stalled = NET_BLOCK + 0x63Cu;
+    const int32_t limit = 120;
+    const int32_t second_ms = 1000;
+    const int32_t hour_ms = 60 * 60 * second_ms;
+
+    setup();
+    /* The room is one second into a nonzero epoch of 2^30 ms. The lobby ran on uptime. */
+    room.origin = INT64_C(1) << 30;
+    const int64_t start = mp_net_host_ms();
+
+    server_clock =
+        (struct net_server_clock_state){.known = 1, .offset = room.origin + second_ms - start};
+    GREF(int32_t, NET_CLOCK) = hour_ms;
+    GREF(int32_t, stalled) = limit;
+    assert(!mp_func_0014B008(NET_CLOCK));
+
+    /* A lower time adds one stall. Above the limit the game would replace it with uptime + 16. */
+    assert(GREF(int32_t, stalled) + 1 <= limit);
+    assert(GREF(int32_t, NET_CLOCK) == server_clock.last);
+    assert(server_clock.last >= second_ms);
+    assert(server_clock.last - second_ms <= mp_net_host_ms() - start);
+    mp_net_party_gone();
+}
+
 static void timing(void) {
     setup();
     server_clock = (struct net_server_clock_state){.probe = 10};
@@ -5189,6 +5216,20 @@ static void unresolved_test(void) {
     end_match();
 }
 
+/* An unheld close loses the server offset before the game has finished its last room tick. */
+static void test_room_time_until_party_end(void) {
+    const int32_t last_ms = 1000; /* One second into the room. */
+
+    setup();
+    server_clock.last = last_ms;
+    mp_net_link_close(&srv);
+    assert(room.in && !server_clock.known);
+    assert(!mp_func_0014B008(NET_CLOCK));
+    assert(GREF(int32_t, NET_CLOCK) == last_ms);
+    mp_net_party_gone();
+    assert(!server_clock.last);
+}
+
 static void reconnect_test(void) {
     setup();
     openrac_transport stream = {.socket = -1};
@@ -6158,6 +6199,7 @@ int test_front_settings(const char** reply);
 /* The host's bots, with the same globals. */
 int test_bots(void);
 
+/* Runs the selected front-end checks or the network core with a local stream. */
 int main(int argc, char** argv) {
     if (argc == 2 && !strcmp(argv[1], "bots")) {
         return test_bots();
@@ -6227,6 +6269,7 @@ int main(int argc, char** argv) {
     sent_names();
     join_errors();
     load_controls();
+    test_room_time_after_stalled_lobby();
     timing();
     news_records();
     test_advert_fields();
@@ -6254,6 +6297,7 @@ int main(int argc, char** argv) {
     heartbeat(pair[1]);
     mp_net_link_close(&srv);
     close(pair[1]);
+    test_room_time_until_party_end();
     reconnect_test();
     replay_test();
     away_sender();

@@ -34,6 +34,7 @@
 #include "game/common/frontend/frame_internal.h"
 #include "game/common/frontend/input_latency.h"
 #include "game/common/frontend/menu_layers.h"
+#include "game/common/frontend/pacing.h"
 #include "game/common/frontend/ram_words.h"
 #include "game/common/frontend/scene_frame_internal.h"
 #include "game/common/frontend/state.h"
@@ -57,8 +58,15 @@ namespace openrac::frontend {
 
 namespace {
 
-// Bound consecutive omitted pictures so a heavily loaded game still presents regularly.
-constexpr int kMostSkipped = 3;
+// An OPENRAC_SHOT sequence with one picture per tick cannot lose a frame to pacing.
+bool recording_every_frame() {
+    return shots().every == 1;
+}
+
+// Preparation and both chances to skip the picture follow the same catch-up rule.
+bool catching_up() {
+    return may_skip_late_frame(pacing.late, pacing.period, g->skipped, recording_every_frame());
+}
 
 // The game mode word, as the game's front end names it (rac1: port/game/rac1/host/front_end.c); 6
 // in the boot program is the flight between planets. 0 for a game without one.
@@ -488,8 +496,7 @@ bool leave_late_frame() {
     }
 
     // A late tick is left out while the skip limit allows and its uploads can be kept.
-    if (pacing.late > pacing.period && g->skipped < kMostSkipped && g->kept->has_camera
-        && g->index > 1 && keep_tick_images()) {
+    if (catching_up() && g->kept->has_camera && g->index > 1 && keep_tick_images()) {
         ++g->skipped;
         ++left_out;
         return true;
@@ -548,7 +555,8 @@ void draw_tick_frame() {
     // The frame cap may hold the tick's own frame back: the tick is never made to wait for it. The
     // frame is then drawn between ticks, when it is due (between), or not at all when the next
     // tick comes first (a cap under the game's tick rate).
-    if (!frame_due(std::chrono::steady_clock::now()) && keep_tick_images()) {
+    if (!recording_every_frame() && !frame_due(std::chrono::steady_clock::now())
+        && keep_tick_images()) {
         pacing.first_pending = true;
         return;
     }
@@ -620,8 +628,8 @@ bool skip_tick(const TickRead& tick, const TickPackets& packets) {
     static const bool no_render = env::flag(env::Var::NoRender);
 
     // Catch up before posing hundreds of objects for a picture that will never be displayed.
-    const bool catch_up = pacing.late > pacing.period && g->skipped < kMostSkipped && g->index > 1
-                          && tick.world_ran && (tick.draws & OPENRAC_DRAW_TERRAIN) != 0 && g->hud;
+    const bool catch_up = catching_up() && g->index > 1 && tick.world_ran
+                          && (tick.draws & OPENRAC_DRAW_TERRAIN) != 0 && g->hud;
 
     // The tick's images are kept for those after it.
     if (catch_up) {
@@ -853,7 +861,7 @@ bool prepare_frame(std::span<const std::uint8_t> ram, std::uint32_t chain) try {
     }
 
     // Late ticks may discard their world snapshot after retaining the packet uploads.
-    if (pacing.late > pacing.period && g->skipped < kMostSkipped && g->world_camera) {
+    if (catching_up() && g->world_camera) {
         return true;
     }
 

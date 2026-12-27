@@ -17,6 +17,20 @@ namespace openrac::frontend {
 // the refresh that needs it.
 constexpr double kLagTicks = 0.5;
 
+// Whether pacing can omit a tick's own frame after `skipped` omissions in a row.
+// Recording every tick needs its picture even when drawing takes longer than a tick.
+[[nodiscard]] constexpr bool may_skip_late_frame(
+    std::chrono::duration<double> late,
+    std::chrono::duration<double> period,
+    int skipped,
+    bool recording
+) {
+    // Bound consecutive omitted pictures so a heavily loaded game still presents regularly.
+    constexpr int kMostSkipped = 3;
+
+    return !recording && late > period && skipped < kMostSkipped;
+}
+
 // When a frame started at `now` is shown: once it is drawn, `cost` seconds later. A present does
 // not say which refresh showed the frame, so there is no refresh to count from.
 std::chrono::steady_clock::time_point shown_at(

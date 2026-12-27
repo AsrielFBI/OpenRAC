@@ -22,6 +22,7 @@ using openrac::frontend::CapEdge;
 using openrac::frontend::frame_may_start;
 using openrac::frontend::kLagTicks;
 using openrac::frontend::kLowLatencyLagTicks;
+using openrac::frontend::may_skip_late_frame;
 using openrac::frontend::present_lead;
 using openrac::frontend::shown_at;
 using openrac::frontend::tick_alpha;
@@ -59,6 +60,23 @@ steady_clock::duration span(double seconds) {
 // True when `a` and `b` differ by at most kTolerance.
 bool near(float a, float b) {
     return (a > b ? a - b : b - a) <= kTolerance;
+}
+
+// A recording keeps every late picture, while ordinary play skips at most three in a row.
+void test_recording_keeps_late_frames() {
+    constexpr int kSkipLimit = 3;
+    constexpr auto kPeriod = milliseconds(20);  // One tick at 50 Hz.
+    constexpr auto kLate = kPeriod + milliseconds(1);
+
+    CHECK(!may_skip_late_frame(kPeriod, kPeriod, 0, false));
+
+    // Each of these frames could be dropped during ordinary play.
+    for (int skipped = 0; skipped < kSkipLimit; ++skipped) {
+        CHECK(may_skip_late_frame(kLate, kPeriod, skipped, false));
+        CHECK(!may_skip_late_frame(kLate, kPeriod, skipped, true));
+    }
+
+    CHECK(!may_skip_late_frame(kLate, kPeriod, kSkipLimit, false));
 }
 
 // A frame is shown when it is drawn.
@@ -186,6 +204,7 @@ void test_render_thread_frames_reach_the_refresh_before_the_next_tick_frame() {
 
     CHECK(display > next_tick);
     const auto limit = between_limit(next_tick, period, kLowLatencyLagTicks, kFast, first_shown);
+
     CHECK(display < limit);
     // Half a refresh before the next tick's own frame: a frame for that refresh is left out.
     CHECK(limit == next_tick + span(first_shown - kFast / 2.0));
@@ -222,7 +241,9 @@ void test_the_tick_waits_for_a_frame_no_longer_than_its_work_allows() {
 
 }  // namespace
 
+// Runs the frontend's frame and tick pacing checks.
 int main() {
+    test_recording_keeps_late_frames();
     test_a_frame_is_shown_when_drawn();
     test_the_alpha_is_held_at_the_edges_of_a_tick();
     test_the_alpha_runs_over_a_tick();

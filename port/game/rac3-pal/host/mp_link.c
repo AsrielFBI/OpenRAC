@@ -384,9 +384,11 @@ void mp_net_link_close(net_link* l) {
     l->verified_index = 0;
     l->account = 0;
 
-    /* The clock offset belongs to the game server the link was to. */
+    /* The offset belongs to this server. DME can still read the last room time until party_end. */
     if (l == &srv && !held) {
-        memset(&server_clock, 0, sizeof server_clock);
+        const int64_t last = room.in ? server_clock.last : 0;
+
+        server_clock = (struct net_server_clock_state){.last = last};
     }
 }
 

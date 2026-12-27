@@ -2208,6 +2208,10 @@ static void vblank_count(void) {
     }
 }
 
+/* Session fields read by NWUpdate (seen in game code, src/mp_core/net/update.c). */
+#define NET_SESSION_TIME (NET_BLOCK + 0x128u)
+#define NET_STALLED (NET_BLOCK + 0x63Cu)
+
 /* dme_get_time(out): the room's clock in milliseconds, which the net tick (0x001959F8) copies to
  * net + 0x128 each frame and the start barrier of a map compares with GameSettings +0x170 and
  * +0x174. DME's own (0x0014C6B0) is synchronised by its server; here it is the OpenRAC server's
@@ -2215,19 +2219,35 @@ static void vblank_count(void) {
  *
  * Replaces the game's func_0014B008 (rac3-decomp, src/mp_core/dme/api.c). */
 int mp_func_0014B008(gaddr out) {
+    /* DME reports an invalid argument when there is nowhere to write the time. */
     if (!out) {
         return 23;
     }
+
     const int64_t now = mp_net_host_ms();
-    int64_t ms = server_clock.known ? now + server_clock.offset : now;
+    int64_t ms;
+
+    /* Only the lobby may run on host time while waiting for the first clock samples. */
     if (room.in) {
-        ms -= room.origin;
+        /* A closing link can lose its offset before the room ends. Hold the last room time. */
+        ms = server_clock.known ? now + server_clock.offset - room.origin : server_clock.last;
+
+        /* Above 120 stalls NWUpdate replaces the reading with the previous time plus 16 ms.
+         * Fast menus can reach that limit on a coarse timer. If the lobby clock was ahead,
+         * each room reading then counts as another stall. */
+        if (out == NET_SESSION_TIME) {
+            GREF(int32_t, NET_STALLED) = 0;
+        }
     } else {
-        ms &= 0x3FFFFFFF;
+        /* The lobby uses the low 30 bits of whichever clock is available. */
+        ms = (server_clock.known ? now + server_clock.offset : now) & 0x3FFFFFFF;
     }
+
+    /* A correction to the offset must never rewind the clock. */
     if (ms < server_clock.last) {
         ms = server_clock.last;
     }
+
     server_clock.last = ms;
     GREF(int32_t, (gaddr)out) = (int32_t)ms;
     return 0;
