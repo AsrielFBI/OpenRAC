@@ -13,6 +13,7 @@
 #include "game/common/frontend/effects_dump.h"
 #include "game/common/frontend/geometry.h"
 #include "game/common/frontend/scene_frame_internal.h"
+#include "game/common/frontend/tick_picture.h"
 #include "polaris/backends/vulkan/vk.h"
 #include "polaris/features/direct/direct_draw.h"
 #include "polaris/features/direct/frame_snapshot.h"
@@ -375,11 +376,10 @@ void set_packets(SceneFrame& frame) {
     input.effect_images = scene.effect_images;
     input.recording = scene.recording.empty() ? nullptr : &scene.recording;
     input.splices = scene.splices;
-    // A frame without a world has nothing to come before: all its 2D goes in the later part, which
-    // alone knows how much wider than the picture the window is.
-    input.splices_before_world = (scene.draws & kLevelLayers) != 0
-                                     ? std::min(scene.splices_before_world, scene.splices.size())
-                                     : 0;
+    // DirectRenderer sets the picture width in both passes, so even the background can draw
+    // beyond the sides of the picture on a wide target.
+    input.splices_before_world =
+        background_splices(scene.draws, scene.splices_before_world, scene.splices.size());
     effects_dump::offer(input, input.water_interactor);
 }
 

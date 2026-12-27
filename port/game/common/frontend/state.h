@@ -31,6 +31,7 @@
 #include "game/common/frontend/backdrop.h"
 #include "game/common/frontend/effect_attachment.h"
 #include "game/common/frontend/geometry.h"
+#include "game/common/frontend/image_uploads.h"
 #include "game/common/frontend/render_worker.h"
 #include "game/common/frontend/sleeping_mobys.h"
 #include "game/common/frontend/tick_picture.h"
@@ -517,9 +518,8 @@ struct State {
     std::optional<int> pictures_ready;
     // The next window frame's number.
     std::uint64_t index = 0;
-    // Every image the game sent outside the display list, oldest first, the latest per
-    // rectangle: given again to each renderer made (use_level makes a new one per level).
-    std::vector<renderer::ImageUpload> images;
+    // Images sent outside the display list, kept for each renderer made by use_level.
+    ImageUploads images;
     // The camera the game's world renderers drew with this frame (world_drawn), if they ran.
     std::optional<host::GameState> world_camera;
     // ShrubProc's choice read with that camera ("Draw distance: Original"): the main menu's code
@@ -620,7 +620,7 @@ struct State {
     int skipped = 0;
     // The producer retains the latest captured scene for interpolation; jobs share its immutable storage.
     std::shared_ptr<Kept> kept = std::make_shared<Kept>();
-    std::optional<PreparedTick> prepared_tick;    // At most one owned next-frame CPU capture.
+    std::optional<PreparedTick> prepared_tick;  // At most one owned next-frame CPU capture.
     // The lists sent before the last one of a picture that spans its sends, as each was when it was
     // sent (keep_sent_list); empty for a picture of one list.
     TickDisplayList sent_lists;
@@ -628,10 +628,6 @@ struct State {
     std::shared_ptr<FramePresentation>
         pending_frame;  // Window-thread owned; worker writes its result.
     std::optional<renderer::Camera> presented_free_camera;  // For the queued debug readouts.
-    std::vector<renderer::ImageUpload>
-        pending_images;  // Game-thread uploads held until the worker finishes.
-    std::vector<renderer::ImageUpload>
-        images_after_list;       // Sent again a capture later (GameProfile::images_outlast_list).
     bool render_failed = false;  // A caught render error terminates the frontend cleanly.
 };
 

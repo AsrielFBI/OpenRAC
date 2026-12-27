@@ -13,6 +13,7 @@
 
 namespace {
 
+using openrac::frontend::background_splices;
 using openrac::frontend::kMenuSnapshotBytes;
 using openrac::frontend::kMostMenuGapTicks;
 using openrac::frontend::TickFacts;
@@ -40,6 +41,20 @@ TickFacts level_tick(std::uint32_t draws, std::size_t packets, std::size_t befor
     tick.has_picture = true;
 
     return tick;
+}
+
+// Checks that a preview draws over its background and under the rest of the menu.
+void test_mobys_keep_their_background() {
+    // A saved picture and a panel precede the model, with one label after it.
+    constexpr std::size_t kBackground = 2;
+    constexpr std::size_t kTotal = kBackground + 1;
+
+    CHECK(background_splices(kMobysOnly, kBackground, kTotal) == kBackground);
+    CHECK(background_splices(kMobysOnly, 0, kTotal) == 0);
+    CHECK(background_splices(kAllLayers, kBackground, kTotal) == kBackground);
+    CHECK(background_splices(0, kBackground, kTotal) == 0);
+    // A short recording ends before the split.
+    CHECK(background_splices(kMobysOnly, kBackground, 1) == 1);
 }
 
 // The vendor opening: four ticks without a world darken the picture shown, then the fly-in's first
@@ -199,7 +214,9 @@ void test_story_card_after_a_page_menu_is_drawn() {
 
 }  // namespace
 
+// Runs the background split and tick sequence checks.
 int main() {
+    test_mobys_keep_their_background();
     test_vendor_opening_keeps_the_picture();
     test_take_off_world_without_its_list_stands();
     test_menu_gap_stands_a_few_ticks();

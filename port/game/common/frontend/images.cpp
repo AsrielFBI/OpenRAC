@@ -62,14 +62,14 @@ void upload_image(
     image.height = height;
     image.data.assign(pixels.begin(), pixels.end());
     // A later image to the same rectangle replaces the earlier one.
-    std::erase_if(g->images, [&](const renderer::ImageUpload& old) {
+    std::erase_if(g->images.kept, [&](const renderer::ImageUpload& old) {
         return old.dbp == base && old.dpsm == psm && old.x == x && old.y == y && old.width == width
                && old.height == height;
     });
 
     // A frame being drawn holds the pool; the image waits for the render to finish.
     if (render_pending()) {
-        g->pending_images.push_back(image);
+        g->images.pending.push_back(image);
     } else if (g->render.renderer) {
         // With no frame in flight, the image goes to the pool at once.
         run_graphics([&] { g->render.renderer->textures().upload(image); });
@@ -77,10 +77,10 @@ void upload_image(
 
     // Some games draw the image again after the next display list; the profile keeps it for then.
     if (g->render.profile->images_outlast_list()) {
-        g->images_after_list.push_back(image);
+        g->images.after_list.push_back(image);
     }
 
-    g->images.push_back(std::move(image));
+    g->images.kept.push_back(std::move(image));
 }
 
 namespace {

@@ -3,14 +3,18 @@
 //
 // The 2D layer's game images (game/common/frontend/ui_images.h): 4-bit, 8-bit and 32-bit decodes,
 // the 256-colour palette's stored order, pixels in the chip's order, the content hash and the cache's
-// reuse.
+// reuse. A synthetic tile checks which uploads reach a new texture pool.
 #include <array>
 #include <cstdint>
 #include <vector>
 
 #include "game/common/frontend/game_image_sources.h"
+#include "game/common/frontend/image_uploads.h"
 #include "game/common/frontend/ui_images.h"
+#include "polaris/assets/textures/image_upload.h"
 #include "polaris/assets/textures/texture.h"
+#include "polaris/assets/textures/texture_pool.h"
+#include "polaris/features/direct/gs.h"
 #include "tests/check.h"
 
 namespace {
@@ -104,6 +108,7 @@ void test_pixels_in_blocks() {
 
     // As rows, the same bytes are another picture, under another hash.
     openrac_game_ui_image rows = image;
+
     rows.swizzled = OPENRAC_UI_SWIZZLED_PALETTE;
     CHECK(decode_ui_image(rows, pixels, palette).rgba[32] == 8);
     CHECK(
@@ -116,6 +121,7 @@ void test_pixels_in_blocks() {
     image.height = 32;
     image.bits = 4;
     std::vector<std::uint8_t> pairs(512, 0);
+
     pairs[0] = 0x21;
     const auto small =
         decode_ui_image(image, pairs, grey_palette<16>([](std::uint32_t i) { return i; }));
@@ -233,8 +239,52 @@ void test_kept_sources() {
     sources.clear();
 }
 
+// Checks that each restore supplies the boot tile to a fresh pool without repeating old tick work.
+void test_boot_upload_survives_restore() {
+    using openrac::frontend::RenderReset;
+    openrac::frontend::ImageUploads images;
+    openrac::renderer::ImageUpload tile;
+    openrac::renderer::gs::Tex0 texture{};
+
+    // An eight by eight white tile, four bytes per texel. TEX0 takes the log2 of each side.
+    tile.dbp = 1;
+    tile.width = 8;
+    tile.height = 8;
+    tile.data.assign(tile.width * tile.height * 4, 0xFF);
+    texture.tbp0 = tile.dbp;
+    texture.tbw = tile.dbw;
+    texture.psm = tile.dpsm;
+    texture.tw = 3;
+    texture.th = 3;
+    texture.tcc = true;
+    images.kept.push_back(tile);
+    // Deferred copies from the abandoned tick must never overwrite the tile.
+    tile.data.assign(tile.data.size(), 0);
+    images.pending.push_back(tile);
+    images.after_list.push_back(tile);
+
+    // A second restore needs the same bytes after the first pool is gone.
+    for (int restore = 0; restore < 2; ++restore) {
+        images.reset(RenderReset::Restore);
+        CHECK(images.pending.empty());
+        CHECK(images.after_list.empty());
+        openrac::renderer::TexturePool pool;
+
+        images.replay(pool);
+        const openrac::renderer::TextureHandle handle = pool.resolve(texture, {});
+
+        CHECK(handle != pool.placeholder());
+        CHECK(pool.image(handle).texel(0, 0) == 0xFFFF'FFFFu);  // Opaque white.
+    }
+
+    // Another program starts with none of this one's uploads.
+    images.reset(RenderReset::ReplaceProgram);
+    CHECK(images.kept.empty());
+}
+
 }  // namespace
 
+// Runs the image decoding, cache and upload checks.
 int main() {
     test_four_bits_low_nibble_first();
     test_eight_bits_stored_palette();
@@ -242,6 +292,7 @@ int main() {
     test_thirty_two_bits_and_short_input();
     test_cache_by_content();
     test_kept_sources();
+    test_boot_upload_survives_restore();
 
     return openrac::test::result();
 }

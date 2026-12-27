@@ -508,18 +508,18 @@ bool begin_capture(State& owner) {
     }
 
     // Deferred uploads belong to this frame, after the previous snapshot has finished.
-    if (owner.render.renderer && !owner.pending_images.empty()) {
+    if (owner.render.renderer && !owner.images.pending.empty()) {
         run_graphics([&] {
             // Each image the last tick sent goes to the renderer before this one changes the scene.
-            for (const auto& image : owner.pending_images) {
+            for (const auto& image : owner.images.pending) {
                 owner.render.renderer->textures().upload(image);
             }
         });
     }
 
     // What the game sent during the last tick goes again once that tick's list has been replayed.
-    owner.pending_images = std::move(owner.images_after_list);
-    owner.images_after_list.clear();
+    owner.images.pending = std::move(owner.images.after_list);
+    owner.images.after_list.clear();
 
     return read_window_events();
 }
@@ -911,6 +911,7 @@ bool frame(std::span<const std::uint8_t> ram, std::uint32_t chain, std::uint32_t
         g->world_camera.reset();
         g->world_under_menu = false;
     }
+
     auto prepared = std::exchange(g->prepared_tick, std::nullopt);
     std::optional<stats::Scope> part(std::in_place, "game state");
     host::GameState state = captured_state(ram, level, prepared);

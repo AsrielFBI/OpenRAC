@@ -37,6 +37,7 @@
 #include "frontend.h"
 #include "game/common/frontend/effect_material.h"
 #include "game/common/frontend/geometry.h"
+#include "game/common/frontend/image_uploads.h"
 #include "game/common/frontend/state.h"
 #include "game/common/mods.h"
 #include "openrac/game_host.h"
@@ -264,6 +265,7 @@ LevelSources level_sources(int wanted) {
 
     sources.dir = g->levels / std::format("level_{:02d}", wanted);
 #if defined(__ANDROID__)
+    // Enhanced keeps the original textures beside the level's lighting probes.
     if (renderer::enhanced_rendering_available() && !lighting::probe_root().empty()) {
         sources.original_texture_cache = lighting::probe_root() / sources.dir.filename()
                                          / renderer::original_texture_cache::kDirectory;
@@ -280,6 +282,7 @@ LevelSources level_sources(int wanted) {
     const char* edits =
         openrac_game_scene_dir != nullptr ? openrac_game_scene_dir : openrac_game_mods_dir;
 
+    // Without an edit folder the level uses its own placements.
     if (edits != nullptr) {
         sources.edited =
             std::filesystem::path(edits) / std::format("level_{:02d}", wanted) / "placements.json";
@@ -559,7 +562,9 @@ gaddr occlusion_in_ram() {
 
 // Installs an imported model after applying its mod-owned options to its private scene copy.
 void install_visual_model(scene::LevelData& level, int id, std::uint32_t model) {
+    // A mod can supply a mesh alone or give it a style and pixels too.
     if (const auto definition = mods::visual_definition(id)) {
+        // The mesh is still usable when the options cannot be applied.
         if (!scene::visual_model::apply(level, model, definition->style, definition->pixels)) {
             log::warn("cannot apply visual definition {}", id);
         }
@@ -625,10 +630,7 @@ void use_level(int number) {
             g->render.renderer = std::make_unique<renderer::Renderer>();
             g->render.renderer->set_ambient_occlusion(std::make_unique<renderer::Gtao>());
 
-            // The GS memory as the game filled it before the first level.
-            for (const renderer::ImageUpload& image : g->images) {
-                g->render.renderer->textures().upload(image);
-            }
+            g->images.replay(g->render.renderer->textures());
         } else {
             g->render.renderer->clear_renderers();
             g->render.renderer->textures().clear_upscaled_texture_colours();
@@ -1089,26 +1091,32 @@ void use_level(int number) {
 
 namespace {
 
-// Joins the render in flight and drops the frames, images and renderers made from the game's
-// state before a savestate restore (savestate_restored).
-void forget_render_work() {
-    // Join any in-flight render before discarding its view of future guest state. use_level() will
-    // rebuild the scene and GPU renderers from the restored level on the next tick.
+// Drops the old tick's frames and renderers on a restore or a change of program.
+void forget_render_work(RenderReset reason) {
+    // The worker owns the scene and texture pool until its last job finishes.
     g->render_worker.reset();
     g->pending_frame.reset();
     g->prepared_tick.reset();
-    g->pending_images.clear();
-    g->images_after_list.clear();
-    g->images.clear();
+    g->images.reset(reason);
     g->water_impulses.clear();
     g->kept = std::make_shared<Kept>();
-    g->render.scene.release();
-    g->render.renderer.reset();
 
     // The temporal pass, when there is one, forgets the frames before the restore.
     if (g->render.temporal) {
         g->render.temporal->reset();
     }
+
+    // Skipped ticks borrow the HUD from the renderer until it goes away.
+    g->hud = nullptr;
+
+    // A restore before the first level may have uploads but no renderer yet.
+    // The renderer's destructor leaves its GPU objects for release().
+    if (g->render.renderer) {
+        g->render.renderer->release();
+        g->render.renderer.reset();
+    }
+
+    g->render.scene.release();
 }
 
 // Drops the level, its scene and what the frames gathered from it, so use_level makes them again
@@ -1174,7 +1182,7 @@ void savestate_restored(std::uint64_t tick) {
         return;
     }
 
-    forget_render_work();
+    forget_render_work(RenderReset::Restore);
     forget_level(tick);
     forget_frame_pictures();
     g_route = {};
@@ -1190,7 +1198,7 @@ void program_replaced(std::uint64_t tick) {
         return;
     }
 
-    forget_render_work();
+    forget_render_work(RenderReset::ReplaceProgram);
     forget_level(tick);
     forget_frame_pictures();
 }

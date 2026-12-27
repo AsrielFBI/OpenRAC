@@ -10,6 +10,7 @@
 // a step of 3 for the GPU's rounding.
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -17,10 +18,12 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "check.h"
 #include "common/breadcrumbs.h"
+#include "game/common/frontend/tick_picture.h"
 #include "polaris/core/framebuffer.h"
 #include "polaris/core/renderer.h"
 #include "polaris/features/direct/direct.h"
@@ -515,6 +518,65 @@ void test_a_views_depth_is_kept(Renderer& renderer, FrameBuffer& frame) {
     effects.release();
 }
 
+// Checks that a menu background reaches both edges behind a preview and the label stays on top.
+void test_wide_preview(FrameBuffer& frame) {
+    Renderer renderer;
+    auto hud = std::make_unique<DirectRenderer>("hud", Bucket::Hud);
+    std::string error;
+
+    CHECK(renderer.add(std::make_unique<DirectBackground>(*hud), error));
+    CHECK(renderer.add(std::move(hud), error));
+    CHECK(renderer.init(error));
+    UiFrame menu;
+
+    // A red band through the middle with blue pieces wholly outside the 4:3 picture.
+    menu.quad(flat_rect({0, 128}, {kWidth, 320}, 0x8000'00FFu));
+    menu.quad(flat_rect({-kWidth, 128}, {0, 320}, 0x80FF'0000u));
+    menu.quad(flat_rect({kWidth, 128}, {2 * kWidth, 320}, 0x80FF'0000u));
+    const std::size_t split = menu.splices.size();
+
+    // A white label across the centre of the preview.
+    menu.quad(flat_rect({248, 216}, {264, 232}, 0x80FF'FFFFu));
+    FrameInput input = input_of(menu);
+    // The preview draws only the moby bucket between the band and the label.
+    constexpr std::uint32_t kMobysOnly = 1u << static_cast<unsigned>(Bucket::Mobys);
+
+    input.splices_before_world =
+        openrac::frontend::background_splices(kMobysOnly, split, menu.splices.size());
+    // The renderer calls this on its thread to draw a green square in the model's place.
+    input.passes.at(AfterWorld::ModDrawing) = [](const RenderTarget&) {
+        gpu::keep_inside(gpu::Rect{224, 192, 64, 64});
+        gpu::clear({.colour = {{0, 1, 0, 1}}});
+    };
+
+    // A 4:3 picture is 12 units wide at the same height as 16:9, 21:9 and 32:9.
+    for (const float width : {16.0f, 21.0f, 32.0f}) {
+        RenderTarget target{frame.id(), kWidth, kHeight, 12.0f / width};
+
+        // Both HUD placements must fill the window.
+        for (const bool edges : {true, false}) {
+            target.wide_2d = edges;
+            renderer.render(input, target);
+            const Pixels pixels{frame.read_rgba()};
+            // The band and its side pieces in readback RGB order.
+            constexpr std::array<std::uint32_t, 3> kRed{0xFF, 0, 0};
+            constexpr std::array<std::uint32_t, 3> kBlue{0, 0, 0xFF};
+
+            // Only the HUD at the edges shows the blue pieces over the full-width red band.
+            const auto& edge = edges ? kBlue : kRed;
+
+            CHECK(close(pixels.at(0, 224), edge, 0, 224));
+            CHECK(close(pixels.at(kWidth - 1, 224), edge, kWidth - 1, 224));
+            // Red inside the picture, green beside the label and white at the centre.
+            CHECK(close(pixels.at(200, 224), kRed, 200, 224));
+            CHECK(close(pixels.at(272, 224), {0, 0xFF, 0}, 272, 224));
+            CHECK(close(pixels.at(256, 224), {0xFF, 0xFF, 0xFF}, 256, 224));
+        }
+    }
+
+    renderer.release();
+}
+
 // Checks tiles over each picture width, both covering the whole window and not.
 void test_widescreen_tiles() {
     Renderer renderer;
@@ -573,6 +635,7 @@ int main() {
     test_window_edge(renderer);
     test_a_screen_effects_depth_is_kept(renderer, frame);
     test_a_views_depth_is_kept(renderer, frame);
+    test_wide_preview(frame);
     test_widescreen_tiles();
 
     frame.release();
