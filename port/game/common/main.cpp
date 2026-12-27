@@ -366,6 +366,7 @@ int openrac_game_direct_start = 0;
 void (*openrac_game_on_frame)(unsigned frame) = nullptr;
 int (*openrac_game_bolts)(void) = nullptr;
 int (*openrac_game_presence)(char* out, int size) = nullptr;
+int (*openrac_game_program_level)(void) = nullptr;
 int (*openrac_game_skip_buttons)(void) = nullptr;
 void (*openrac_game_skip)(void) = nullptr;
 int (*openrac_game_flight)(void) = nullptr;
@@ -625,7 +626,7 @@ void load_mods() {
     }
 #endif
 
-    host.loaded_level = openrac_game_loaded_overlay;
+    host.loaded_level = openrac_game_loaded_level;
     host.pad_hook = &openrac_game_pad_report_hook;
     host.scripts = openrac_game_script_binding();  // generated (sdk/tools/gen_binding.py), or none
     host.input = mod_input;
@@ -1405,6 +1406,7 @@ bool set_up_frontend() {
     // until the moby pool was full.
     scene::set_moby_anim_fields(host::game_profile(openrac_game.id).moby_anim_fields());
     scene::set_moby_layer_records(host::game_profile(openrac_game.id).moby_layer_records());
+    scene::set_moby_built_joints(host::game_profile(openrac_game.id).moby_built_joints());
     // The port's own region, which a mod's enemy copies keep their larger pvars in: their joint
     // modifiers and pose layers are read there, not at the RAM address its bits would mask to.
     scene::set_port_memory(GUEST_PORT, runtime::Memory::get().bytes(GUEST_PORT, GUEST_PORT_SIZE));

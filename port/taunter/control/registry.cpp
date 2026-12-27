@@ -538,8 +538,8 @@ void Registry::forget_heard() {
 
 // ---- Save states ----
 
-bool Registry::save_snapshot(std::span<std::uint8_t> output) {
-    Snapshot snapshot{
+Snapshot Registry::snapshot() const {
+    Snapshot saved{
         .next_bank = m_next_bank,
         .next_sound = m_next_sound,
         .group_volumes = m_group_volumes,
@@ -548,23 +548,33 @@ bool Registry::save_snapshot(std::span<std::uint8_t> output) {
 
     // Every bank's own file, as the game gave it.
     for (const auto& [handle, record] : m_banks) {
-        snapshot.banks.push_back({handle, record.bank->file()});
+        saved.banks.push_back({handle, record.bank->file()});
     }
 
-    return write_snapshot(snapshot, output);
+    return saved;
+}
+
+bool Registry::save_snapshot(std::span<std::uint8_t> output) {
+    return write_snapshot(snapshot(), output);
 }
 
 bool Registry::load_snapshot(
     std::span<const std::uint8_t> input,
     const std::function<std::unique_ptr<LoadedBank>(std::span<const std::uint8_t>)>& make_bank
 ) {
-    const std::optional<Snapshot> snapshot = read_snapshot(input);
+    const auto saved = read_snapshot(input);
 
+    return saved && restore(*saved, make_bank);
+}
+
+bool Registry::restore(
+    const Snapshot& saved,
+    const std::function<std::unique_ptr<LoadedBank>(std::span<const std::uint8_t>)>& make_bank
+) {
     read_events();
 
     // Damaged, or more than there is room for beside what the mixer still has.
-    if (!snapshot || snapshot->banks.size() > kBankSlots
-        || snapshot->banks.size() > kMostLent - m_lent.size()) {
+    if (saved.banks.size() > kBankSlots || saved.banks.size() > kMostLent - m_lent.size()) {
         return false;
     }
 
@@ -572,7 +582,7 @@ bool Registry::load_snapshot(
 
     // Every bank is made before anything changes, so that one that is none leaves all as it was. In the
     // snapshot's order.
-    for (const SnapshotBank& bank : snapshot->banks) {
+    for (const SnapshotBank& bank : saved.banks) {
         // The maker has said why.
         if (banks.emplace_back(make_bank(bank.file)) == nullptr) {
             return false;
@@ -587,15 +597,15 @@ bool Registry::load_snapshot(
 
     // Each at its own handle: the game's memory holds it.
     for (std::size_t i = 0; i < banks.size(); ++i) {
-        lend_bank(snapshot->banks[i].handle, std::move(banks[i]));
+        lend_bank(saved.banks[i].handle, std::move(banks[i]));
     }
 
-    m_next_bank = snapshot->next_bank;
-    m_next_sound = snapshot->next_sound;
+    m_next_bank = saved.next_bank;
+    m_next_sound = saved.next_sound;
 
     // The volumes as saved, and the reverb and the duckers as they are now, which a snapshot does not hold.
     for (std::size_t group = 0; group < kVolumeGroups; ++group) {
-        set_group_volume(group, snapshot->group_volumes[group]);
+        set_group_volume(group, saved.group_volumes[group]);
     }
 
     // The mixer has none after the Reset, and no ducker.

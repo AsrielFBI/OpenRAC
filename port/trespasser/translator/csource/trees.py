@@ -133,8 +133,10 @@ def read_batch(command: list[str], root: Path, rels: list[str], use) -> None:
         return
     text = out.decode("utf-8", "replace")
     del out
+    # The compiler proper has a -D's name apart from it.
+    continued = clangast.SHARED_VU0.removeprefix("-D") in command
     for rel, ast in _documents(text, rels):
-        unit = clangast.finish(root, rel, ast)
+        unit = clangast.finish(root, rel, ast, continued=continued)
         if unit is not None:
             use(rel, unit)
 

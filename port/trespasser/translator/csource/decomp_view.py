@@ -4,7 +4,8 @@
 
 rac2-decomp and rac3-decomp give their files readable names and keep where each one's code is as its
 key (config/file_names.tsv); rac3-decomp's functions and data have theirs in config/names.tsv (rac2's
-are C macros, include/names.h, which hostgen reads as "aliases"). hostgen and the port's tables go by
+are C macros, include/names.h, which hostgen reads as "aliases"). rac4-decomp has both tables, and
+macros (include/names/): rac4_view.by_address takes them out. hostgen and the port's tables go by
 the keys: a level file's says which level it is for, and they stay the same when a readable name
 changes. address_view makes a copy of the checkout with them put back.
 
@@ -31,9 +32,10 @@ from openrac_common import files  # noqa: E402
 
 sys.path.insert(0, str(next(p for p in Path(__file__).resolve().parents if p.name == "trespasser")))
 from translator import reuse  # noqa: E402
+from translator.csource import rac4_view  # noqa: E402
 
 # The games whose decompilation names its files.
-GAMES = ("rac2", "rac3")
+GAMES = ("rac2", "rac3", "rac4")
 # The generated folders, which hold no C of the decompilation: the copy points at them.
 LINKED = ("asm", "baserom", "build")
 # A file the levels share says which level its addresses are of by its key only.
@@ -46,6 +48,8 @@ def address_paths(source: Path) -> dict[str, str]:
     """Each source file named for what it holds -> the path its address gives it. A checkout from
     before the files had names has none."""
     table = source / "config/file_names.tsv"
+    if rac4_view.is_rac4(source):
+        return rac4_view.present_paths(source)
     if not table.is_file():
         return {}
     out = {}
@@ -72,15 +76,6 @@ def address_paths(source: Path) -> dict[str, str]:
     return out
 
 
-def _link_folder(folder: Path, link: Path) -> None:
-    """LINK leads to FOLDER: a junction on Windows, where a symbolic link needs a privilege."""
-    if sys.platform == "win32":
-        import _winapi
-        _winapi.CreateJunction(str(folder), str(link))
-    else:
-        link.symlink_to(folder, target_is_directory=True)
-
-
 def _exporter(source: Path) -> Path:
     """The decompilation's own tool that puts its names back (rac3-decomp's)."""
     return source / "tools/rename.py"
@@ -89,6 +84,9 @@ def _exporter(source: Path) -> Path:
 def _export_names(source: Path, folder: Path) -> None:
     """Write the files whose names the decompilation can put back to addresses under FOLDER."""
     folder.mkdir()
+    if rac4_view.is_rac4(source):
+        rac4_view.export(source, folder)
+        return
     exporter = _exporter(source)
     if exporter.is_file():
         # The decompilation's own exporter: only it knows which spellings are a program's and which
@@ -104,7 +102,8 @@ def _exported_names(source: Path, folder: Path) -> Path:
     """What _export_names writes for SOURCE, kept under KEPT for as long as its files hold what they do: the
     exporter took half a minute of each translation. FOLDER: where to write it for a decompilation without an
     exporter. One that nothing used for a day goes when the next is written. Its files are not to be changed."""
-    if not _exporter(source).is_file():
+    # Deadlocked's export also depends on the port's corrections, outside the checkout hashed below.
+    if rac4_view.is_rac4(source) or not _exporter(source).is_file():
         _export_names(source, folder)
         return folder
     paths = sorted(str(p) for top in source.iterdir() if not top.name.startswith(".") and top.name not in LINKED
@@ -141,9 +140,14 @@ def address_view(source: Path, game: str) -> Iterator[Path]:
     """A read-only copy of GAME's checkout with every file and name spelled by its address, for as
     long as the context lasts. The checkout itself for a game that has no names, and for a commit
     from before it had them."""
-    named = _exporter(source).is_file() or (source / "config/file_names.tsv").is_file()
+    named = (_exporter(source).is_file() or (source / "config/file_names.tsv").is_file()
+             or rac4_view.is_rac4(source))
     if game not in GAMES or not named:
         yield source
+        return
+    if rac4_view.has_names(source):
+        with rac4_view.by_address(source) as plain, address_view(plain, game) as view:
+            yield view
         return
     with tempfile.TemporaryDirectory(prefix=f"{game}-addresses-") as directory:
         exported, view = _exported_names(source, Path(directory) / "exported"), Path(directory) / "view"
@@ -155,13 +159,18 @@ def address_view(source: Path, game: str) -> Iterator[Path]:
             if top.name.startswith("."):
                 continue
             if top.is_dir() and top.name in LINKED:
-                _link_folder(top.resolve(), view / top.name)
+                files.link_folder(top.resolve(), view / top.name)
                 continue
             for path in sorted(top.rglob("*")) if top.is_dir() else [top]:
                 if path.is_file():
                     rel = path.relative_to(source).as_posix()
                     changed, copy = exported / rel, view / moved.get(rel, rel)
                     links.append((changed if changed.is_file() else path, copy))
+        # What the exporter adds beside the decompilation's own files (rac4_view.EXECUTABLE).
+        for path in exported.rglob("*"):
+            rel = path.relative_to(exported)
+            if path.is_file() and not (source / rel).exists():
+                links.append((path, view / rel))
         files.link_all(links)
         yield view
 

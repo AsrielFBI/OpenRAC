@@ -28,12 +28,21 @@ struct GameDistanceTies {
     const host::DrawDistanceList* listed = nullptr;  // The listed classes; null for none.
 };
 
+// Where a game keeps two of the words the capture reads, from the word that points at the ties'
+// records.
+struct SceneryLayout {
+    std::uint32_t tie_cap_after = 0x48;   // the ties' cap (GameProfile::tie_cap_after_records)
+    std::uint32_t terrain_before = 0x44;  // the terrain (GameProfile::terrain_before_tie_records)
+    // The table of the ties' classes (GameProfile::tie_class_table); 0: neither the ties'
+    // occlusion words nor their near faces are read.
+    std::uint32_t tie_classes = 0;
+};
+
 // Reads records on the capture thread; `words` names matrix and record-pointer globals from
 // the game profile, `counts` is how many ties and shrubs the game holds, and
 // `scale` is zero for unlimited.
 // `words_level`: the level whose program the words are named in (GameProfile::
-// scenery_matrices_level), -1 the executable's; `tie_cap_after`: the ties' cap past the records'
-// word (GameProfile::tie_cap_after_records); `game_distance`: the ties `scale` does not reach.
+// scenery_matrices_level), -1 the executable's; `game_distance`: the ties `scale` does not reach.
 CapturedScenery capture_scenery(
     std::span<const std::uint8_t> ram,
     const std::array<std::uint32_t, 4>& words,
@@ -41,7 +50,7 @@ CapturedScenery capture_scenery(
     float scale,
     const std::array<std::size_t, 2>& counts,
     int words_level = -1,
-    std::uint32_t tie_cap_after = 0x48,
+    const SceneryLayout& layout = {},
     const GameDistanceTies& game_distance = {}
 );
 

@@ -77,7 +77,7 @@ pub struct SaveSlotInfo {
 
 /// A save of a party's, in the co-op folder beside the game's (`<game's folder>-coop`). The game
 /// writes these while a party plays, never the player's own slots (port/game/common/lib/mc.c); they
-/// are started from the game's Multiplayer pages, so this list only shows them.
+/// are started from the game's Multiplayer pages, and Deadlocked can edit one in place.
 #[derive(Debug, Clone, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub struct CoopSaveInfo {
@@ -394,7 +394,7 @@ fn decode_bcd(byte: u8) -> Option<u32> {
 
 /// The save's clock (record 4): the console clock as sceCdReadClock gives it, BCD
 /// `stat, second, minute, hour, pad, day, month, year`. None when unset or invalid.
-fn parse_save_clock(clock: &[u8]) -> Option<String> {
+pub(crate) fn parse_save_clock(clock: &[u8]) -> Option<String> {
     if clock.len() < 8 || clock.iter().all(|&b| b == 0) {
         return None;
     }
@@ -539,6 +539,38 @@ fn is_rac3(serial: &str) -> bool {
     serial.contains("524.56") || serial.contains("973.53")
 }
 
+/// Deadlocked's story levels by level number: the planets of the game's own list, whose texts come
+/// in the levels' order on the disc (NTSC-U and PAL; 3, 9 and 12 were cut from the game). A save
+/// resumes on one of them, or on its split-screen copy ([`rac4_planet`]).
+pub const RAC4_PLANETS: &[(u32, &str)] = &[
+    (1, "DreadZone Station"),
+    (2, "Catacrom Four"),
+    (4, "Sarathos"),
+    (5, "Kronos"),
+    (6, "Shaar"),
+    (7, "The Valix Belt"),
+    (8, "Orxon"),
+    (10, "Planet Torval"),
+    (11, "Stygia"),
+    (13, "Maraxus"),
+    (14, "Ghost Station"),
+    (15, "DreadZone Station Interior"),
+];
+
+/// Deadlocked's planet for level `level`: a story level (1 to 15), or its copy for two players on
+/// one screen, numbered 20 more (21 to 35), which is the same planet to a player.
+pub fn rac4_planet(level: u32) -> Option<&'static str> {
+    let story = if (21..=35).contains(&level) { level - 20 } else { level };
+    RAC4_PLANETS.iter().find(|(id, _)| *id == story).map(|(_, name)| *name)
+}
+
+/// Whether `serial` is a Deadlocked disc: NTSC-U (`SCUS_974.65`) or PAL (`SCES_532.85`). Both
+/// programs' save tables put the level in record 0, the bolts first in record 39 and the clock in
+/// record 4, as Up Your Arsenal's do (port/game/rac4-ntsc/host/save_format.h).
+fn is_rac4(serial: &str) -> bool {
+    serial.contains("974.65") || serial.contains("532.85")
+}
+
 /// Whether `serial` is a Going Commando disc, whose save records the launcher reads: v1.01 and
 /// v2.00 (`SCUS_972.68`) and the PAL release (`SCES_516.07`), whose save tables are the same
 /// (`save_edit_rac2::edits_serial`).
@@ -546,11 +578,11 @@ fn is_rac2(serial: &str) -> bool {
     serial.contains("972.68") || serial.contains("516.07")
 }
 
-/// How many save slots the game on `serial` has: Going Commando and Up Your Arsenal have four
+/// How many save slots the game on `serial` has: Going Commando and the games after it have four
 /// (`save0.bin` to `save3.bin`), Ratchet & Clank five. Other games: five, until their saves are
 /// known.
 pub fn slot_count(serial: &str) -> usize {
-    if is_rac2(serial) || is_rac3(serial) {
+    if is_rac2(serial) || is_rac3(serial) || is_rac4(serial) {
         4
     } else {
         5
@@ -560,6 +592,11 @@ pub fn slot_count(serial: &str) -> usize {
 pub fn get_planet_name(serial: &str, planet_id: u32) -> Option<String> {
     if serial.contains("509.16") || serial.contains("971.99") || serial.contains("150.37") {
         if let Some(&name) = RAC1_PLANETS.get(planet_id as usize) {
+            return Some(name.to_string());
+        }
+    }
+    if is_rac4(serial) {
+        if let Some(name) = rac4_planet(planet_id) {
             return Some(name.to_string());
         }
     }
@@ -579,7 +616,7 @@ pub fn get_planet_name(serial: &str, planet_id: u32) -> Option<String> {
 /// The save record whose first word is the bolt count: Ratchet & Clank's 1 (gBolts); Going
 /// Commando's 39 (its global save table at 0x00256138 puts g_boltCount, 0x001A79F8, there).
 fn bolts_record(serial: &str) -> i32 {
-    if is_rac2(serial) || is_rac3(serial) {
+    if is_rac2(serial) || is_rac3(serial) || is_rac4(serial) {
         39
     } else {
         1
@@ -645,6 +682,14 @@ pub fn inspect_saves(serial: &str) -> GameSaveStatus {
     inspect_card(&get_memcard_dir(serial), serial)
 }
 
+/// Match the editor even on a card with a second game's folder or only a party folder.
+fn slot_folder(card: &Path, serial: &str) -> Option<PathBuf> {
+    if crate::save_edit_rac4::edits_serial(serial) {
+        return crate::save_transfer::card_folder_name(serial).map(|name| card.join(name));
+    }
+    find_game_folder(card)
+}
+
 /// The card at `card_dir`: its slots, its title and its backups.
 fn inspect_card(card_dir: &Path, serial: &str) -> GameSaveStatus {
     let exists = card_dir.is_dir();
@@ -658,8 +703,9 @@ fn inspect_card(card_dir: &Path, serial: &str) -> GameSaveStatus {
         // The game's own folder inside the serial directory (e.g. BESCES-50916RATCHET): the
         // one the save editor opens, so the list of slots and the editor never show
         // different saves of the same card.
-        game_folder_name =
-            find_game_folder(card_dir).and_then(|p| p.file_name().map(|n| n.to_string_lossy().to_string()));
+        game_folder_name = slot_folder(card_dir, serial)
+            .filter(|p| p.is_dir())
+            .and_then(|p| p.file_name().map(|n| n.to_string_lossy().to_string()));
 
         // The backups on the card.
         if let Ok(entries) = fs::read_dir(card_dir) {
@@ -748,7 +794,8 @@ fn inspect_card(card_dir: &Path, serial: &str) -> GameSaveStatus {
                         && !is_empty
                         && (crate::save_edit::edits_serial(serial)
                             || crate::save_edit_rac2::edits_serial(serial)
-                            || crate::save_edit_rac3::edits_serial(serial)),
+                            || crate::save_edit_rac3::edits_serial(serial)
+                            || crate::save_edit_rac4::edits_serial(serial)),
                     mods: if exists && !is_empty { save_mods(&save_path) } else { None },
                 });
             }
@@ -771,7 +818,7 @@ fn inspect_card(card_dir: &Path, serial: &str) -> GameSaveStatus {
 }
 
 /// What ends the name of a card's co-op folder.
-const COOP_FOLDER_SUFFIX: &str = "-coop";
+pub(crate) const COOP_FOLDER_SUFFIX: &str = "-coop";
 
 /// The host named in the note beside a co-op save: a `host=` line.
 fn coop_host(save_path: &Path) -> Option<String> {
@@ -785,7 +832,7 @@ fn coop_host(save_path: &Path) -> Option<String> {
 fn coop_saves(card_dir: &Path, serial: &str) -> Vec<CoopSaveInfo> {
     // The game's own folder's: <game>-coop beside it, as mc.c names it, not any folder ending so.
     // A card with a party's saves and none of the player's has only that folder.
-    let folder = match find_game_folder(card_dir) {
+    let folder = match slot_folder(card_dir, serial) {
         Some(game) => {
             let mut name = game.file_name().unwrap_or_default().to_os_string();
             name.push(COOP_FOLDER_SUFFIX);
@@ -856,7 +903,7 @@ pub fn find_game_folder(card_dir: &Path) -> Option<PathBuf> {
 /// Whether `name` is the name of a backup on a card: one folder of its own, named
 /// `.backup_...`. A name with a path in it (an absolute path, `..`, a separator) is not:
 /// it would name something outside the card.
-fn is_backup_name(name: &str) -> bool {
+pub(crate) fn is_backup_name(name: &str) -> bool {
     let mut parts = Path::new(name).components();
     let one_folder = matches!(parts.next(), Some(std::path::Component::Normal(_))) && parts.next().is_none();
     one_folder && name.starts_with(".backup_")
@@ -1281,6 +1328,29 @@ mod tests {
     }
 
     #[test]
+    fn deadlocked_lists_the_same_personal_and_party_slots_it_edits() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let serial = "SCUS_974.65";
+        let clock = [0, 0x30, 0x15, 0x14, 0, 0x25, 0x12, 0x26];
+        let data = save(&[(0, &1u32.to_le_bytes()), (39, &[0; 60]), (4, &clock)]);
+        fs::create_dir(root.join("Another game")).unwrap();
+        let party = root.join("BASCUS-97465RATCHET-coop");
+        fs::create_dir(&party).unwrap();
+        fs::write(party.join("save2.bin"), &data).unwrap();
+        let status = inspect_card(root, serial);
+        assert!(status.slots.is_empty());
+        assert_eq!(status.coop_saves[0].slot_index, 2);
+        let personal = root.join("BASCUS-97465RATCHET");
+        fs::create_dir(&personal).unwrap();
+        fs::write(personal.join("save0.bin"), &data).unwrap();
+        let status = inspect_card(root, serial);
+        assert!(status.slots[0].editable);
+        assert!(!status.slots[1].editable);
+        assert_eq!(status.coop_saves[0].slot_index, 2);
+    }
+
+    #[test]
     fn reads_planet_bolts_and_clock() {
         let clock = [0x00, 0x14, 0x14, 0x23, 0x00, 0x10, 0x10, 0x26];
         let data = save(&[(0, &3u32.to_le_bytes()), (1, &1234u32.to_le_bytes()), (4, &clock)]);
@@ -1331,6 +1401,25 @@ mod tests {
         assert_eq!(get_planet_name("SCES_524.56", 1).as_deref(), Some("Veldin"));
         assert_eq!(get_planet_name("SCES_524.56", 24).as_deref(), Some("Insomniac Museum"));
         assert_eq!(get_planet_name("SCES_524.56", 15).as_deref(), Some("Planet #15"));
+    }
+
+    /// A Deadlocked save holds the same records at both discs' sizes (their tables at 0x003D80F0,
+    /// NTSC-U); a two-player save names the same planet.
+    #[test]
+    fn reads_deadlockeds_planet_and_bolts() {
+        let mut progress = [0u8; 60];
+        progress[..4].copy_from_slice(&54321u32.to_le_bytes());
+        let clock = [0x00, 0x30, 0x15, 0x14, 0x00, 0x25, 0x12, 0x26];
+        for (serial, level) in [("SCUS_974.65", 5u32), ("SCES_532.85", 25)] {
+            let data = save(&[(0, &level.to_le_bytes()), (39, &progress), (3, &3600u32.to_le_bytes()), (4, &clock)]);
+            let g = parse_save_gameplay_info(&data, bolts_record(serial));
+            assert_eq!((g.planet_id, g.bolts), (Some(level), Some(54321)), "{serial}");
+            assert_eq!(g.timestamp.as_deref(), Some("2026-12-25 14:15:30"));
+            assert_eq!(get_planet_name(serial, level).as_deref(), Some("Kronos"));
+        }
+        for cut in [0, 3, 9, 12, 16, 20, 23, 36, 41] {
+            assert_eq!(rac4_planet(cut), None, "level {cut}");
+        }
     }
 
     #[test]
@@ -1495,6 +1584,8 @@ mod tests {
             ("SCES_516.07", "BESCES-51607RATCHET", 4),
             ("SCES_524.56", "BESCES-52456RATCHET", 4),
             ("SCUS_973.53", "BASCUS-97353RATCHET", 4),
+            ("SCUS_974.65", "BASCUS-97465RATCHET", 4),
+            ("SCES_532.85", "BESCES-53285RATCHET", 4),
         ] {
             let card = tempfile::tempdir().unwrap();
             fs::create_dir_all(card.path().join(folder)).unwrap();

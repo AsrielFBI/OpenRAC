@@ -73,6 +73,10 @@ bool hidden(Format format) {
 }
 }  // namespace
 
+bool buffer_filled(unsigned name) {
+    return ready() && backend().buffer_filled(name);
+}
+
 Limits limits() {
     // Nothing can be asked without a device.
     if (!ready()) {

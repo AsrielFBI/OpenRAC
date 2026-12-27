@@ -92,6 +92,8 @@ private:
     struct Stream {
         StreamVoice voice;          // What it plays.
         std::int32_t volume = 0;    // 0x400 is the recording's own.
+        int pan = 0;                // Degrees from the middle.
+        bool one_voice = false;     // Mono, on a single voice.
         double level = 1.0;         // What the library's rules leave of it.
         std::size_t group = 0;      // Its volume group.
         bool paused = false;        // By the game.
@@ -129,6 +131,7 @@ private:
     void forget(std::size_t slot) noexcept;
 
     Mixer& m_mixer;                              // The engine's.
+    bool m_mono = false;                         // The third library's playback mode.
     const LibraryRules m_rules;                  // The game's library's.
     HeardLink m_heard;                           // What is heard, for m_sync.
     SceneSync m_sync;                            // The locked ones' tempo.

@@ -50,7 +50,10 @@ void StreamPlayer::act(const Action& action, std::int64_t frame) noexcept {
     } else if (const auto* set = std::get_if<SetStreamVolume>(&action)) {
         if (Stream* const stream = find(set->stream, set->slot)) {
             stream->volume = set->volume;
+            stream->pan = wrap_degrees(set->pan);
         }
+    } else if (const auto* mode = std::get_if<SetMono>(&action)) {
+        m_mono = mode->mono;
     } else if (const auto* pause = std::get_if<PauseStream>(&action)) {
         if (Stream* const stream = find(pause->stream, pause->slot)) {
             stream->paused = pause->paused;
@@ -103,7 +106,15 @@ void StreamPlayer::play(const PlayStream& play) noexcept {
     Stream& stream = m_streams[play.slot];
 
     stream.volume = play.volume;
-    stream.level = double{m_rules.recording} * (play.one_voice ? m_rules.one_voice : 1.0f);
+    stream.pan = 0;
+    stream.one_voice = play.one_voice;
+    stream.level = m_rules.recording;
+
+    // Deadlocked places the channels of each track separately, including a pack's stereo WAV.
+    if (!m_rules.separate_volumes && play.one_voice) {
+        stream.level *= m_rules.one_voice;
+    }
+
     stream.group = play.group;
     stream.paused = play.paused;
     stream.group_paused = play.group_paused;
@@ -246,6 +257,10 @@ StreamLoudness StreamPlayer::loudness(const Stream& stream, std::size_t frames) 
         .eased_from = from,
         .eased_by = (m_gains[stream.group] - from) / static_cast<double>(m_block),
         .at = m_done,
+        .pan = stream.pan,
+        .place = m_rules.separate_volumes,
+        .mono = m_mono,
+        .one_voice = stream.one_voice,
     };
 
     // As nearly always. Not in the volume, whose changes the voice eases by itself.

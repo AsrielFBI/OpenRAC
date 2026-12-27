@@ -46,6 +46,12 @@ public:
 
     void stop_all() override {}
 
+    void stop_groups(std::uint32_t /*mask*/) override {}
+
+    void set_heard(std::uint32_t /*sound*/, std::int32_t /*volume*/) override {}
+
+    void set_mono(bool /*mono*/) override {}
+
     void set_group_volume(std::int32_t group, std::int32_t volume) override {
         volumes[static_cast<std::size_t>(group)] = volume;
     }

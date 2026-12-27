@@ -192,7 +192,9 @@ void target_end();
 // Cuts what follows to `rect` (null: the whole target).
 void scissor(const float* rect);
 // Records a screen effect over the target as drawn so far, at this point of the frame.
-void screen_effect(const openrac_screen_effect& effect);
+void screen_effect(std::span<const std::uint8_t> ram, const openrac_screen_effect& effect);
+// Adds the glow of what the world drew with an alpha above 0x80, 0x80 = all of it.
+void world_glow(std::uint32_t strength);
 // Keeps the last frame drawn with its world, before its 2D, as port picture `id`.
 void snapshot_world(std::uint32_t id);
 // How the textures of the water surface's strips that follow move.
@@ -211,6 +213,8 @@ void view_camera(std::span<const std::uint8_t> ram);
 void view_layers(unsigned layers);
 // Closes the view view_begin opened.
 void view_end();
+// While on, what is recorded is dropped (openrac_frame_mute).
+void mute(bool on);
 // How a game image (openrac_game_ui_image) becomes a decoded image: set by the 2D layer's image
 // cache (frontend/ui_images); until it is, items with an image are not recorded (the caller draws
 // its way) and picture_image draws nothing.
@@ -305,8 +309,8 @@ void set_tick(
     std::chrono::duration<double> late = std::chrono::duration<double>(0.0),
     std::chrono::duration<double> work = std::chrono::duration<double>(0.0)
 );
-// Returns whether frames are drawn between the ticks: not at the Original frame rate, at a rate as
-// fast as the game's tick (a 60 Hz display for a 60 Hz game), nor without a window.
+// Returns whether the window interpolates. At the Original frame rate it never does. At
+// exactly the tick rate, it only does when a split picture spans two ticks.
 bool interpolating();
 
 // Returns how long after a tick's end its picture is on the screen, about, for the sound to be in step with
@@ -369,11 +373,9 @@ bool show_picture(const std::uint8_t* rgba, int width, int height, float black);
 // Does nothing for a run the launcher did not start. Pushes the quit again when the window was closed.
 void play_intro();
 
-// A movie the game draws with its own list (openrac_game_play_movie_over) is playing: its ticks
-// start from a cleared frame and their 2D fills the movie's own box (frontend.cpp picture_box): the
-// movies are 16:9 pictures squeezed into the game's 4:3 frame, stretched back inside the picture the
-// player chose.
-void set_movie_playing(bool on);
+// A recorded movie starts each tick from a cleared frame. Its picture and 2D fill the same box
+// inside the player's picture. An anamorphic movie stretches back to 16:9 on a wide screen.
+void set_movie_playing(bool on, bool anamorphic = true);
 
 // Whether this tick wants the scene crop (openrac_game_scene_crop): the frame cuts the top and
 // bottom of the game's 4:3 view, where its letterbox bars would be, eased over

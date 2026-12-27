@@ -22,6 +22,8 @@ constexpr float kRecordingEnvelope = 16'383.0f / 32'767.0f;
 struct LibraryRules {
     // Whether the pan of a bank's sound is squared as its volumes are (volume.h).
     bool squares_pan = true;
+    // Deadlocked squares the tone, sound and master separately. The requested volume is linear.
+    bool separate_volumes = false;
     // The gain on every recording, and on a movie's sound.
     float recording = 1.0f;
     float movie = 1.0f;
@@ -50,6 +52,7 @@ constexpr LibraryRules rules_of(LibraryVersion version) noexcept {
             // Its recordings start with 0x88FF and 0x9FC6, whose first step is too small to hear; its movies as before.
             return {
                 .squares_pan = false,
+                .separate_volumes = true,
                 .movie = kRecordingEnvelope,
                 .one_voice = std::numbers::sqrt2_v<float> / 2.0f,
             };

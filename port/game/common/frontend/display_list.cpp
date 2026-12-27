@@ -374,12 +374,20 @@ struct ListDecoder {
         strip.previous_parent_position_only = previous_effect_parent_position_only;
         strip.before_mobys = r.liquid;
 
+        // A view's strip is turned to that view's camera, and drawn in it alone.
+        strip.view = view;
+
+        // The recorder's own list of views says it when there is one.
+        if (c.view < recording->views.size()) {
+            strip.view = recording->views[c.view].view + 1;
+            strip.owner = c.value;
+        }
+
         strip.cut = r.game_cut;
         strip.cut_matrix = r.cut;
         strip.frame_copy = r.frame_copy;
         strip.second_layer = r.second_layer;
         strip.tested = r.tested;
-        strip.view = view;
         strip.surface = surface;
         strip.uv_motion = uv_motion;
         // The two layers move by offsets of their own, their waves opposite ways.
@@ -652,30 +660,26 @@ struct ListDecoder {
         }
     }
 
-    // Reads the strips of the recording, and what they are drawn with, in the order of their calls.
-    // A strip recorded in a view of a split screen is that player's alone.
+    // Reads the strips of the recording, and what they are drawn with, in the order of their calls,
+    // and the mobys of lists of their own. A strip recorded in a view of a split screen is that
+    // player's alone; those before a view's mobys are drawn before them.
     void take_strips() {
-        // The commands that place something else are the caller's.
+        // Each command in call order; a view of a split screen has a world of its own.
         for (const renderer::FrameCommand& c : recording->commands) {
-            // NOLINTNEXTLINE(clang-diagnostic-switch-enum): the other commands say nothing of a strip
-            switch (c.op) {
-                case renderer::FrameOp::ViewBegin:
-                    view = c.index + 1;
-                    break;
-                case renderer::FrameOp::ViewEnd:
-                    view = 0;
-                    break;
-                case renderer::FrameOp::EffectParent:
-                case renderer::FrameOp::WaterSurface:
-                case renderer::FrameOp::WaterMotion:
-                case renderer::FrameOp::Strip:
-                    run_command(c);
-                    break;
-                // Not a strip's.
-                default:
-                    break;
+            // The view is the strips' until it ends.
+            if (c.op == renderer::FrameOp::ViewBegin) {
+                view = c.index + 1;
+            } else if (c.op == renderer::FrameOp::ViewEnd) {
+                mark_early_effects();
+                strips_at_world.reset();
+                strips_after_early_effects.reset();
+                view = 0;
+            } else {
+                run_command(c);
             }
         }
+
+        mark_early_effects();
     }
 
     // Walks the whole list into `decoded`.
@@ -729,8 +733,14 @@ void walk_display_list(
 void take_recorded_strips(const renderer::FrameRecording& recording, DecodedDisplayList& decoded) {
     const TickDisplayList none;
     ListDecoder decoder(none, &recording, decoded);
+    const std::array places{decoded.world_at, decoded.mobys_at, decoded.first_panel};
 
     decoder.take_strips();
+
+    // The commands say nothing of the places in the list: those are the caller's.
+    decoded.world_at = places[0];
+    decoded.mobys_at = places[1];
+    decoded.first_panel = places[2];
 }
 
 }  // namespace openrac::frontend

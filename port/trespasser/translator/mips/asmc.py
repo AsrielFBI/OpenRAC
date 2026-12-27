@@ -2323,8 +2323,10 @@ class Translator:
             if ins.rd == 0:
                 return []
             r, h = self.R(ins.rt), self.H(ins.rt)
-            return [f"{vf(ins.rd, 0)} = openrac_ee_f({r});", f"{vf(ins.rd, 1)} = openrac_ee_f({r} >> 32);",
-                    f"{vf(ins.rd, 2)} = openrac_ee_f({h});", f"{vf(ins.rd, 3)} = openrac_ee_f({h} >> 32);"]
+            # ($zero is written `0`, an int: shifted by 32 it is undefined, and Clang left the whole vector unset.)
+            upper = lambda x: "0" if x == "0" else f"{x} >> 32"  # noqa: E731
+            return [f"{vf(ins.rd, 0)} = openrac_ee_f({r});", f"{vf(ins.rd, 1)} = openrac_ee_f({upper(r)});",
+                    f"{vf(ins.rd, 2)} = openrac_ee_f({h});", f"{vf(ins.rd, 3)} = openrac_ee_f({upper(h)});"]
         if op == "cfc2":
             n = ins.rd
             if n < 16:
@@ -2378,6 +2380,15 @@ class Translator:
             if op.endswith("i"):
                 lines += step("+")
             return lines
+        if op in ("vrinit", "vrxor"):
+            # R holds 23 bits as a float from 1 to 2.
+            old = f"openrac_ee_bits({V}r) ^ " if op == "vrxor" else ""
+            return [f"{V}r = openrac_ee_f((({old}openrac_ee_bits({vf(fs, ins.bc & 3)})) & 0x7FFFFFu) | 0x3F800000u);"]
+        if op in ("vrnext", "vrget"):
+            # vrnext shifts them left by one, bit 4 xor bit 22 coming in; the fields named take R.
+            step = [f"{{ const openrac_u32 w_ = openrac_ee_bits({V}r); {V}r = openrac_ee_f((((w_ << 1) | "
+                    "((w_ >> 4 ^ w_ >> 22) & 1u)) & 0x7FFFFFu) | 0x3F800000u); }"] if op == "vrnext" else []
+            return step + ([f"{vf(ft, c)} = {V}r;" for c in comps] if ft != 0 else [])
         if op == "vclipw":
             return [f"openrac_vu0_clip({V[:-2]}, {vf(fs, 0)}, {vf(fs, 1)}, {vf(fs, 2)}, {vf(ft, 3)});"]
 

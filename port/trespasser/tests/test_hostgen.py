@@ -24,6 +24,7 @@ import tempfile
 import textwrap
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 HERE = Path(__file__).resolve().parent
@@ -151,7 +152,8 @@ class Translate(unittest.TestCase):
                 ["clang++" if cxx else "clang", *(["-x", "c"] if cxx else []), "-std=gnu11", "-O1", "-w",
                  "-fno-strict-aliasing", "-fwrapv", "-fsigned-char", *(cflags or []),
                  "-I", str(RUNTIME_INCLUDE), "-I", str(out), "-o", str(exe), *map(str, sources),
-                 *(["-x", "none", *flags[1:], *map(str, objects)] if cxx else [])],
+                 *(["-x", "none", *flags[1:], *map(str, objects)] if cxx else []),
+                 *(["-lm"] if sys.platform.startswith("linux") else [])],
                 capture_output=True, text=True)
             self.assertEqual(build.returncode, 0, build.stderr)
             run = subprocess.run([str(exe)], capture_output=True, text=True, timeout=30)
@@ -427,6 +429,37 @@ class Translate(unittest.TestCase):
         out = self.run_program(files, config={"unpassed_registers": True,
                                               "params_from_declarations": ["func_00100040"]})
         self.assertEqual(out, ["42"])
+
+    def test_a_wrapped_function_hands_its_callers_arguments_to_a_pointer(self):
+        # Deadlocked draws a widget with `element->draw(element, opacity)`, its callers' rectangle still in $a1
+        # (func_0050C2B0): the bytes match, and every frame of the menus was drawn with a rectangle of zeros. The
+        # port wraps the function; named in extra_params, it takes the rectangle after its own parameters and
+        # hands it on.
+        files = {"a.c": """
+            typedef struct W { void (*draw)(struct W *, float); } W;
+            void func_00100000(W *w, int rect, int arg, float opacity) { test_print(rect + arg + (int)opacity); }
+            void func_00100100(W *w, float opacity) { w->draw(w, opacity * 2.0f); }
+        """, "b.c": """
+            extern void func_00100000(void *w, int rect, int arg, float opacity);
+            extern void func_00100100(void *w, int rect, int arg, float opacity);
+            int test_main(void) {
+                *(int *)0x00200000 = (int)func_00100000;
+                func_00100100((void *)0x00200000, 40, 300, 1.0f);
+                return 0;
+            }
+        """}
+        out = self.run_program(
+            files, config={"unpassed_registers": True, "libraries": "libraries.tsv",
+                           "params_from_declarations": ["func_00100100"],
+                           "extra_params": {"func_00100100": ["int", "int"]}},
+            extra_files={"libraries.tsv": "func_00100100\tgame\tDraw\twrap\n"},
+            host_c="""
+            void func_00100100__game(gaddr w, float opacity, int rect, int arg);
+            void func_00100100(gaddr w, float opacity, int rect, int arg) {
+                func_00100100__game(w, opacity, rect + 1000, arg);
+            }
+            """)
+        self.assertEqual(out, ["1342"])
 
     def test_a_user_of_a_derived_name_with_no_address_is_left_to_its_assembly(self):
         # rac2-decomp matched func_L00_003ABEC0 after the port's derived_names.json was written: its
@@ -990,6 +1023,118 @@ class Translate(unittest.TestCase):
         self.assertRegex(self.last_generated, r"int func_00100100\(gaddr a, int n, gaddr b\)")
         self.assertRegex(self.last_generated, r"int func_00100200\(Two t\)")
 
+    def test_doubles_are_the_consoles(self):
+        # hostgen.json "ps2_double": libgcc's doubles round to the nearest (Deadlocked's rint, func_001353B8, adds 2^52
+        # and takes it away again), also in the game thread, whose own round toward zero. Without the key the host's.
+        files = {"b.c": """
+            extern double D_00200000[2];
+            double nearest(double x) { double w = D_00200000[0] + x; return w - D_00200000[0]; }
+        """, "a.c": """
+            extern double D_00200000[2];
+            extern float D_00200010[2];
+            extern double nearest(double);
+            double called(double x) { return x; }
+            int bits(float f) { D_00200010[1] = f; return *(int *)&D_00200010[1]; }
+            int test_main(void) {
+                float f = 0.7f, half = 16777215.0f;
+                D_00200000[0] = 4503599627370496.0;
+                test_print((int)nearest(2.75));
+                test_print(bits((float)(f * 0.1)));
+                D_00200010[0] = f;
+                D_00200010[0] *= 0.1;
+                test_print(bits(D_00200010[0]));
+                test_print(bits((float)-0.1));
+                test_print((int)called(half));
+                return 0;
+            }
+        """}
+        exact = str(int.from_bytes(struct.pack("<f", struct.unpack("<f", struct.pack("<f", 0.7))[0] * 0.1), "little"))
+        tenth = str(int.from_bytes(struct.pack("<f", -0.1), "little", signed=True))
+        mode = """
+            #include <fenv.h>
+            __attribute__((constructor)) static void game_mode(void) { fesetround(FE_TOWARDZERO); }
+        """
+        out = self.run_program(files, config={"ps2_double": True}, host_c=mode)
+        self.assertEqual(out, ["3", exact, exact, tenth, "16777215"])
+        # The shared float rules and the software doubles must coexist in the same unit.
+        both = self.run_program(files, config={"ps2_double": True, "ps2_float": "every"},
+                                host_c=mode, cxx=PS2FLOAT_CXX)
+        self.assertEqual(both, out)
+        self.assertEqual(self.run_program(files, host_c=mode)[0], "2")
+
+    def test_a_typedef_of_a_nameless_records_typedef_is_that_record(self):
+        # `typedef NetAddressWords Id;`: Clang 21 gives "NetAddressWords" as Id's type, Clang 23 "struct
+        # NetAddressWords". Read as no record there, four of Deadlocked's network functions fell to their assembly.
+        integer = {"desugaredQualType": "int", "qualType": "s32"}
+        record = {"kind": "RecordDecl", "id": "1", "tagUsed": "struct", "completeDefinition": True,
+                  "inner": [{"kind": "FieldDecl", "name": n, "type": integer} for n in ("f0", "f4")]}
+        named = {"kind": "TypedefDecl", "name": "NetAddressWords", "type": {"qualType": "struct NetAddressWords"},
+                 "inner": [{"kind": "ElaboratedType", "ownedTagDecl": {"id": "1"}}]}
+        for spelled in ("NetAddressWords", "struct NetAddressWords"):
+            other = {"kind": "TypedefDecl", "name": "Id",
+                     "type": {"desugaredQualType": spelled, "qualType": "NetAddressWords"}}
+            register = program_module.register_records({"inner": [record, named, other]})
+            self.assertEqual(register(ctype.Base("Id")), "unsigned long long")
+
+    def test_records_in_the_argument_registers_and_results_by_value(self):
+        # hostgen.json "records_by_value": Deadlocked's network library passes its addresses, eight bytes, by
+        # value (func_01EA8BA0), and gives them back so (func_01EA48D8) or, bigger ones, in the caller's place
+        # (func_01EDB3E0). A table's caller spells the record its own way, or as the 64-bit integer.
+        files = {
+            "callee.c": """
+                typedef int quad __attribute__((mode(TI)));
+                typedef struct { int a; int b; } Two;
+                typedef struct { quad q; } Boxed;
+                typedef struct { int v[6]; } Six;
+                extern int func_00100500(int, Two);
+                int func_00100100(float f, Two t, int n) { Two *p = &t; p->a += n; return t.a * 100 + t.b + (int)f; }
+                Two func_00100200(int a, int b) { Two t; t.a = a; t.b = b; return t; }
+                Six func_00100300(int a) { Six s; int i; for (i = 0; i < 6; i++) s.v[i] = a + i; return s; }
+                int func_00100400(int n, Boxed b) { return ((int *)&b)[3] + n; }
+                int func_00100600(int n, Two t) { return func_00100500(n, t); }
+                static Two swap(Two t) { Two r; r.a = t.b; r.b = t.a; return r; }
+                Two func_00100700(Two t) { return swap(t); }
+            """,
+            "caller.c": """
+                typedef int quad __attribute__((mode(TI)));
+                typedef union { long long whole; unsigned char b[8]; int w[2]; } Id;
+                typedef struct { int w[2]; } Pair;
+                typedef struct { quad q; } Boxed;
+                typedef struct { int a, b, c, d, e, f; } Six;
+                extern int func_00100100(float, Id, int);
+                extern Pair func_00100200(int, int);
+                extern Six func_00100300(int);
+                extern int func_00100400(int, Boxed);
+                extern int func_00100600(int, long long);
+                extern Pair func_00100700(Pair);
+                int func_00100500(int n, Pair p) { return n + p.w[1]; }
+                int test_main(void) {
+                    int (*through)(Pair, float, int) = (int (*)(Pair, float, int))func_00100100;
+                    Six (*six)(int) = func_00100300;
+                    Pair (*turned)(Pair) = func_00100700;
+                    Id id; Pair p; Six s; Boxed b; int i;
+                    id.w[0] = 3; id.w[1] = 4;
+                    p = func_00100200(5, 6);
+                    test_print(func_00100100(2.0f, id, 1)); test_print(id.w[0]);
+                    test_print(through(p, 1.0f, 2));
+                    s = func_00100300(10); test_print(s.f);
+                    s = six(20); test_print(s.a + s.f);
+                    test_print(six(p.w[0]).b);
+                    for (i = 0; i < 4; i++) ((int *)&b)[i] = i + 7;
+                    test_print(func_00100400(1, b));
+                    test_print(func_00100600(1, id.whole));
+                    p = turned(p); test_print(p.w[0]);
+                    return 0;
+                }
+            """,
+        }
+        out = self.run_program(files, config={"records_by_address": True, "records_by_value": True,
+                                              "quad_registers": True})
+        self.assertEqual(out, ["406", "3", "707", "15", "45", "6", "11", "5", "6"])
+        self.assertRegex(self.last_generated, r"int func_00100100\(float f, unsigned long long t, int n\)")
+        self.assertRegex(self.last_generated, r"gaddr func_00100300\(gaddr result_, int a\)")
+        self.assertRegex(self.last_generated, r"int func_00100400\(int n, unsigned __int128 b\)")
+
     def test_a_small_record_is_in_a_register(self):
         # hostgen.json "records_in_registers": Size Matters' levels pass colours and flags in a register, and return
         # them in one. The other unit's record has the same bytes under other names; a call through an address, one
@@ -1052,17 +1197,44 @@ class Translate(unittest.TestCase):
                 extern int func_00100200(int);
                 extern int func_00100300(int);
                 extern int func_00100500(int);
+                extern int func_00100800(int);
                 int func_00100100(int a) { return a + 1; }
-                int test_main(void) { test_print(func_00100200(1)); test_print(func_00100300(1)); test_print(func_00100500(1)); return 0; }
+                int test_main(void) { test_print(func_00100200(1)); test_print(func_00100300(1)); test_print(func_00100500(1)); test_print(func_00100800(1)); return 0; }
             """, "boot/b.c": "extern int func_00100700(int);\nint func_00100600(int a) { return func_00100700(a) + 4; }\n"},
             config={"own_units": "hand/units.tsv", "sources": ["src/boot"]},
             extra_files={"hand/units.tsv": "# name\tfile\n"
                          "func_00100200\textern int func_00100100(int); int func_00100200(int a) { return func_00100100(a) * 2; }\n"
-                         "func_00100300\ttwo.c\nfunc_00100400\ttwo.c\nfunc_00100500\tsame.c\n",
+                         "func_00100300\ttwo.c\nfunc_00100400\ttwo.c\nfunc_00100500\tsame.c\n"
+                         'func_00100800\t#include "../b.c" func_00100600=func_00100800 func_00100700=func_00100200\n',
                          "hand/same.c": '#define func_00100600 func_00100500\n#define func_00100700 func_00100100\n#include "../b.c"\n',
                          "hand/two.c": '#include "common.h"\nint func_00100300(int a) { return a - 1; }\n'
                                        "int func_00100400(int a) { return a; }\n"})
-        self.assertEqual(out, ["4", "0", "6"])
+        self.assertEqual(out, ["4", "0", "6", "8"])
+
+    def test_another_games_own_c_under_this_ones_names(self):
+        # A row naming a file from the repository's top (port/game/...): the function wanted alone is defined; the
+        # file's others are only declared, and an address in a macro is renamed as a name is.
+        with tempfile.TemporaryDirectory(dir=HERE) as folder:
+            file = Path(folder) / "twin.c"
+            file.write_text(textwrap.dedent("""\
+                #include "common.h"
+                #define THERE 0x00100000u
+                static int twice(int a) { return a * 2; }
+                /* func_00200100(1) { in a comment */
+                int func_00200100(int a) { return twice(a) + 1; }
+                int func_00200200(int a) { return func_00200100(a) + (THERE == 0x00300000u); }
+            """))
+            row = f'#include "{file.relative_to(hostgen.HERE.parents[2])}" '
+            out = self.run_program(
+                {"boot/a.c": """
+                    extern int func_00100200(int);
+                    int func_00100100(int a) { return a + 10; }
+                    int test_main(void) { test_print(func_00100200(1)); return 0; }
+                """},
+                config={"own_units": "hand/units.tsv", "sources": ["src/boot"]},
+                extra_files={"hand/units.tsv": f"func_00100200\t{row}func_00200200=func_00100200 "
+                             "func_00200100=func_00100100 0x00100000u=0x00300000u\n"})
+        self.assertEqual(out, ["12"])
 
     def test_a_double_in_an_integer_register_keeps_its_bits(self):
         # The C declares functions of doubles with integers and pointers (rac2's func_L14_0042D018): the EE has a
@@ -1134,6 +1306,27 @@ class Translate(unittest.TestCase):
         self.assertEqual(out, ["-1", "4660", "-1", "4660", "0", "22136"])
         self.assertIn("middle: parameter 2 (unsigned long long)", self.last_report["params_widened"])
 
+    def test_a_parameter_only_passed_on_to_a_vector_is_a_vector(self):
+        # Deadlocked's func_L01_005AB208(s32, s32) hands its callers' vector on to func_0047F8A0: the robots of
+        # level 1 went to x, 0, 0 (hostgen.json "quad_registers").
+        files = {"a.c": """
+            typedef int quad __attribute__((mode(TI)));
+            int callee(int a, quad v, int mode) { int *w = (int *)&v; test_print(w[0]); test_print(w[1]); test_print(w[3]); return a + mode; }
+        """, "b.c": """
+            extern int callee(int, int, int);
+            int middle(int a, int v) { return callee(a, v, 0); }
+        """, "c.c": """
+            typedef int quad __attribute__((mode(TI)));
+            extern int middle(int, quad);
+            int test_main(void) {
+                quad q; int *w = (int *)&q;
+                w[0] = 5; w[1] = 6; w[2] = 7; w[3] = 8;
+                test_print(middle(1, q));
+                return 0;
+            }
+        """}
+        self.assertEqual(self.run_program(files, config={"quad_registers": True}), ["5", "6", "8", "1"])
+        self.assertRegex(" ".join(self.last_report["params_widened"]), r"middle: parameter 2 \((unsigned )?__int128\)")
     def test_a_byte_parameter_passed_on_to_64_bits_stays_a_byte(self):
         # rac1's spawn_glow_particle takes each colour as a byte, and starts with andi 255 for it.
         out = self.run_program({"a.c": """
@@ -1366,6 +1559,25 @@ class Translate(unittest.TestCase):
         self.assertEqual(out, ["4123", "5000", "7", "0", "68", "128", "-2", "-1",
                                str(-0x80000000), "-1", "0", "0", "0", "0"])
 
+    def test_arguments_past_the_registers_follow_the_save_area(self):
+        # hostgen.json "stack_arguments": Deadlocked picks a voice line out of up to seventeen (func_L15_004D6800).
+        out = self.run_program({"a.c": """
+            int pick(int k, int n, ...) {
+                char *ap = (char *)__builtin_next_arg(n) - (8 - __builtin_args_info(2)) * 8;
+                int r;
+                do { ap += 8; r = *(int *)(ap - 8); } while (k-- > 0);
+                return r;
+            }
+            int test_main(void) {
+                test_print(pick(0, 3, 10, 11, 12));
+                test_print(pick(5, 8, 10, 11, 12, 13, 14, 15, 16, 17));
+                test_print(pick(6, 8, 10, 11, 12, 13, 14, 15, 16, 17));
+                test_print(pick(7, 8, 10, 11, 12, 13, 14, 15, 16, 17));
+                return 0;
+            }
+        """}, config={"stack_arguments": {"pick": 2}})
+        self.assertEqual(out, ["10", "15", "16", "17"])
+
     def test_the_consoles_va_start_counts_the_named_arguments_registers(self):
         # Up Your Arsenal's multiplayer libraries spell va_start out: `__builtin_args_info(2)` is how many of the
         # eight argument registers the named parameters take, a float one none.
@@ -1396,6 +1608,27 @@ class Translate(unittest.TestCase):
         self.assertEqual(out, ["3"])
         self.assertIn("k_variadic_thunks", self.last_functions_c)
         self.assertIn("    openrac_guest_register_thunks(k_variadic_thunks,", self.last_functions_c)
+
+    def test_a_vector_by_value_keeps_its_upper_half_through_the_registers(self):
+        # hostgen.json "quad_registers": Deadlocked's hover drone calls func_L01_0064F680 through a type whose
+        # integers and floats come in another order, with a vector in $a2 and one back in $v0. By
+        # openrac_guest_call_regs both lost z and w.
+        files = {"a.c": """
+            typedef int quad __attribute__((mode(TI)));
+            typedef union { quad q; int w[4]; } Vec;
+            quad func_00100000(int a, quad v, float f) { Vec r; r.q = v; r.w[3] += a + (int)f; return r.q; }
+            int test_main(void) {
+                Vec v;
+                int i;
+                v.w[0] = 1; v.w[1] = 2; v.w[2] = 3; v.w[3] = 4;
+                v.q = ((quad (*)(float, int, quad))0x00100000)(20.0f, 100, v.q);
+                for (i = 0; i < 4; i++) test_print(v.w[i]);
+                return 0;
+            }
+        """}
+        self.assertEqual(self.run_program(files, config={"quad_registers": True}), ["1", "2", "3", "124"])
+        self.assertRegex(self.last_generated, r"unsigned __int128 openrac_a2_ = ")
+        self.assertIn("openrac_a2_ >> 64", self.last_generated)
 
     def test_a_local_of_an_unnamed_enum(self):
         # newlib's _vfprintf_r: enum { OCT, DEC, HEX } base; an int, its constants usable.
@@ -1745,6 +1978,31 @@ class Translate(unittest.TestCase):
         reports = [Report(functions=[Report(name=n, asm_skipped=ops) for n, ops in skipped.items()])]
         self.assertEqual(hostgen.lost_values(reports), {"clear": "sq", "root": "sqrt.s"})
 
+    def test_a_float_in_a_general_register_is_its_bits(self):
+        # Deadlocked's vu0.h: vu0_float_x's move from a float, vu0_quad_xy's pextlw of two, and a tied input
+        # of two alternatives. The float's whole number stood there instead of its word.
+        out = self.run_program({"a.c": """
+            typedef int quad __attribute__((mode(TI)));
+            static quad float_x(float value) { quad x; __asm__("move %0, %1" : "=r"(x) : "r"(value)); return x; }
+            static quad pair_of(float x, float y) {
+                quad pair; int a, b;
+                __asm__("pextlw %2, %4, %3" : "=r"(a), "=r"(b), "=r"(pair) : "r"(x), "r"(y));
+                return pair;
+            }
+            static int word_of(float value) { int w; __asm__("" : "=r"(w) : "0"(value)); return w; }
+            static float hidden(void) { float zero; __asm__("" : "=f,f"(zero) : "0,F"(0.5f)); return zero; }
+            static void put(int *at, float value) { __asm__("sw %1, 0x0(%0)" : : "r"(at), "r"(value)); }
+            int test_main(void) {
+                quad x = float_x(2.5f), xy = pair_of(0.75f, -3.0f);
+                int stored = 0;
+                put(&stored, 1.5f);
+                test_print(((int *)&x)[0]); test_print(((int *)&xy)[0]); test_print(((int *)&xy)[1]);
+                test_print(word_of(1.0f)); test_print((int)(hidden() * 100.0f)); test_print(stored);
+                return 0;
+            }
+        """}, config={"vu0_state": "program"})
+        self.assertEqual(out, [str(w) for w in (0x40200000, 0x3F400000, 0xC0400000 - (1 << 32), 0x3F800000, 50, 0x3FC00000)])
+
     def test_vu0_asm_on_register_operands_is_c_on_the_variables(self):
         # GCC's "j" class (a VU0 register) reaches Clang as "m" (prep.py), and each statement is C
         # on the C variables (vu0asm.py): rac3-decomp's src/frontbin/003C1440.c. vadd.xyz into an
@@ -1769,6 +2027,29 @@ class Translate(unittest.TestCase):
         self.assertEqual(out, ["150", "100", "325", "900"])
         self.assertEqual(self.last_report["inline_assembly_skipped"], {})
         self.assertNotIn("OPENRAC_VU0", self.last_generated)
+
+    def test_asm_text_from_a_macros_arguments_is_read(self):
+        # rac4-decomp's WRAP (L00_005E1E20.c: the lane is an argument) and vu0_quat_row_by (vu0.h: the register's
+        # number, made text). Left unread, each was a barrier and what it computes was missing.
+        out = self.run_program({"a.c": self.VU0_TYPES + """
+            #define NUDGE(axis, v, by)                                       \\
+                {                                                            \\
+                    V4 x_ = {by, 0.0f, 0.0f, 0.0f};                          \\
+                    __asm__("vaddx." axis " %0, %0, %1x" : "+j"(v) : "j"(x_)); \\
+                }
+            #define TWICE(row, v) __asm__("vaddw.xyzw $vf" #row ", %0, $vf0w\\n\\tvadd.xyzw %0, $vf" #row ", $vf" #row : "+j"(v))
+            void step(V4 *pos) {
+                V4 a;
+                __asm__("lqc2 %0, %1" : "=j"(a) : "m"(*pos));
+                NUDGE("y", a, (3.0f))
+                NUDGE("xz", a, 0.5f)
+                TWICE(9, a);
+                __asm__("sqc2 %1, %0" : "=m"(*pos) : "j"(a));
+            }
+            int test_main(void) { V4 p = {1.0f, 2.0f, 3.0f, 4.0f}; step(&p); show(&p); return 0; }
+        """})
+        self.assertEqual(out, ["500", "1200", "900", "1000"])
+        self.assertEqual(self.last_report["inline_assembly_skipped"], {})
 
     def test_vu0_asm_on_named_registers_is_c_on_the_functions_own_unit(self):
         # Named registers are the function's own vector unit, a local: vf1 and ACC carry from one
@@ -1934,6 +2215,46 @@ class Translate(unittest.TestCase):
         """})
         self.assertEqual(out, ["52", "150", "225", "375"])
         self.assertEqual(self.last_report["inline_assembly_skipped"], {})
+
+    def test_a_global_under_a_files_own_name_is_placed_by_the_table(self):
+        # hostgen.json "unit_data": two files' `D_gp_a` are two $gp slots, and a library's table keeps its own name.
+        own = "int D_gp_a = 0;\nstatic const int table[2] = {5, 6};\n"
+        out = self.run_program(
+            {"a.c": own + "void func_00100100(int n) { D_gp_a = n + table[1]; }\n",
+             "b.c": "int D_gp_a = 0;\nint func_00100200(void) { return ++D_gp_a; }\n",
+             "c.c": """
+                extern void func_00100100(int); extern int func_00100200(void);
+                extern int D_00200000, D_00200010, D_00200020[];
+                int test_main(void) {
+                    D_00200020[1] = 6;
+                    func_00100100(30);
+                    test_print(func_00100200()); test_print(D_00200000); test_print(D_00200010);
+                    return 0;
+                }
+             """},
+            config={"unit_data": "tables/unit_data.tsv"},
+            extra_files={"tables/unit_data.tsv": "# unit\tname\tsymbol\nsrc/a.c\tD_gp_a\tD_00200000\n"
+                                                 "src/b.c\tD_gp_a\tD_00200010\nsrc/a.c\ttable\tD_00200020\n"})
+        self.assertEqual(out, ["1", "36", "1"])
+
+    def test_a_float_moved_to_an_integer_register_keeps_its_bits(self):
+        # Deadlocked's vu0_float_x: the float comes in $f12 and GCC moves it over with mfc1; its value, converted,
+        # made every number a vector is multiplied by a tiny one.
+        out = self.run_program({"a.c": """
+            typedef int quad __attribute__((mode(TI)));
+            static __inline__ quad low(float value) { quad x; __asm__("move %0, %1" : "=r"(x) : "r"(value)); return x; }
+            static __inline__ float back(int bits) { float f; __asm__("move %0, %1" : "=r"(f) : "r"(bits)); return f; }
+            static __inline__ void put(int *p, float f) { __asm__("sw %1, 0(%0)" : : "r"(p), "r"(f) : "memory"); }
+            static __inline__ int tied(float f) { int x; __asm__("" : "=r"(x) : "0"(f)); return x; }
+            int test_main(void) {
+                quad q = low(1.5f);
+                int at;
+                put(&at, 2.0f);
+                test_print(((int *)&q)[0]); test_print((int)(back(0x40A00000) * 2.0f)); test_print(at); test_print(tied(-1.0f));
+                return 0;
+            }
+        """})
+        self.assertEqual(out, [str(0x3FC00000), "10", str(0x40000000), str(0xBF800000 - (1 << 32))])
 
     def test_a_quadword_cleared_and_a_pointer_moved_in_assembly_run(self):
         # The front end's QZERO (func_003A8220, `sq $0,0x0(%0)`) and func_003AAB68's
@@ -2150,6 +2471,9 @@ class Translate(unittest.TestCase):
                                str(0x3F800001), str(0x7F7FFFFF), str(0x4B800002)])
         self.assertIn("openrac_ps2_sub(", self.last_generated)
         self.assertIn("ps2_float: func_00100000 has no C here to translate", self.last_report["index_problems"])
+        table = {"tables/floats.tsv": "# a name a line\nee\nfunc_00100000\n"}
+        self.assertEqual(self.run_program(files, config={"ps2_float": "tables/floats.tsv"}, extra_files=table,
+                                          cxx=PS2FLOAT_CXX), out)
 
     def test_a_scratchpad_dma_transfer_in_c_is_a_copy(self):
         # asm.spr_copies: C that writes a scratchpad DMA channel's registers by their constant
@@ -2559,6 +2883,26 @@ class Translate(unittest.TestCase):
         """)
         self.assertEqual(out, ["103"])
 
+    def test_libgcc_rounding_is_opt_in(self):
+        files = {"a.c": """
+            extern float func_00120000(double);
+            int test_main(void) {
+                test_print(func_00120000(0.1) == 0.1f);
+                return 0;
+            }
+        """}
+        tables = {"libraries.tsv": "func_00120000\tlibgcc\t__truncdfsf2\thost\n",
+                  "api.tsv": "__truncdfsf2\tlibgcc\tfloat (double)\n"}
+        host = """
+            #include <fenv.h>
+            __attribute__((constructor)) static void game_mode(void) { fesetround(FE_TOWARDZERO); }
+            float openrac_lib___truncdfsf2(double d) { return (float)d; }
+        """
+        config = {"libraries": "libraries.tsv", "library_api": "api.tsv"}
+        self.assertEqual(self.run_program(files, config=config, extra_files=tables, host_c=host), ["0"])
+        config["ps2_double"] = True
+        self.assertEqual(self.run_program(files, config=config, extra_files=tables, host_c=host), ["1"])
+
     def test_hook_points_run_the_game_until_a_mod_takes_them(self):
         # A `hook` row (docs/port/MODS.md): the C is kept as <name>__game, hooks.c writes <name>,
         # which calls the slot a mod filled or else the game's C, and lists it with its signature.
@@ -2913,6 +3257,17 @@ class HandTable(unittest.TestCase):
             self.assertEqual(read["func_00100020"],
                              "void func_00100020(void) { D_00200080 = *(int *)0x00200084u + 0x2000040; }")
             self.assertEqual(read["own"], "void func_00100010(void) { D_00200000 = 1; }")
+
+    def test_an_address_written_as_a_number_is_made_a_pointer(self):
+        """hostgen.json "hand_addresses": those the levels' programs move, not masks, nor when the key is off."""
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            (home / "a.c").write_text("#define GRID 0x002480E0u\nint f(void) { return GRID + 0x00161000 + 0x400000; }")
+            (home / "hand.tsv").write_text("f\ta.c\n")
+            cfg = {"hand": "hand.tsv", "relocate": [0x21E180, 0x780000]}
+            self.assertIn("GRID 0x002480E0u\n", hostgen.read_hand(home, cfg)["f"])
+            self.assertEqual(hostgen.read_hand(home, cfg | {"hand_addresses": True})["f"],
+                             "#define GRID ((u32)(u8 *)0x002480E0u)\nint f(void) { return GRID + 0x00161000 + 0x400000; }")
 
 
 class InputsDigest(unittest.TestCase):
@@ -3284,6 +3639,9 @@ class Places(unittest.TestCase):
             path.write_text("func_L01_004CDC38\tfunc_L01_00412708\t1\t004CDC38\t620\t00412708\t00000000\t80,113,130\n")
             read_call_copies(path, program)
         self.assertIsNone(call_copy(program, "func_L01_004CDC38", "func_0011A264"))
+        # Nor is one the compiler writes itself: Deadlocked's func_L00_0060F080 got its one callee for abs().
+        self.assertIsNone(call_copy(program, "func_L01_004CDC38", "abs"))
+        self.assertIsNotNone(call_copy(program, "func_L01_004CDC38", "func_L07_00412708"))
 
     def test_a_translated_copys_call_keeps_the_float_its_callee_returns(self):
         # Up Your Arsenal's func_L01_00516220, the levels' copies of a front-end function in
@@ -4078,6 +4436,33 @@ class Places(unittest.TestCase):
             self.assertIn("openrac_data_in_copy(1, 0x0044D360u, 8u, openrac_self_, 0x00000258u)", text)
 
     @unittest.skipUnless(have_compiler(), "needs Clang on a POSIX host")
+    def test_a_helpers_global_that_does_not_pair_is_read_from_its_callers_copy(self):
+        # hostgen.json "helpers_data_copies": Deadlocked's func_L00_006F2CB0 finds its vehicles through a helper,
+        # and level 0's table of them is another global in the maps.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            src = root / "game"
+            (src / "src" / "levels" / "shared").mkdir(parents=True)
+            (src / "src" / "levels" / "shared" / "L00_006F2CB0.c").write_text(
+                "extern int D_L00_00358FA0[];\n"
+                "static inline int *vehicle_at(int i) { return &D_L00_00358FA0[i]; }\n"
+                "int func_L00_006F2CB0(int i) { return *vehicle_at(i); }\n")
+            (src / "functions.tsv").write_text(
+                "func_L00_006F2CB0\tshared\t956\tfingerprint\t2\t00:006F2CB0,41:00618D80\n")
+            (root / "data_copies.tsv").write_text("func_L00_006F2CB0\t00358FA0\n")
+            (root / "hostgen.json").write_text(json.dumps({
+                "sources": ["src"], "includes": [], "places": "functions.tsv", "relocate": [0x1A7C80, 0x800000],
+                "data_copies": "data_copies.tsv", "helpers_data_copies": True,
+            }))
+            out = root / "gen"
+            self.assertEqual(hostgen.main(["--game", str(root / "hostgen.json"),
+                                           "--source", str(src), "--out", str(out),
+                                           "--jobs", "1", "--quiet"]), 0)
+            text = (out / "levels" / "shared" / "L00_006F2CB0.c").read_text()
+            self.assertIn("openrac_data_in_copy(0, 0x006F2CB0u, 956u, openrac_self_, 0x00358FA0u)", text)
+            self.assertIn("vehicle_at__in_func_L00_006F2CB0_0", text)
+
+    @unittest.skipUnless(have_compiler(), "needs Clang on a POSIX host")
     def test_a_datum_named_in_the_wrong_level_is_read_from_the_right_one(self):
         # rac3's func_L12_003D3978 says D_L01_001DEEE4 for level 12's 0x001DEEE4 (a turn rate):
         # read as level 1's, it was another float of level 12.
@@ -4142,6 +4527,63 @@ class Places(unittest.TestCase):
                                            "--jobs", "1", "--quiet"]), 0)
             text = (out / "levels" / "39_multiplayer_menu" / "L39_006ACEA8.c").read_text()
             self.assertIn("OPENRAC_LDATA(39, 0x00248B90u)", text)
+            self.assertNotIn("OPENRAC_DATA(", text)
+
+    @unittest.skipUnless(have_compiler(), "needs Clang on a POSIX host")
+    def test_a_static_helper_named_as_a_level_function_has_the_files_level(self):
+        # Deadlocked's func_L01_006ACE20 scales by a table through a static func_L01_006B2358_scale: no function of
+        # the disc, it read level 1's address in every level.
+        out = self.rac4("L01_006ACE20", "extern float D_003BD3C8[];\n"
+                             "static float func_L01_006B2358_scale(int i) { return D_003BD3C8[i]; }\n"
+                             "float func_L01_006ACE20(int i) { return func_L01_006B2358_scale(i) + D_003BD3C8[1]; }\n",
+                             "func_L01_006ACE20\tshared\t8\tfp\t2\t01:006ACE20,41:00614F10\n")
+        self.assertEqual(out.count("OPENRAC_LDATA(1, 0x003BD3C8u)"), 2)
+
+    def test_an_executable_function_named_by_its_level_copy_is_taken_in_the_executable(self):
+        # func_0043DAF0 stores func_004144E0, whose C is func_L01_003D2688's: every level ran level 1's address.
+        out = self.rac4("L01_003D2688", "void func_L01_003D2688(void) {}\nextern void func_004144E0(void);\n"
+                             "void func_0043DAF0(void (**p)(void)) { *p = func_004144E0; }\n",
+                             "func_004144E0\tmain\t8\tfp\t2\t01:003D2688,02:003C07F8\n"
+                             "func_0043DAF0\tmain\t8\tfp2\t2\t01:00401000,02:003F1000\n")
+        self.assertIn("OPENRAC_CODE(0x004144E0u)", out)
+
+    def rac4(self, unit, source, places):
+        """The generated C of a unit the levels share, with Deadlocked's switches."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            src = root / "game"
+            (src / "src/levels/shared").mkdir(parents=True)
+            (src / f"src/levels/shared/{unit}.c").write_text(source)
+            (src / "functions.tsv").write_text(places)
+            (root / "hostgen.json").write_text(json.dumps({
+                "sources": ["src"], "includes": [], "places": "functions.tsv", "relocate": [0x21E180, 0x780000],
+                "level_file_data": True, "other_spelling_answers": True}))
+            self.assertEqual(hostgen.main(["--game", str(root / "hostgen.json"), "--source", str(src),
+                                           "--out", str(root / "gen"), "--jobs", "1", "--quiet"]), 0)
+            return (root / f"gen/levels/shared/{unit}.c").read_text()
+
+    def test_level_file_data_makes_a_static_helpers_datum_the_levels(self):
+        # Deadlocked's func_L00_005D3C40: its helper reads the table's pointer the function stored.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            src = root / "game"
+            (src / "src" / "levels" / "shared").mkdir(parents=True)
+            (src / "src" / "levels" / "shared" / "L00_005D3C40.c").write_text(
+                "extern char *D_00222358;\n"
+                "static char *entry(int i) { return D_00222358 + i * 0x30; }\n"
+                "int func_L00_005D3C40(char *p) { D_00222358 = p; return entry(1)[0x30]; }\n")
+            (src / "functions.tsv").write_text(
+                "func_L00_005D3C40\tshared\t8\tfingerprint\t2\t00:005D3C40,01:0057C7E0\n")
+            (root / "hostgen.json").write_text(json.dumps({
+                "sources": ["src"], "includes": [], "places": "functions.tsv",
+                "relocate": [0x21E180, 0x780000], "level_file_data": True,
+            }))
+            out = root / "gen"
+            self.assertEqual(hostgen.main(["--game", str(root / "hostgen.json"),
+                                           "--source", str(src), "--out", str(out),
+                                           "--jobs", "1", "--quiet"]), 0)
+            text = (out / "levels" / "shared" / "L00_005D3C40.c").read_text()
+            self.assertEqual(text.count("OPENRAC_LDATA(0, 0x00222358u)"), 2)
             self.assertNotIn("OPENRAC_DATA(", text)
 
     @unittest.skipUnless(have_compiler(), "needs Clang on a POSIX host")
@@ -4460,6 +4902,49 @@ class Places(unittest.TestCase):
         self.assertEqual(hostgen.main(["--game", str(root / "hostgen.json"), "--source", str(src),
                                        "--out", str(out), "--jobs", "1", "--quiet", *options]), 0)
         return out
+
+    def test_a_call_whose_target_differs_by_level_is_looked_up_by_the_level(self):
+        # Deadlocked: 425 calls in code several levels share go to another function in some level than
+        # in the one the C was read from. The nearest place gave levels 1 and up their neighbour's
+        # function; folded_calls.tsv says which calls these are, and the loaded level's own copy of the
+        # caller says what it calls.
+        source = ("void func_L00_00320000(int a) {}\n"
+                  "void func_L00_00300000(int a) { func_L00_00320000(a); func_L00_00320000(a + 1); }\n")
+        places = ("func_L00_00300000\tshared\t104\tfp\t2\t00:00300000,01:00310000\n"
+                  "func_L00_00320000\tshared\t40\tfp2\t3\t00:00320000,01:00330000,01:00330040\n")
+        with tempfile.TemporaryDirectory() as tmp:
+            table = Path(tmp) / "folded_calls.tsv"
+            table.write_text("func_L00_00300000\tfunc_L00_00320000\t1\t0\t00300000\t104\t00320000\t00320000\n")
+            text = (self.generate(Path(tmp), source, places, {"relocate": [0x1A7C80, 0x500000],
+                                                              "folded_calls": table.name}) / "a.c").read_text()
+        # The first call has no row and stays the nearest place; the second is looked up.
+        self.assertEqual(text.count("openrac_call_in_copy("), 1)
+        self.assertRegex(text, r"openrac_folded_call\((?s:.*)openrac_call_in_copy\(0, 0x00300000u, 104u, openrac_self_, ")
+
+    def test_two_calls_the_compiler_made_one_of_are_both_looked_up(self):
+        # func_L01_004DABD0: three calls in the C, two in the code, each with its row.
+        from translator.lower.lower import folded_row
+        row = (1, 0x4DABD0, 2644, 0x5A85F8, 0)
+
+        def third(jals, *rows):
+            program = SimpleNamespace(folded_rows={("a", "b", k): r for k, r in enumerate(rows)},
+                                      folded_jals={("a", "b"): jals})
+            return folded_row(program, "a", "b", 2)
+        self.assertEqual(third(2, row, row), row)
+        self.assertIsNone(third(3, row, row))  # the third jal has no row: the nearest place is right
+        self.assertIsNone(third(2, row, (*row[:3], 0x5A8600, 0)))
+
+    def test_such_a_call_that_no_lookup_can_make_is_refused(self):
+        source = ("void func_L00_00320000(int a, ...) {}\n"
+                  "void func_L00_00300000(void) { func_L00_00320000(1, 2, 3, 4, 5, 6, 7, 8, 9); }\n")
+        places = ("func_L00_00300000\tshared\t104\tfp\t2\t00:00300000,01:00310000\n"
+                  "func_L00_00320000\tshared\t40\tfp2\t3\t00:00320000,01:00330000,01:00330040\n")
+        with tempfile.TemporaryDirectory() as tmp:
+            table = Path(tmp) / "folded_calls.tsv"
+            table.write_text("func_L00_00300000\tfunc_L00_00320000\t0\t0\t00300000\t104\t00320000\t00320000\n")
+            out = self.generate(Path(tmp), source, places, {"relocate": [0x1A7C80, 0x500000], "folded_calls": table.name})
+            report = json.loads((out / "report.json").read_text())
+        self.assertIn("do not fit the registers (folded_calls)", report["stubbed"]["func_L00_00300000"])
 
     def test_the_address_of_one_place_of_a_folded_wrapper_is_that_place(self):
         # rac1's Suck Cannon passes func_L00_00238128, the second of the five level 0 wrappers the
@@ -4805,6 +5290,62 @@ class Places(unittest.TestCase):
             self.assertIn("0u, 0u, 0)", text)                              # the helper itself, for unplaced
             self.assertRegex(text, r"int game_unplaced\(int n\)\s*\{\s*return \(int\)\(\(\(int\)\(game_frames\(")
 
+    def test_a_corrected_call_in_a_static_helper_is_its_callers(self):
+        # Deadlocked's score displays set the time and the points through static inline helpers, whose calls
+        # misnamed_calls.tsv corrects for the caller. "misnamed_guard" said that these rows did nothing.
+        with tempfile.TemporaryDirectory() as tmp:
+            head = "# caller\tcallee\thome\tcanon\tsize\town\texe\twords\n"
+            (Path(tmp) / "copies.tsv").write_text(head)
+            (Path(tmp) / "misnamed.tsv").write_text(
+                head + "func_L01_004C4000\tfunc_L01_00516000\t1\t004C4000\t96\t00516100\t00000000\t4\n")
+            out = self.generate(Path(tmp),
+                "extern void func_L01_00516000(int);\n"
+                "static void score_set_time(int n) { func_L01_00516000(n); }\n"
+                "void func_L01_004C4000(int n) { score_set_time(n); }\n",
+                "func_L01_00516000\tlevel\t172\tfp\t1\t01:00516000\n"
+                "func_L01_004C4000\tlevel\t96\tfp2\t1\t01:004C4000\n",
+                {"relocate": [0x15F000, 0x600000], "call_copies": str(Path(tmp) / "copies.tsv"),
+                 "misnamed_calls": str(Path(tmp) / "misnamed.tsv"), "misnamed_guard": True})
+            self.assertIn("openrac_self_, 0x00516100u)", (out / "a.c").read_text())
+            self.assertEqual(json.loads((out / "report.json").read_text())["corrections_without_effect"], [])
+
+    def test_a_static_helper_is_not_its_callers_one_listed_call(self):
+        # With no place in the catalogue, a helper read as another level's name of the only call the table lists.
+        with tempfile.TemporaryDirectory() as tmp:
+            head = "# caller\tcallee\thome\tcanon\tsize\town\texe\twords\n"
+            (Path(tmp) / "misnamed.tsv").write_text(head)
+            (Path(tmp) / "copies.tsv").write_text(
+                head + "func_L01_004C4000\tfunc_L01_00516000\t1\t004C4000\t96\t00516000\t00000000\t4\n")
+            out = self.generate(Path(tmp),
+                "extern int func_L01_00516000(int);\n"
+                "static int twice(int n) { return n * 2; }\n"
+                "int func_L01_004C4000(int n) { return func_L01_00516000(n) + twice(n); }\n",
+                "func_L01_00516000\tshared\t172\tfp\t2\t01:00516000,03:00504000\n"
+                "func_L01_004C4000\tshared\t96\tfp2\t2\t01:004C4000,03:004B1000\n",
+                {"relocate": [0x15F000, 0x600000], "call_copies": str(Path(tmp) / "copies.tsv"),
+                 "misnamed_calls": str(Path(tmp) / "misnamed.tsv"), "misnamed_guard": True})
+            text = (out / "a.c").read_text().rsplit("\nint func_L01_004C4000(", 1)[1]
+            self.assertIn("game_twice(", text)
+            self.assertEqual(text.count("openrac_call_in_copy("), 1)
+
+    def test_the_ports_own_function_is_not_its_callers_one_listed_call(self):
+        # rac4_campaign.py puts calls to the port's functions into the game's source: they have no address either.
+        with tempfile.TemporaryDirectory() as tmp:
+            head = "# caller\tcallee\thome\tcanon\tsize\town\texe\twords\n"
+            (Path(tmp) / "misnamed.tsv").write_text(head)
+            (Path(tmp) / "copies.tsv").write_text(
+                head + "func_L01_004C4000\tfunc_L01_00516000\t1\t004C4000\t96\t00516000\t00000000\t4\n")
+            out = self.generate(Path(tmp),
+                "extern int func_L01_00516000(int); extern int coop_bag(void *, int);\n"
+                "int func_L01_004C4000(int n) { return func_L01_00516000(n) + coop_bag(0, n); }\n",
+                "func_L01_00516000\tshared\t172\tfp\t2\t01:00516000,03:00504000\n"
+                "func_L01_004C4000\tshared\t96\tfp2\t2\t01:004C4000,03:004B1000\n",
+                {"relocate": [0x15F000, 0x600000], "call_copies": str(Path(tmp) / "copies.tsv"),
+                 "misnamed_calls": str(Path(tmp) / "misnamed.tsv"), "misnamed_guard": True})
+            text = (out / "a.c").read_text().rsplit("\nint func_L01_004C4000(", 1)[1]
+            self.assertIn("game_coop_bag(", text)
+            self.assertEqual(text.count("openrac_call_in_copy("), 1)
+
     def test_a_static_helpers_cast_call_goes_where_its_callers_level_has_the_function(self):
         # rac3/pal's func_L01_004C44D8 (the ship vendor) shows its button's text through a static inline
         # helper that calls func_L01_00516D60 through a cast. The helper has no place, so it called
@@ -4844,6 +5385,22 @@ class Places(unittest.TestCase):
             for callee in ("0x0047EBE0u", "0x00517748u"):
                 self.assertIn(f"openrac_call_in_copy(1, 0x004838A0u, 36u, openrac_self_, {callee})", text)
             self.assertNotIn("openrac_call_in_copy(1, 0x004838C8u", text)      # not a folded wrapper
+
+    def test_a_files_own_helper_named_after_a_function_is_called_as_itself(self):
+        # Deadlocked's func_L01_00572BE8 looks its cell up with an inline helper of the file,
+        # func_L01_005757E0_entry, and ran whatever stood at 0x005757E0: a teleport ended the game.
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "wrappers.tsv").write_text(
+                "func_L01_004838A0\tfunc_L01_00517748\t01\t004838A0\t2\t-\t-\n")
+            out = self.generate(Path(tmp),
+                "static int func_L01_00517748_entry(int n) { return n * 4; }\n"
+                "int func_L01_004838A0(int n) { return func_L01_00517748_entry(n); }\n",
+                "func_L01_00517748\tshared\t100\tfb\t2\t01:00517748,04:00530000\n"
+                "func_L01_004838A0\tshared\t36\tfc\t2\t01:004838A0,04:0048EC48\n",
+                {"relocate": [0x15F000, 0x600000], "folded_wrappers": "wrappers.tsv"})
+            text = (out / "a.c").read_text()
+            self.assertRegex(text, r"return [^;]*\bfunc_L01_00517748_entry\(")
+            self.assertNotIn("0x00517748u", text)
 
     def test_a_larger_function_placed_twice_in_a_level_calls_its_copys_own_callee(self):
         # rac1's func_L02_002D75F8 (76 bytes) is two of Eudora's circular saw hooks: 04:002C53B0
@@ -5235,6 +5792,19 @@ class Places(unittest.TestCase):
             for addr in ("0x00354DF8u", "0x003564D0u", "0x00352E28u"):
                 self.assertIn(f"{{{addr}, (openrac_host_fn)func_L00_00354DF8", text)
 
+    def test_a_place_whose_c_has_another_programs_name_answers_calls(self):
+        # hostgen.json "other_spelling_answers": Deadlocked's func_00433098, a class's callback in the main image's
+        # data. Its C is in the decompilation under level 0's name for it.
+        def executables(config, caller="extern int func_00433098(int a);\n"
+                                       "int func_00433200(int a) { return func_00433098(a); }\n"):
+            with tempfile.TemporaryDirectory() as tmp:
+                out = self.generate(Path(tmp),
+                    caller + "int func_L00_00581AB8(int a) { return a + 3; }\n",
+                    "func_00433098\tmain\t176\tfp\t0\t1\t00:00581AB8\n", config)
+                return (out / "functions.c").read_text().split("k_exe[] = {", 1)[1].split("};", 1)[0]
+        self.assertNotIn("0x00433098u", executables({}))
+        self.assertIn("{0x00433098u, (openrac_host_fn)func_L00_00581AB8", executables({"other_spelling_answers": True}))
+        self.assertIn("{0x00433098u, (openrac_host_fn)func_L00_00581AB8", executables({"other_spelling_answers": True}, ""))
     @unittest.skipUnless(have_compiler(), "needs Clang on a POSIX host")
     def test_a_levels_own_name_does_not_hide_the_executables_function(self):
         # rac2's ref_L00_003DC3E0_07 is rand (0x001163B0): its stub in level 0's table answered every
@@ -5635,6 +6205,8 @@ class Preparation(unittest.TestCase):
                    "long_long_128": {"except_objects": "config/objects", "except_compilers": ["ee29"]}}
             self.assertEqual(hostgen.read_long_long_128(root, cfg), {"src/core/a.c": (), "src/game/b.c": ()})
             self.assertEqual(hostgen.read_long_long_128(root, {"sources": ["src"], "skip": []}), {})
+            cfg["long_long_128"] = {"except_units": ["src/game/b.c"]}
+            self.assertEqual(hostgen.read_long_long_128(root, cfg), {"src/core/a.c": (), "src/core/lib.c": ()})
             cfg["long_long_128"] = {"units": {"src/game/b.c": ["u64"]}}
             self.assertEqual(hostgen.read_long_long_128(root, cfg), {"src/game/b.c": ("u64",)})
 
@@ -5872,8 +6444,19 @@ class Preparation(unittest.TestCase):
         # As a unit is prepared: the asm statement is blanked first, its name read before that.
         used = set()
         out = prep.use_candidates(prep.prepare(text), {"func_00100000": "int func_00100000(int a) { return a + 1; }\n"},
-                                  used, prep._ASM_BODY.findall(text))
+                                  used, prep.asm_body_names(text))
         self.assertEqual(used, {"func_00100000"})
+
+    def test_candidate_takes_the_place_of_an_asm_func_with_its_instructions(self):
+        # rac4-decomp's ASM_FUNC has the instructions in the file (include/asm_func.h).
+        text = ('#include "asm_func.h"\n\n/* A comment. */\nASM_FUNC(func_00100000,\n    "    jr $31\\n"\n    "    nop\\n");\n'
+                'int func_00100100(void) { return 2; }\n')
+        self.assertEqual(prep.asm_body_names(text), ["func_00100000"])
+        used = set()
+        out = prep.use_candidates(prep.prepare(text), {"func_00100000": "int func_00100000(int a) { return a + 1; }\n"},
+                                  used, prep.asm_body_names(text))
+        self.assertEqual(used, {"func_00100000"})
+        self.assertIn("return a + 1;", out)
 
     def test_candidate_takes_the_place_of_a_whole_function_asm_body(self):
         # rac3-decomp's FAKEMATCH asm bodies: the function is a file-scope asm statement that
@@ -7823,6 +8406,12 @@ class AssemblyGuard(unittest.TestCase):
         self.assertEqual(got["assembly_reached"], {"func_A": ["func_X"], "func_E": [], "func_F": ["func_X"]})
         self.assertEqual(got["assembly_unallowed"], ["func_A", "func_F"])
 
+    def test_no_function_falls_back_to_the_discs_code_unnamed(self):
+        # hostgen.json "assembly_named": func_E too, which nothing reaches and assembly_guard passes.
+        self.assertEqual(hostgen.assembly_fallbacks(self.summary(), {}), (["func_E", "func_F"], ["func_E", "func_F"]))
+        self.assertEqual(hostgen.assembly_fallbacks(self.summary(), {"func_F": "why"}), (["func_E", "func_F"], ["func_E"]))
+        self.assertEqual(hostgen.assembly_fallbacks({}, {}), ([], []))
+
     def test_an_allowed_row_stands_and_an_unused_one_is_said(self):
         got = hostgen.assembly_guard(self.summary(), {"func_A": "why", "func_Z": "why"})
         self.assertEqual(got["assembly_unallowed"], ["func_F"])
@@ -7849,6 +8438,46 @@ class AssemblyGuard(unittest.TestCase):
         self.assertEqual(got["assembly_unallowed"], [])
         got = hostgen.assembly_guard(summary, {}, {"func_A"}, {"^src/map": "why"}, {"func_Y": "src/a.c"})
         self.assertEqual(got["assembly_unallowed"], ["func_F"])
+
+
+class CorrectionsWithoutEffect(unittest.TestCase):
+    """hostgen.json "misnamed_guard": a row of misnamed_calls.tsv that corrected no call."""
+
+    def test_a_row_naming_a_callee_the_c_is_not_read_with(self):
+        rows = {("func_A", "func_B"): 1, ("func_A", "func_L00_C"): 2, ("func_D", "func_B"): 3}
+        self.assertEqual(hostgen.corrections_without_effect(rows, {"func_A": {"func_B"}, "func_E": {"func_B"}}),
+                         ["func_A -> func_L00_C", "func_D -> func_B"])
+
+
+class ResultRowsByFunction(unittest.TestCase):
+    def test_a_row_holds_for_the_callee_under_its_levels_name(self):
+        summary = {"results_zeroed": {"func_L00_00531C70": ["func_L00_005332F8"]}}
+        allow = {("func_L00_00531C70", "func_00403308"): "nobody reads it"}
+        one = {"func_00403308": (-1, 0x403308), "func_L00_005332F8": (-1, 0x403308)}
+        self.assertEqual(hostgen.result_guard(summary, allow, same=lambda n: one.get(n, n)),
+                         {"results_zeroed_unallowed": [], "result_allow_unused": []})
+        self.assertEqual(len(hostgen.result_guard(summary, allow)["results_zeroed_unallowed"]), 1)
+
+    def test_findings_stop_only_ci(self):
+        with mock.patch.dict(hostgen.os.environ, {"CI": ""}):
+            self.assertTrue(hostgen.findings_only({"findings": "ci"}))
+            self.assertFalse(hostgen.findings_only({}))
+        with mock.patch.dict(hostgen.os.environ, {"CI": "true"}):
+            self.assertFalse(hostgen.findings_only({"findings": "ci"}))
+
+
+class IdleRows(unittest.TestCase):
+    """hostgen.json "idle_rows": rows of the guards' tables that nothing needs any more."""
+
+    def test_rows_of_every_table_are_told_together_and_stop_no_guard(self):
+        cfg = {"stub_allow": "s.tsv", "misnamed_calls": "m.tsv", "result_allow": "r.tsv"}
+        summary = {"stub_allow_unused": ["abs"], "corrections_without_effect": ["func_A -> func_B"],
+                   "result_allow_unused": ["func_C\tfunc_D"], "stub_unallowed": ["func_E"]}
+        said = hostgen.idle_rows(summary, cfg)
+        self.assertEqual([s.split(" ")[0] for s in said], ["s.tsv:", "r.tsv:", "m.tsv:"])
+        self.assertIn("func_C -> func_D", said[1])
+        self.assertEqual(summary, {"stub_allow_unused": [], "corrections_without_effect": [], "result_allow_unused": [],
+                                   "stub_unallowed": ["func_E"]})
 
 
 class StubGuard(unittest.TestCase):
@@ -7934,6 +8563,39 @@ class StubGuard(unittest.TestCase):
         self.assertEqual(got["stub_allow_unused"], ["func_C"])
 
 
+class ChangedSince(unittest.TestCase):
+    """hostgen.py --changed-since: the units a change can have made unreadable, read alone before a whole run."""
+
+    def run_on(self, root: Path, *more: str) -> tuple[int, str]:
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), contextlib.redirect_stdout(err):
+            code = hostgen.main(["--game", str(root / "hostgen.json"), "--source", str(root), "--jobs", "1", *more])
+        return code, err.getvalue()
+
+    def test_only_what_changed_is_read(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "src").mkdir()
+            (root / "functions.tsv").write_text("")
+            (root / "hostgen.json").write_text(json.dumps({"sources": ["src"], "includes": ["src"], "places": "functions.tsv"}))
+            (root / "src/h.h").write_text("#define ONE 1\nint two(void);\n")
+            (root / "src/a.c").write_text('#include "h.h"\nint func_00100000(void) { return ONE; }\n')
+            (root / "src/b.c").write_text('#include "h.h"\nint func_00100010(void) { return 2; }\n')
+            self.assertEqual(self.run_on(root, "--out", str(root / "gen"))[0], 0)
+            check = ("--out", str(root / "check"), "--changed-since", str(root / "gen/prepared.json"))
+            self.assertIn("read the 0 units", self.run_on(root, *check)[1])
+            # A header's change: the unit that uses the changed name. Its other lines are no reason.
+            (root / "src/h.h").write_text("#define ONE (\nint two(void);\n")
+            code, said = self.run_on(root, *check)
+            self.assertEqual(code, 1)
+            self.assertIn("src/a.c: Clang could not read it", said)
+            self.assertNotIn("src/b.c", said)
+            # The whole run stops on it too, before it translates, and leaves the last good list.
+            old = (root / "gen/prepared.json").read_text()
+            self.assertEqual(self.run_on(root, "--out", str(root / "gen"))[0], 1)
+            self.assertEqual((root / "gen/prepared.json").read_text(), old)
+
+
 class NeverRun(unittest.TestCase):
     """hostgen.json "asm" "never_run" (never_run.py): the functions left as stubs because nothing runs them."""
 
@@ -7944,6 +8606,9 @@ class NeverRun(unittest.TestCase):
         got = hostgen.never_run_guard(summary, table, {r"^func_L39_|^src/levels/L39": "why"},
                                       {"Send": "src/levels/L39_1.c", "func_Y": "src/a.c"})
         self.assertEqual(got, ["func_Y calls func_A"])
+        # func_A has C now: the call reaches that, whatever the table still says.
+        self.assertEqual(hostgen.never_run_guard({**summary, "without_c_places": {"func_B": {}}}, table, {}, {}),
+                         ["Send calls func_B", "func_L39_00100000 calls func_B"])
 
     def test_the_table_is_read_beside_the_configuration(self):
         from translator.mips import asmc
@@ -8100,7 +8765,7 @@ class PortHeaders(unittest.TestCase):
 class ResultGuard(unittest.TestCase):
     """hostgen.json "result_allow": a call reading a result its callee does not set, taken as 0."""
 
-    def run_hostgen(self, allow: str | None) -> tuple[int, dict]:
+    def run_hostgen(self, allow: str | None, **more) -> tuple[int, dict]:
         with tempfile.TemporaryDirectory() as tmp:
             tmp = Path(tmp)
             src = tmp / "game"
@@ -8116,7 +8781,7 @@ class ResultGuard(unittest.TestCase):
                 int func_A(int x) { func_B(x); (void)func_C(); return func_B(x) + func_C(); }
                 """))
             cfg = {"name": "test", "sources": ["src"], "includes": ["include", "src"],
-                   "host_functions": HOST_FUNCTIONS}
+                   "host_functions": HOST_FUNCTIONS, **more}
             if allow is not None:
                 (tmp / "result_allow.tsv").write_text(allow)
                 cfg["result_allow"] = "result_allow.tsv"
@@ -8145,6 +8810,14 @@ class ResultGuard(unittest.TestCase):
         rc, report = self.run_hostgen(rows + "func_A\tfunc_Z\twhy\n")
         self.assertEqual(rc, 1)
         self.assertEqual(report["result_allow_unused"], ["func_A\tfunc_Z"])
+
+    def test_with_findings_for_ci_only_a_stale_row_passes_but_a_lost_result_fails(self):
+        rows = "func_A\tfunc_B\twhy\n"
+        with mock.patch.dict(os.environ):
+            os.environ.pop("CI", None)
+            self.assertEqual(self.run_hostgen(rows, findings="ci")[0], 1)
+            rows += "func_A\tfunc_C\twhy\nfunc_A\tfunc_Z\twhy\n"
+            self.assertEqual(self.run_hostgen(rows, findings="ci")[0], 0)
 
     def test_a_row_needs_a_reason(self):
         with self.assertRaises(SystemExit):

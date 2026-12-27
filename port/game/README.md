@@ -14,7 +14,8 @@ share. The build makes a program for every folder whose decompilation is present
 | [rac2-pal](rac2-pal/README.md) | Going Commando, PAL (SCES-51607) | `games/rac2/decomp`, release view | `func_00131B48` |
 | [rac3-ntsc](rac3-ntsc/README.md) | Up Your Arsenal, NTSC-U (SCUS-97353) | `games/rac3/decomp`, release view of rac3-pal | as rac3-pal |
 | [rac3-pal](rac3-pal/README.md) | Up Your Arsenal, PAL (SCES-52456); its host C and profile are both discs' | `games/rac3/decomp` | `func_0013ADA8` (the port's loader and crt0) |
-| [rac4-ntsc](rac4-ntsc/README.md) | Deadlocked, NTSC-U | `games/rac4/decomp` | not known yet |
+| [rac4-ntsc](rac4-ntsc/README.md) | Deadlocked, NTSC-U (SCUS-97465) | `games/rac4/decomp` | `func_001574E8` |
+| [rac4-pal](rac4-pal/README.md) | Gladiator, PAL (SCES-53285) | `games/rac4/decomp`, release view of rac4-ntsc | as rac4-ntsc |
 
 A port that is only being tried has a `hostgen.trial.json` in place of `hostgen.json`: CI, the launcher and a
 build of all games leave it out, and `python3 tools/build_port.py <id>` (CMake's `OPENRAC_TRIAL_GAMES`) builds it.

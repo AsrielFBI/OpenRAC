@@ -42,7 +42,12 @@ std::optional<FrameRange> env_frames(env::Var var) {
     FrameRange range;
 
     range.first = std::strtoull(text->c_str(), &end, 10);
-    range.last = *end == '-' ? std::strtoull(end + 1, nullptr, 10) : range.first;
+    range.last = *end == '-' ? std::strtoull(end + 1, &end, 10) : range.first;
+
+    // N-M/STEP: every STEP-th frame, counted from frame 0.
+    if (*end == '/') {
+        range.step = std::max<std::uint64_t>(1, std::strtoull(end + 1, nullptr, 10));
+    }
 
     return range;
 }
@@ -454,7 +459,7 @@ void log_tick_state(
 
     // The first sky sprite: its record's colour at +4, size at +0x1C and alpha at +3 (assumed).
     if (!g->sky_sprites.empty()) {
-        const auto& [r, tex0] = g->sky_sprites.front();
+        const auto& [r, tex0, view] = g->sky_sprites.front();
         float size = 0.0f;
 
         std::memcpy(&size, r.data() + 0x1C, 4);

@@ -103,6 +103,19 @@ class KeptResults(unittest.TestCase):
             self.assertEqual(prepared(), ["b.c"])
             self.assertIn("int b", (dst / "b.c").read_text())
 
+    def test_switching_to_shared_vu0_prepares_the_same_header_again(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            src, dst, kept = Path(tmp) / "src", Path(tmp) / "dst", {}
+            src.mkdir()
+            register = 'register vector position __asm__("vf15");\n'
+            (src / "vector.h").write_text(register)
+            prep.copy_tree(src, dst, kept=kept)
+            self.assertEqual((dst / "vector.h").read_text(), register)
+            prep.copy_tree(src, dst, kept=kept, shared_vu0=True)
+            self.assertIn("#define position (*openrac_vu0_register(15))", (dst / "vector.h").read_text())
+            prep.copy_tree(src, dst, kept=kept)
+            self.assertEqual((dst / "vector.h").read_text(), register)
+
     def test_each_units_lookups_are_its_own_whatever_order_the_workers_took_them_in(self):
         # Two workers; the results are in the units' order, each worker made its lookups in the other one.
         asked = {"a": ("wrap", "func_00100000"), "b": ("wrap", "func_00100100"), "c": ("wrap", "func_00100200")}

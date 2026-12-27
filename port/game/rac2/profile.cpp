@@ -791,6 +791,7 @@ public:
             scene::known_variant(
                 host::read_guest<std::int32_t>(ram, m_release.ship_paint), kShipPaints
             ),
+            -1,
             -1
         };
     }

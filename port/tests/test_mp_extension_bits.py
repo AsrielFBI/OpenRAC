@@ -20,7 +20,7 @@ DEFINE = re.compile(r"^#define (EXT_\w+) (0x[0-9A-Fa-f]+|\d+)u?\b", re.M)
 def defines() -> list[tuple[str, int, str]]:
     """Return the name, the bit and the file of every extension the games define."""
     return [(name, int(value, 0), str(source.relative_to(GAMES)))
-            for source in sorted(GAMES.glob("*/host/**/*.[ch]"))
+            for source in sorted(GAMES.rglob("*.[ch]"))
             for name, value in DEFINE.findall(source.read_text(errors="replace"))]
 
 

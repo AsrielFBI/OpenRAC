@@ -9,9 +9,9 @@
 #include <rac3_version.h>
 #include <string.h>
 
+#include "../../common/lib/mp_text.h"
 #include "mp_hud_panel.h"
 #include "mp_ping.h"
-#include "mp_text.h"
 #include "mpui/words.h"
 #include "openrac/game_host.h"
 #include "openrac/guest.h"

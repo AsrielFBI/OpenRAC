@@ -340,6 +340,28 @@ std::size_t Recordings::states(std::span<StreamState> states) {
 
 // ---- Changing and stopping ----
 
+void Recordings::cut(const Stream& stream) {
+    m_parts.registry.send(
+        StopStream{
+            .stream = stream.handles.front(), .slot = static_cast<std::uint32_t>(stream.slot)
+        }
+    );
+    m_slots[stream.slot] = false;
+}
+
+void Recordings::stop_groups(std::uint32_t mask) {
+    refresh();
+    std::erase_if(m_streams, [&](const Stream& stream) {
+        // Held music outlives the group stop at a mission's end.
+        if ((mask >> stream.group & 1) == 0 || (m_music_held && stream.group == kMusicGroup)) {
+            return false;
+        }
+
+        cut(stream);
+        return true;
+    });
+}
+
 void Recordings::stop(std::uint32_t stream) {
     // As above.
     if (!m_parts.calls.counted()) {
@@ -347,12 +369,6 @@ void Recordings::stop(std::uint32_t stream) {
     }
 
     refresh();
-    const auto cut = [this](const Stream& s) {
-        m_parts.registry.send(
-            StopStream{.stream = s.handles.front(), .slot = static_cast<std::uint32_t>(s.slot)}
-        );
-        m_slots[s.slot] = false;
-    };
 
     // The game does not stop held music.
     std::erase_if(m_streams, [&](const Stream& s) {
@@ -389,8 +405,17 @@ void Recordings::set_stream_volume(Stream& stream, std::int32_t volume) {
         return;
     }
 
+    send_volume(stream);
+}
+
+void Recordings::send_volume(const Stream& stream) {
     m_parts.registry.send(
-        SetStreamVolume{stream.handles.front(), static_cast<std::uint32_t>(stream.slot), volume}
+        SetStreamVolume{
+            stream.handles.front(),
+            static_cast<std::uint32_t>(stream.slot),
+            stream.volume,
+            stream.pan
+        }
     );
 }
 
@@ -462,10 +487,19 @@ std::uint32_t Recordings::set_params(
 ) {
     refresh();
 
-    // Bit 0 is the volume, all that a stream takes.
+    // Bit 0 sets the volume. Either pan bit turns the pair. -1 centres it and -2 keeps it.
     if (Stream* const s = find(stream)) {
-        if ((mask & 1) != 0) {
-            set_stream_volume(*s, params.volume);
+        const auto volume = (mask & 1) != 0 ? params.volume : s->volume;
+        auto pan = s->pan;
+
+        if ((mask & 6) != 0 && params.pan != -2) {
+            pan = params.pan == -1 ? 0 : params.pan;
+        }
+
+        if (volume != s->volume || pan != s->pan) {
+            s->volume = volume;
+            s->pan = pan;
+            send_volume(*s);
         }
 
         return stream;

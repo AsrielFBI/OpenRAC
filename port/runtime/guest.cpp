@@ -3710,6 +3710,17 @@ gaddr relocate_data_slow(gaddr address, int overlay) {
                 how = "moved as the pairs around it";
             }
 
+            // The end of a program rounded up to a page (`end + 0xFFF`) is one constant in its
+            // code, which names the sum and never the end itself (Deadlocked's memory layout,
+            // 0x0045F700: kept as the executable's, a level's heap lay over the level's code).
+            if (at == 0) {
+                constexpr gaddr kPageRounding = 0xFFF;
+                const gaddr sum = search_pair(address + kPageRounding, overlay);
+
+                at = sum != 0 ? sum - kPageRounding : 0;
+                how = "found by its code, rounded up,";
+            }
+
             s = found.searched.emplace(address, at).first;
 
             // OPENRAC_TRACE_RELOCATION: say how the search went, once per address.
@@ -3907,10 +3918,21 @@ void openrac_guest_add_level_copies(const openrac_level_copy* copies, size_t cou
 }
 
 void openrac_guest_add_level_program(int level, gaddr base, const uint8_t* bytes, uint32_t size) {
+    std::vector<Chunk>& chunks = g_relocation.level_programs[level];
+
+    // The same piece again: a level paired from the disc while another ran is handed over once more
+    // as it is entered. Kept twice, each of its functions is found at two places, and a search that
+    // wants one match gives up (Deadlocked's heap was laid over level 4's code, level 7 before it).
+    for (const Chunk& c : chunks) {
+        // Its place, its size and its bytes are all the same.
+        if (c.base == base && c.bytes.size() == size
+            && std::equal(c.bytes.begin(), c.bytes.end(), bytes)) {
+            return;
+        }
+    }
+
     forget_answers();
-    g_relocation.level_programs[level].push_back(
-        Chunk{base, std::vector<std::uint8_t>(bytes, bytes + size)}
-    );
+    chunks.push_back(Chunk{base, std::vector<std::uint8_t>(bytes, bytes + size)});
 }
 
 gaddr openrac_relocate_level_data(int from, gaddr address) {
@@ -3949,6 +3971,7 @@ const gaddr* openrac_module_row = nullptr;
 gaddr openrac_guest_last_entry = 0;
 uint64_t openrac_guest_hi_args[4] = {0, 0, 0, 0};
 int openrac_guest_hi_pending = 0;
+uint64_t openrac_guest_hi_result = 0;
 openrac_host_fn openrac_guest_last_fn = nullptr;
 
 }  // extern "C"

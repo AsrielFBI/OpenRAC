@@ -8,6 +8,8 @@
  *
  * The game's message box and keyboard still open under the front end, unseen, so that the lobby's
  * own waiting works as it always did: the front end shows their text and presses their button. */
+#include "../../common/lib/mp_rules.h"
+#include "../../common/lib/mp_text.h"
 #include "mp_admin.h"
 #include "mp_bot.h"
 #include "mp_connection.h"
@@ -19,9 +21,7 @@
 #include "mp_menus.h"
 #include "mp_net_internal.h"
 #include "mp_rooms.h"
-#include "mp_rules.h"
 #include "mp_servers.h"
-#include "mp_text.h"
 #include "mpui/words.h"
 #include "openrac/game_host.h"
 #include "openrac/social.h"
@@ -1366,7 +1366,7 @@ static void quick_match(void) {
 static void carry_out(const openrac_front_command* command) {
     gaddr screen = 0;
 
-    if (rac3_front_local_command(command) || rac3_front_settings_command(command)
+    if (rac3_front_local_command(command) || openrac_front_settings_command(command)
         || person_command(command) || asks_rules(command)) {
         return;
     }

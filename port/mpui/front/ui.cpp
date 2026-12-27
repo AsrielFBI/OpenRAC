@@ -7,9 +7,11 @@
 #include <cmath>
 #include <cstdio>
 #include <numeric>
+#include <tuple>
 #include <utility>
 
 #include "mpui/front/keys.h"
+#include "mpui/front/look.h"
 #include "mpui/front/text_edit.h"
 #include "mpui/front/words.h"
 
@@ -20,7 +22,6 @@ constexpr std::uint32_t kArrows = PRESS_UP | PRESS_DOWN | PRESS_LEFT | PRESS_RIG
 // A finger that moved this far from where it went down is dragging, not tapping.
 constexpr float kDragUnits = 6.0f;
 // The scroll bar's width, and the shortest thumb a finger can still take.
-constexpr float kScrollBar = 3.0f;
 constexpr float kShortestThumb = 16.0f;
 // Frames after which the state of a control that is gone is forgotten.
 constexpr std::uint64_t kForgetFrames = 1800;
@@ -48,6 +49,11 @@ Colour text_colour(const Item& item, Colour normal) {
 // Returns how far two ranges are apart, 0 when they meet.
 float apart(float a0, float a1, float b0, float b1) {
     return std::max({0.0f, b0 - a1, a0 - b1});
+}
+
+// Whether two controls stand over each other, by more than their edges.
+bool same_column(const Area& a, const Area& b) {
+    return std::min(a.right(), b.right()) - std::max(a.x, b.x) > std::min(a.w, b.w) * 0.25f;
 }
 
 }  // namespace
@@ -167,7 +173,8 @@ void Ui::begin_layer(std::string_view name, bool popup) {
         m_painter->fill(whole, theme::kScrim.faded(shown));
     }
 
-    m_painter->push(shown, 0.0f, (1.0f - shown) * (popup ? kPopupRise : kScreenSlide));
+    m_painter
+        ->push(shown, 0.0f, (1.0f - shown) * (popup ? kPopupRise : kScreenSlide * look().slide));
 }
 
 void Ui::end_layer() {
@@ -259,6 +266,12 @@ Item Ui::item(Id id, const Area& area, bool enabled, bool bar) {
     return out;
 }
 
+void Ui::keep_reachable() {
+    if (!m_stack.empty() && !m_layers[m_stack.back()].entries.empty()) {
+        m_layers[m_stack.back()].entries.back().enabled = true;
+    }
+}
+
 void Ui::focus(Id id) {
     if (!m_stack.empty()) {
         m_layers[m_stack.back()].wanted = id;
@@ -304,7 +317,9 @@ const Ui::Entry* Ui::nearest(const LayerState& layer, const Area& from, std::uin
                                     : apart(from.y, from.bottom(), to.y, to.bottom());
         const float middles = upright ? std::abs(to.middle_x() - from.middle_x())
                                       : std::abs(to.middle_y() - from.middle_y());
-        const float score = gap + aside * 3.0f + (aside > 0.0f ? 40.0f : 0.0f) + middles * 0.05f;
+        const float leaving = upright && look().columns && !same_column(from, to) ? 1e6f : 0.0f;
+        const float score =
+            gap + aside * 3.0f + (aside > 0.0f ? 40.0f : 0.0f) + middles * 0.05f + leaving;
 
         if (score < best_score) {
             best_score = score;
@@ -355,12 +370,15 @@ void Ui::navigate(LayerState& layer, std::uint32_t press) {
         const bool down = (press & PRESS_DOWN) != 0;
 
         for (const Entry& entry : layer.entries) {
-            const bool same_column =
-                apart(from.area.x, from.area.right(), entry.area.x, entry.area.right()) <= 0.0f;
+            const bool below =
+                look().columns
+                    ? same_column(from.area, entry.area)
+                    : apart(from.area.x, from.area.right(), entry.area.x, entry.area.right())
+                          <= 0.0f;
             const bool further =
                 to == nullptr || (down ? entry.area.y < to->area.y : entry.area.y > to->area.y);
 
-            if (entry.enabled && same_column && further && entry.id != from.id) {
+            if (entry.enabled && below && further && entry.id != from.id) {
                 to = &entry;
             }
         }
@@ -397,10 +415,8 @@ void Ui::draw_bar(const Area& area, bool enabled) {
         glide(moves[2], area.w, seconds),
         glide(moves[3], area.h, seconds)
     };
-    // Flat gold, clear of the lines over and under the row, as the game's bar is.
     const float strength = (m_reading ? 1.0f : 0.5f) * (enabled ? 1.0f : 0.5f);
-    const float room = std::min(bar.h * 0.1f, 2.4f);
-    m_painter->fill({bar.x, bar.y + room, bar.w, bar.h - 2.3f * room}, theme::kBar.faded(strength));
+    look().mark(*m_painter, bar, strength);
 }
 
 float Ui::glide(Id id, float target, float seconds) {
@@ -436,7 +452,11 @@ std::uint32_t Ui::take_sounds() {
 bool Ui::command(const Area& area, std::string_view label, bool enabled, Colour colour) {
     const Item it = item(make_id(label), area, enabled);
     m_painter->text(
-        area.inset(theme::kPad, 0.0f), label, kHeadingStyle, text_colour(it, colour), Align::CENTRE
+        area.inset(theme::kPad + look().row_mark * 0.5f, 0.0f),
+        label,
+        kHeadingStyle,
+        text_colour(it, colour),
+        Align::CENTRE
     );
     m_painter->rule(area);
 
@@ -445,7 +465,12 @@ bool Ui::command(const Area& area, std::string_view label, bool enabled, Colour 
 
 bool Ui::action(const Area& area, std::string_view label, bool enabled, Colour colour) {
     const Item it = item(make_id(label), area, enabled);
-    m_painter->text(area.inset(theme::kPad, 0.0f), label, kHeadingStyle, text_colour(it, colour));
+    m_painter->text(
+        area.inset(theme::kPad + look().row_mark, 0.0f),
+        label,
+        kHeadingStyle,
+        text_colour(it, colour)
+    );
 
     return it.chosen;
 }
@@ -468,8 +493,10 @@ Area Ui::option_row(const Area& area, std::string_view label, const Item& it, fl
     std::string name(label);
 
     // The game puts a colon after the name of what is set.
-    if (!name.empty() && name.back() != ':') {
+    if (look().rules && !name.empty() && name.back() != ':') {
         name += ':';
+    } else if (!look().rules && name.ends_with(':')) {
+        name.pop_back();
     }
 
     const float room = line.w - theme::kPad;
@@ -483,23 +510,32 @@ Area Ui::option_row(const Area& area, std::string_view label, const Item& it, fl
 }
 
 int Ui::option(const Area& area, std::string_view label, std::string_view value, bool enabled) {
-    return option(item(make_id(label), area, enabled), area, label, value);
+    return option(
+        item(make_id(label), area, enabled), area.inset(look().row_mark, 0.0f), label, value
+    );
 }
 
 int Ui::option(const Item& it, const Area& area, std::string_view label, std::string_view value) {
     const bool enabled = it.enabled;
     const float wants = m_painter->width(value, kBodyStyle) + 1.0f;
-    Area line = option_row(area, label, it, wants + kStepArrows);
+    // A look without lines has none beside the values either, but for what a pointer presses.
+    const bool arrows = look().rules || m_input.has_pointer;
+    Area line = option_row(area, label, it, wants + (arrows ? kStepArrows : 0.0f));
     const Colour tone = text_colour(it, theme::kGold);
     int step = 0;
 
     // The arrows stand beside the value while the row is selected.
     if (it.focused && enabled) {
-        const Area right = line.cut_right(9.0f);
+        const float room = arrows ? 9.0f : 0.0f;
+        const Area right = line.cut_right(room);
         const float wide = std::min(wants, line.w - 11.0f);
-        const Area left{line.right() - wide - 11.0f, line.y, 9.0f, line.h};
-        m_painter->icon(Icon::LEFT, left, 8.0f, theme::kGold);
-        m_painter->icon(Icon::RIGHT, right, 8.0f, theme::kGold);
+        const Area left{line.right() - wide - 11.0f, line.y, room, line.h};
+
+        if (arrows) {
+            m_painter->icon(Icon::LEFT, left, 8.0f, theme::kGold);
+            m_painter->icon(Icon::RIGHT, right, 8.0f, theme::kGold);
+        }
+
         line.cut_left(line.w - wide);
         step = take(PRESS_LEFT) ? -1 : take(PRESS_RIGHT) ? 1 : 0;
 
@@ -522,7 +558,9 @@ int Ui::option(const Item& it, const Area& area, std::string_view label, std::st
 }
 
 bool Ui::toggle(const Area& area, std::string_view label, bool& on, bool enabled) {
-    return toggle(item(make_id(label), area, enabled), area, label, on);
+    return toggle(
+        item(make_id(label), area, enabled), area.inset(look().row_mark, 0.0f), label, on
+    );
 }
 
 bool Ui::toggle(const Item& it, const Area& area, std::string_view label, bool& on) {
@@ -553,7 +591,14 @@ bool Ui::slider(
     std::string_view value,
     bool enabled
 ) {
-    return slider(item(make_id(label), area, enabled), area, label, share, step, value);
+    return slider(
+        item(make_id(label), area, enabled),
+        area.inset(look().row_mark, 0.0f),
+        label,
+        share,
+        step,
+        value
+    );
 }
 
 bool Ui::slider(
@@ -598,6 +643,8 @@ namespace {
 // Around a tab's name and between two tabs, in units.
 constexpr float kTabPad = 8.0f;
 constexpr float kTabGap = 4.0f;
+// The place of the arrow at either end of the tabs.
+constexpr float kTabArrow = 12.0f;
 // The least part of its width a tab keeps to stand beside the others.
 constexpr float kNarrowestTab = 0.8f;
 
@@ -639,8 +686,21 @@ int Ui::tabs(const Area& area, std::span<const std::string_view> labels, int cur
         wants.push_back(m_painter->width(label, kHeadingStyle) + 2.0f * kTabPad + kTabGap);
     }
 
-    const float room = line.w - prompt_width(cue, PRESS_R1) - 4.0f;
-    const auto [first, last] = tabs_shown(wants, current, room / kNarrowestTab);
+    float room = line.w - prompt_width(cue, PRESS_R1) - 4.0f;
+    auto [first, last] = tabs_shown(wants, current, room / kNarrowestTab);
+    // An arrow at an end says that more tabs follow there.
+    const bool arrows = look().row_mark > 0.0f && last - first < count;
+
+    if (arrows) {
+        room -= 2.0f * kTabArrow;
+        std::tie(first, last) = tabs_shown(wants, current, room / kNarrowestTab);
+        const Area before = line.cut_left(kTabArrow);
+
+        if (first > 0) {
+            m_painter->icon(Icon::LEFT, before, 16.0f, theme::kBright);
+        }
+    }
+
     const float total = std::accumulate(wants.begin() + first, wants.begin() + last, 0.0f);
     const float share = std::min(room / total, 1.0f);
 
@@ -666,6 +726,14 @@ int Ui::tabs(const Area& area, std::span<const std::string_view> labels, int cur
 
         if (over && m_input.pointer_released && !m_dragged && n != current) {
             next = n;
+        }
+    }
+
+    if (arrows) {
+        const Area after = line.cut_left(kTabArrow);
+
+        if (last < count) {
+            m_painter->icon(Icon::RIGHT, after, 16.0f, theme::kBright);
         }
     }
 
@@ -726,11 +794,18 @@ void Ui::scroll(ListState& state, const Area& area, float pitch, float most) {
 void Ui::draw_scroll_bar(const ListState& state, const Area& area, float most) {
     const float thumb = std::max(area.h * area.h / (area.h + most), kShortestThumb);
     const float top = area.y + (area.h - thumb) * (state.scroll / most);
-    const float x = area.right() - kScrollBar;
+    const float x = area.right() - look().bar;
     const bool lit = state.grab >= 0.0f;
 
-    m_painter->fill({x, area.y, kScrollBar, area.h}, theme::kLine.faded(0.4f));
-    m_painter->fill({x, top, kScrollBar, thumb}, theme::kLineHot.faded(lit ? 1.0f : 0.75f));
+    if (look().scroll_bar != nullptr) {
+        look().scroll_bar(
+            *m_painter, {x, area.y, look().bar, area.h}, {x, top, look().bar, thumb}, lit
+        );
+        return;
+    }
+
+    m_painter->fill({x, area.y, look().bar, area.h}, theme::kLine.faded(0.4f));
+    m_painter->fill({x, top, look().bar, thumb}, theme::kLineHot.faded(lit ? 1.0f : 0.75f));
 }
 
 float Ui::settle_scroll(const ListState& state, Id id) {
@@ -799,8 +874,20 @@ void Ui::move_list(ListState& state, const ListSpec& spec, int page) {
     }
 }
 
+void Ui::scroll_still(ListState& state, const ListSpec& spec, float most) {
+    if (!m_reading || editing()
+        || m_layers[m_stack.back()].focus != make_id(spec.name, state.key)) {
+        return;
+    }
+    if (state.target < most && take(PRESS_DOWN)) {
+        state.target = std::min(state.target + spec.pitch, most);
+    } else if (state.target > 0.0f && take(PRESS_UP)) {
+        state.target = std::max(state.target - spec.pitch, 0.0f);
+    }
+}
+
 float Ui::bar_width(const Area& area, int count, float pitch) {
-    return static_cast<float>(count) * pitch > area.h + 0.5f ? kScrollBar + 5.0f : 0.0f;
+    return static_cast<float>(count) * pitch > area.h + 0.5f ? look().bar + 5.0f : 0.0f;
 }
 
 ListResult Ui::list(
@@ -849,11 +936,23 @@ ListResult Ui::list(
     LayerState& layer = m_layers[m_stack.back()];
     const Id was = make_id(spec.name, state.has_key ? state.key : key_of(state.cursor));
     const bool had_focus = layer.focus == was;
+
+    if (spec.shown != state.shown) {
+        if (spec.shown >= 0 && spec.shown < spec.count && !had_focus) {
+            state.cursor = spec.shown;
+            state.has_key = false;
+        }
+
+        state.shown = spec.shown;
+    }
+
     const int cursor_before = state.cursor;
     const float most = std::max(0.0f, static_cast<float>(spec.count) * spec.pitch - area.h);
     const int page = std::max(1, static_cast<int>(area.h / spec.pitch) - 1);
 
-    if (state.has_key) {
+    if (state.has_key && spec.still) {
+        scroll_still(state, spec, most);
+    } else if (state.has_key) {
         move_list(state, spec, page);
     }
 
@@ -880,8 +979,8 @@ ListResult Ui::list(
     scroll(state, area, spec.pitch, most);
     state.scroll = settle_scroll(state, id);
 
-    const bool has_bar = most > 0.0f;
-    const float beside = spec.steady ? kScrollBar + 5.0f : bar;
+    const bool has_bar = most > 0.01f;  // Past what the pitch lost in rounding.
+    const float beside = spec.steady ? look().bar + 5.0f : bar;
     const Area rows{area.x, area.y, area.w - beside, area.h};
     const int first = std::max(0, static_cast<int>(state.scroll / spec.pitch));
     const int past =
@@ -894,15 +993,22 @@ ListResult Ui::list(
         };
         const Area seen = intersect(whole, rows);
         const Id row_id = make_id(spec.name, key_of(n));
-        ListRow each{n, whole, {}};
+        // What a row holds keeps clear of the marks of the selection.
+        ListRow each{n, whole.inset(look().row_mark, 0.0f), {}};
 
-        if (!spec.heading || !spec.heading(n)) {
+        if (spec.still) {
+            layer.entries.push_back({row_id, seen, true, id});
+            each.item.focused = layer.focus == row_id;
+        } else if (!spec.heading || !spec.heading(n)) {
             each.item = item(row_id, seen, true, false);
             layer.entries.back().list = id;
         }
 
         if (each.item.focused) {
-            draw_bar(whole, true);
+            if (!spec.still) {
+                draw_bar(whole, true);
+            }
+
             // The pointer or Tab may have brought the selection here.
             state.cursor = n;
             state.key = key_of(n);
@@ -941,7 +1047,7 @@ ListResult Ui::list(
 }
 
 float Ui::reading_width(float width) {
-    return width - kScrollBar - 9.0f;
+    return width - look().bar - 9.0f;
 }
 
 bool Ui::reading(
@@ -1158,7 +1264,7 @@ void Ui::draw_keys() {
     constexpr float kLine = 26.0f;
     Area box{
         whole.middle_x() - kPitch * 5.0f - 12.0f,
-        188.0f,
+        theme::kKeysTop,
         kPitch * 10.0f + 24.0f - kKeyGap,
         kPitch * 5.0f + 24.0f + kLine
     };
@@ -1410,6 +1516,58 @@ float Ui::prompt(Point at, float height, std::uint32_t press, float alpha) {
     );
 
     return wide;
+}
+
+void Ui::draw_foot(const Area& area) {
+    float button = 15.0f;
+    float before = 4.0f;    // Between a button and its label.
+    float between = 14.0f;  // Between two commands.
+    TextStyle style = kHeadingStyle;
+    float wants = 0.0f;
+    float fixed = 0.0f;
+    const auto measure = [&] {
+        wants = fixed = 0.0f;
+
+        for (const Hint& hint : m_hints) {
+            wants += m_painter->width(hint.label, style);
+            fixed += prompt_width(button, hint.press) + before + between;
+        }
+    };
+    measure();
+
+    // A crowded band keeps its words large and closes the gaps first.
+    if (fixed + wants * 0.8f > area.w) {
+        button = 13.0f;
+        before = 3.0f;
+        between = 7.0f;
+        measure();
+    }
+
+    // Where they have no room the labels give way, all alike: narrower first, then smaller.
+    const float share = std::clamp((area.w - fixed) / std::max(wants, 1.0f), 0.5f, 1.0f);
+    style.across = std::max(share, 0.8f);
+    style.size *= std::min(share / 0.8f, 1.0f);
+    Area line = area;
+
+    for (std::size_t n = m_hints.size(); n-- > 0;) {
+        const Hint& hint = m_hints[n];
+        const float cue = prompt_width(button, hint.press);
+        const float wide = m_painter->width(hint.label, style) + 1.0f;
+        const Area place = line.cut_right(cue + before + wide);
+        line.cut_right(between);
+        const float alpha = hint.enabled ? 1.0f : 0.45f;
+        const Area reach = place.inset(-between * 0.5f, 0.0f);
+        const bool over = hint.enabled && m_input.has_pointer && reach.contains(m_input.pointer);
+        Area words = place;
+        prompt({place.x, place.middle_y() - button * 0.5f}, button, hint.press, alpha);
+        words.cut_left(cue + before);
+        m_painter
+            ->text(words, hint.label, style, (over ? theme::kBright : theme::kGold).faded(alpha));
+
+        if (over && m_input.pointer_released && !m_dragged && reach.contains(m_pressed_at)) {
+            m_injected |= hint.press;
+        }
+    }
 }
 
 bool Ui::draw_hints(const Area& left, const Area& middle, const Area& right) {

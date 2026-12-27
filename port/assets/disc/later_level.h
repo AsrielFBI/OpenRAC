@@ -23,6 +23,7 @@ struct LaterLevelPlace {
     u32 data = 0;              // The level data.
     u32 gameplay = 0;          // The gameplay file.
     u32 gameplay_sectors = 0;  // How long the gameplay file is.
+    bool deadlocked = false;   // One extra range before the program.
 };
 
 // The parts of the level data, by their place in its list.
@@ -36,7 +37,13 @@ enum class LaterLevelPart : u8 {
 [[nodiscard]] std::vector<u8> read_later_toc(const IsoImage& iso);
 
 // Returns where level `level` is, or nothing when the table of contents `toc` does not list it.
-[[nodiscard]] std::optional<LaterLevelPlace> find_later_level(ByteView toc, int level);
+// On Deadlocked only the level program is used.
+[[nodiscard]] std::optional<LaterLevelPlace> find_later_level(
+    ByteView toc, int level, bool deadlocked = false
+);
+
+// Deadlocked's menu program is in a global header, outside the level table.
+[[nodiscard]] std::vector<u8> read_frontend_program(const IsoImage& iso, ByteView toc);
 
 // Reads part `part` of the level at `place`, unpacked; empty when the level has none. Throws
 // AssetError or IoError.

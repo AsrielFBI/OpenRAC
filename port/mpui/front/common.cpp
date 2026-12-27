@@ -197,7 +197,7 @@ Icon person_mark(const openrac_front_person& person, Colour& colour) {
 }
 
 void draw_team(Front& front, Point centre, int team, float size) {
-    if (team < 0 || team > 7) {
+    if (team < 0 || team >= static_cast<int>(std::size(theme::kTeams))) {
         return;
     }
 
@@ -209,7 +209,20 @@ void draw_team(Front& front, Point centre, int team, float size) {
         return Point{centre.x + x * r, centre.y + y * r};
     };
 
-    // The first four teams each have a shape; the others repeat them with a dark middle.
+    // The shapes of badges.h: the first four teams each have one, the next four repeat them with a
+    // dark middle, and the last two have a cross and a triangle on its point.
+    if (team == 8) {
+        paint.fill({centre.x - r * 0.38f, centre.y - r, r * 0.76f, r * 2.0f}, colour);
+        paint.fill({centre.x - r, centre.y - r * 0.38f, r * 2.0f, r * 0.76f}, colour);
+        return;
+    }
+    if (team == 9) {
+        const std::array<Point, 3> point{at(-1.1f, -0.85f), at(1.1f, -0.85f), at(0.0f, 1.1f)};
+        paint.shape(point, colour);
+        paint.line(point, 0.6f, colour, true);
+        return;
+    }
+
     switch (team % 4) {
         case 0:
             paint.dot(centre, r, colour);
@@ -243,11 +256,11 @@ void draw_team(Front& front, Point centre, int team, float size) {
 }
 
 std::string_view team_name(const openrac_front_state& state, int team) {
-    static constexpr std::array<const char*, 8> kNames{
-        "Blue", "Red", "Green", "Orange", "Yellow", "Purple", "Aqua", "Pink"
+    static constexpr std::array<const char*, OPENRAC_FRONT_TEAMS> kNames{
+        "Blue", "Red", "Green", "Orange", "Yellow", "Purple", "Aqua", "Pink", "Olive", "Maroon"
     };
 
-    if (team < 0 || team > 7) {
+    if (team < 0 || team >= static_cast<int>(std::size(theme::kTeams))) {
         return "";
     }
 
@@ -430,10 +443,10 @@ void draw_chat_lines(Front& front, const Area& box, std::string_view name) {
             const bool own =
                 (each.line->flags & (OPENRAC_FRONT_SELF | OPENRAC_FRONT_IS_FRIEND)) != 0;
             const int team = each.line->team;
-
-            const Colour sender = team >= 0 && team < 8 ? theme::kTeams[team]
-                                  : own                 ? theme::kFriend
-                                                        : theme::kBright;
+            const Colour sender = team >= 0 && team < static_cast<int>(std::size(theme::kTeams))
+                                      ? theme::kTeams[team]
+                                  : own ? theme::kFriend
+                                        : theme::kBright;
             const float wide = paint.text(line, each.sender, kSmallText, sender);
 
             const std::string_view rest = std::string_view(each.text).substr(
@@ -617,7 +630,15 @@ OptionsResult draw_options(
             case OPENRAC_FRONT_OPTION_TEXT:
             case OPENRAC_FRONT_OPTION_SECRET: {
                 const bool secret = option.kind == OPENRAC_FRONT_OPTION_SECRET;
-                const char* const value = option.value[0] != 0 ? option.value : say("None");
+                // The one text a room is made with is its name.
+                const bool names_room = !secret && text == OPENRAC_FRONT_DO_CREATE_TEXT;
+                const char* value = names_room ? say("No name") : say("None");
+
+                // Even a game that passes the password here must never put it on screen.
+                if (option.value[0] != 0) {
+                    value = secret ? "****" : option.value;
+                }
+
                 const float wants = paint.width(value, kBodyText) + 1.0f;
                 const Area line = ui.option_row(row.area, option.label, item, wants);
                 const Colour tone = !item.enabled  ? theme::kDisabled
@@ -681,7 +702,11 @@ Area begin_popup(
     const float bands = kPopupBands + (title.empty() ? kPopupHeading : 0.0f);
     const float high = std::min(height + bands, kPopupBottom - 8.0f);
     // In the middle, unless a tall one would cover the commands below the panel.
-    const float top = std::min(224.0f - high * 0.5f, kPopupBottom - high);
+    float top = std::min(224.0f - high * 0.5f, kPopupBottom - high);
+
+    if (look().clear_keys && ui.keys_out()) {
+        top = std::min(top, std::max(theme::kKeysTop - 4.0f - high, 28.0f));
+    }
 
     return draw_popup_frame(ui, {whole.middle_x() - w * 0.5f, top, w, high}, title);
 }

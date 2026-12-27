@@ -315,10 +315,12 @@ void frame_copy_haze(
 StripLayers strip_layers(
     const EffectStrip& mask, const EffectStrip& light, std::span<const EffectVertex> vertices
 ) {
-    // One image of the game's under both, neither moved nor cut on its own.
+    // One image of the game's under both, neither moved nor cut on its own. One cut over the same
+    // corners leaves both the same triangles.
     if (light.image == 0 || mask.image != light.image || mask.untextured || light.untextured
         || mask.frame_copy || light.frame_copy || mask.surface != 0 || light.surface != 0
-        || mask.uv_motion.enabled || light.uv_motion.enabled || mask.cut || light.cut) {
+        || mask.uv_motion.enabled || light.uv_motion.enabled || mask.cut != light.cut
+        || (light.cut && mask.cut_matrix != light.cut_matrix)) {
         return StripLayers::None;
     }
 
@@ -337,11 +339,17 @@ StripLayers strip_layers(
 
     same.blend = blend;
 
+    // The mask writes the frame's alpha. The light may leave it as the mask did (Deadlocked's).
+    if (same.alpha_test.fail == FailWrites::Colour && state.alpha_test.fail == FailWrites::Rgb) {
+        same.alpha_test.fail = FailWrites::Rgb;
+    } else if (same.alpha_test.fail != FailWrites::Colour) {
+        return StripLayers::None;
+    }
+
     // Both write every colour channel of each pixel and no depth, with one state but the blend.
     if ((!add && !boost) || same != state || state.depth_write
         || state.colour_writes != kWriteColour || state.combine != TextureCombine::Modulate
-        || !state.texture_alpha || state.alpha_test.compare != Compare::Never
-        || state.alpha_test.fail != FailWrites::Colour) {
+        || !state.texture_alpha || state.alpha_test.compare != Compare::Never) {
         return StripLayers::None;
     }
 
@@ -377,7 +385,8 @@ bool tests_pixels(const AlphaTest& test) {
     return test.compare != Compare::Always && test.compare != Compare::Never;
 }
 
-// The minifying filter of a texture with mipmaps (`chain`) or without, `linear` or nearest.
+}  // namespace
+
 gpu::Filter minify_filter(bool chain, bool linear) {
     // With mipmaps: two levels blended, or the nearest level's nearest texel.
     if (chain) {
@@ -386,8 +395,6 @@ gpu::Filter minify_filter(bool chain, bool linear) {
 
     return linear ? gpu::Filter::Linear : gpu::Filter::Nearest;
 }
-
-}  // namespace
 
 bool opaque_effect_quad(const EffectQuad& quad) {
     const EffectState& state = quad.state;
@@ -685,8 +692,8 @@ void EffectRenderer::build_untextured_shader(std::string& error) {
 }
 
 void EffectRenderer::make_inputs(
-    gpu::VertexInputs& inputs, std::size_t first, unsigned indices
-) const {
+    gpu::VertexInputs& inputs, const gpu::Buffer& stream, std::size_t first, unsigned indices
+) {
     // A material's vertex stage may take location 3 (the water's), so the pair byte, for the
     // shaders that read it, has the next one.
     static constexpr std::array kFields{
@@ -695,13 +702,13 @@ void EffectRenderer::make_inputs(
         gpu::VertexField{2, gpu::VertexFormat::UnitByte4, offsetof(Vertex, r)},
         gpu::VertexField{kPairLocation, gpu::VertexFormat::UnitByte1, offsetof(Vertex, pair)},
     };
-    const gpu::VertexStream stream{
-        .buffer = m_stream.id(),
+    const gpu::VertexStream vertices{
+        .buffer = stream.id(),
         .layout = {kFields, sizeof(Vertex)},
         .start = first * sizeof(Vertex),
     };
 
-    inputs.make({&stream, 1}, indices);
+    inputs.make({&vertices, 1}, indices);
 }
 
 void EffectRenderer::make_layer_inputs(std::size_t mask, std::size_t light) {
@@ -1651,6 +1658,11 @@ void EffectRenderer::release() {
     m_layer_shader.release();
     m_layer_tried = false;
     m_layer_inputs.release();
+    m_glow_shader.release();
+    m_glow_tried = false;
+    m_glow_inputs.release();
+    m_glow_stream.release();
+    m_glow_marks.clear();
     m_active_shader = nullptr;
 
     m_quad_inputs.release();

@@ -696,6 +696,9 @@ def free_port_block(base: int = 20000) -> int:
     raise RuntimeError("no free block of loopback ports")
 
 
+TRIES = 5  # how often a server looks for free ports
+
+
 class LocalServer:
     """The OpenRAC Server's jar, run on loopback ports of its own (hub and game server in one
     process, no accounts) with fresh state, and ended by its pid. `ui` is the folder with its menu
@@ -715,7 +718,15 @@ class LocalServer:
         return f"127.0.0.1:{self.port}"
 
     def start(self) -> None:
-        """Start the server and wait until it takes connections."""
+        """Start the server and wait until it takes connections. A port that another program took in the
+        meantime is not waited for: the next free ones are tried."""
+        for _ in range(TRIES):
+            if self.start_once():
+                return
+        raise RuntimeError(f"the server found its ports taken {TRIES} times, see {self.where / 'server.log'}")
+
+    def start_once(self) -> bool:
+        """One try. False when somebody else has one of the ports."""
         defaults = self.jar.parent / ".env.defaults"
         if not defaults.is_file():
             raise RuntimeError(f"the server needs its .env.defaults beside the jar: {defaults}")
@@ -734,21 +745,31 @@ class LocalServer:
             self.proc = subprocess.Popen(
                 [self.java, "-jar", str(self.jar.resolve()), "--mode", "all", "--port", str(self.port),
                  "--hub-port", str(self.port + 7), "--http-port", str(self.port + 1),
-                 "--ui-directory", str(self.ui), "--debugging", "true"],
+                 "--ui-directory", str(self.ui), "--debugging", "true",
+                 # Its own hub: the defaults name the public one.
+                 "--hub-address", f"127.0.0.1:{self.port + 7}", "--lan-announce", "false"],
                 cwd=self.where, stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
                 # Its website takes any free ports, so that several servers can run at once. It listens on
                 # one address, so that badlink.py can have its port on another.
-                env={**os.environ, "HOST": "127.0.0.1", "API_PORT": "0", "ADMIN_WEB_PORT": "0", **settings})
+                env={**os.environ, "HOST": "127.0.0.1", "API_PORT": "0", "ADMIN_WEB_PORT": "0",
+                     "HUB_ADDRESS": f"127.0.0.1:{self.port + 7}", "LAN_ANNOUNCE": "false", **settings})
         deadline = time.monotonic() + 90
         while time.monotonic() < deadline:
+            text = (self.where / "server.log").read_text(errors="replace")
+            if "BindException" in text:
+                self.stop()
+                return False
             if self.proc.poll() is not None:
                 raise RuntimeError(f"the server ended at once (exit {self.proc.returncode}), see {self.where / 'server.log'}")
-            try:
-                for offset in (0, 7):
-                    socket.create_connection(("127.0.0.1", self.port + offset), 1).close()
-                return
-            except OSError:
-                time.sleep(0.5)
+            # Its own word for it: another server may be the one that answers on the port.
+            if all(f"listening on 127.0.0.1:{self.port + offset}" in text for offset in (0, 7)):
+                try:
+                    for offset in (0, 7):
+                        socket.create_connection(("127.0.0.1", self.port + offset), 1).close()
+                    return True
+                except OSError:
+                    pass
+            time.sleep(0.5)
         self.stop()
         raise RuntimeError(f"the server took no connection in 90 s, see {self.where / 'server.log'}")
 

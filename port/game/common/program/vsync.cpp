@@ -81,7 +81,7 @@ void sample_state() {
     crash::GameState s;
 
     s.frame = g_frame;
-    const int level = openrac_game_loaded_overlay();
+    const int level = openrac_game_loaded_level();
 
     s.level = level == OPENRAC_OVERLAY_EXE ? -1 : level;
 
@@ -168,7 +168,7 @@ void report_stall(bool sent) {
         return;
     }
 
-    const int level = openrac_game_loaded_overlay();
+    const int level = openrac_game_loaded_level();
     std::uint32_t mode = 0;
     const bool has_mode = openrac_game_mode != nullptr && openrac_game_mode(&mode) != 0;
 
@@ -380,7 +380,7 @@ struct TickPicture {
 #ifdef OPENRAC_FRONTEND
 // Captures a new picture from the game's memory for the window, unless `p` says the last one is
 // kept; sets `p.keep`. A closed window ends the program.
-void capture_picture(TickPicture& p) {
+void capture_picture(TickPicture& p, bool recorded_movie) {
     // Only the window reads the game's memory for a picture.
     if (g_window) {
         const auto* ram = runtime::Memory::get().base();
@@ -390,9 +390,10 @@ void capture_picture(TickPicture& p) {
         scene::set_moby_class_region({ram + GUEST_PORT_LOW, GUEST_PORT_LOW_SIZE}, GUEST_PORT_LOW);
         // Undrawn ticks preserve the last picture.
         static UndrawnTicks undrawn;
-        const bool in_level = openrac_game_loaded_overlay() != OPENRAC_OVERLAY_EXE;
+        const bool in_level = openrac_game_loaded_level() != OPENRAC_OVERLAY_EXE;
 
-        p.keep = undrawn.keep(g_reports_draws, p.draws, in_level);
+        // A movie recording with no world layers is already a complete picture.
+        p.keep = undrawn.keep(g_reports_draws, p.draws, in_level && !recorded_movie);
         const bool capture = !p.keep_unsent && !p.keep;
 
         // A new picture is captured now; a closed window ends the program.
@@ -404,7 +405,7 @@ void capture_picture(TickPicture& p) {
 #endif
 
 // Takes what the game sent since the last blank, and with a window captures its picture.
-TickPicture take_picture() {
+TickPicture take_picture(bool recorded_movie) {
     // A blank with no display list sent since the last one: the game drew nothing new into the
     // chip, and the console's screen shows the picture it showed. Waiting on a load the game sends
     // nothing (rac1: DoSpaceTransition's waits after the flight, the whole load once Start skipped
@@ -414,16 +415,16 @@ TickPicture take_picture() {
     static bool sent_once = false;
     TickPicture p;
 
-    p.sent = !g_vsync_since_kick;
+    p.sent = recorded_movie || !g_vsync_since_kick;
     p.keep_unsent = !p.sent && sent_once;
     sent_once = sent_once || p.sent;
     p.sent_once = sent_once;
-    p.chain = g_chain;
+    p.chain = recorded_movie ? 0 : g_chain;
     // This blank ends a picture the game said spans its sends (program/picture_lists.h).
     g_picture_lists.end();
 #ifdef OPENRAC_FRONTEND
-    p.draws = g_reports_draws ? g_draws : ~0u;
-    capture_picture(p);
+    p.draws = recorded_movie ? 0 : (g_reports_draws ? g_draws : ~0u);
+    capture_picture(p, recorded_movie);
 #endif
 
     return p;
@@ -518,7 +519,7 @@ void say_level_and_bolts() {
     static long bolts_frame = 0;
 
     // A new level, or the return to the menus, shows its bolts again.
-    if (const int level = openrac_game_loaded_overlay(); level != shown_level) {
+    if (const int level = openrac_game_loaded_level(); level != shown_level) {
         shown_level = level;
         shown_bolts = -1;
 
@@ -764,6 +765,8 @@ struct TickSwitches {
     // OPENRAC_UNCAPPED: no wait for the next frame's time (the game then runs as fast as the
     // machine allows: a measure, not a way to play, since the game's tick is its frame).
     bool uncapped;
+    // OPENRAC_UNCAPPED_UNTIL=FRAME: as uncapped, before that frame of the run.
+    std::int64_t uncapped_until;
     // OPENRAC_WATCH=ADDRESS:COUNT[:i|d|l|h],...: COUNT floats (or words, with i) from each ADDRESS,
     // each frame, in the log. d: words of an executable's global, at the loaded level's copy of it.
     // l: words of a level 0 global (D_L00_), at the loaded level's copy of it (OPENRAC_LDATA).
@@ -782,6 +785,7 @@ const TickSwitches& tick_switches() {
     static const TickSwitches switches{
         stats::probe("OPENRAC_FPS", "the ticks per second over each 300 ticks, in the log"),
         env::flag(env::Var::Uncapped) || moby_states::requested() || control::requested(),
+        env::integer(env::Var::UncappedUntil, 0),
         env_string(env::Var::Watch),
         env_string(env::Var::Guard),
         stats::probe("OPENRAC_HITCH", "each tick that took over 1.25 tick times, in the log"),
@@ -1068,7 +1072,8 @@ bool run_debug_switches(std::chrono::steady_clock::time_point now) {
     log_hitch(switches.hitch, now);
     log_fps(switches.fps, now);
 
-    return switches.uncapped || openrac_game_runs_ahead != 0;
+    return switches.uncapped || openrac_game_runs_ahead != 0
+           || static_cast<std::int64_t>(g_frame) < switches.uncapped_until;
 }
 
 // Tells the stats the game's code goes on when end_game_tick returns, however it returns.
@@ -1084,7 +1089,7 @@ struct Resume {
 
 }  // namespace
 
-int end_game_tick() {
+int end_game_tick(bool recorded_movie) {
 #ifdef OPENRAC_FRONTEND
     // The game's work for this tick, for OPENRAC_MOTION_LOG: from the end of the last wait to here.
     const double tick_work =
@@ -1097,7 +1102,7 @@ int end_game_tick() {
 #endif
 
     yield_tick();
-    const TickPicture picture = take_picture();
+    const TickPicture picture = take_picture(recorded_movie);
     const Resume resume{};
 
     stats::begin_frame(stats::FrameKind::Tick, static_cast<std::uint64_t>(g_frame));

@@ -166,6 +166,34 @@ const Shots& shots() {
     return read;
 }
 
+bool pictures_at_shots() {
+    static const bool at_shots = env::value(env::Var::NoRender) == "shots" && shots().every > 0;
+
+    return at_shots;
+}
+
+bool picture_wanted(std::uint64_t frame) {
+    static const bool no_render = env::flag(env::Var::NoRender);
+
+    // OPENRAC_NO_RENDER unset: every frame.
+    if (!no_render) {
+        return true;
+    }
+
+    // Set, and not to `shots`: none.
+    if (!pictures_at_shots()) {
+        return false;
+    }
+
+    // The frames ahead of a shot are drawn too: what builds up over a few (the HUD's kept images, a
+    // glow, a new texture) is in it. The number has gone on by one when the picture is made, and a
+    // split screen counts two a tick, so that the picture of a shot can come one number late.
+    constexpr std::uint64_t kAhead = 6;
+    const std::uint64_t past = frame % shots().every;
+
+    return past <= 2 || shots().every - past <= kAhead;
+}
+
 // NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables): the frontend's free functions carry no state pointer (11.4)
 
 // Where a scripted run is (frontend/state.h).
@@ -186,7 +214,7 @@ namespace {
 std::optional<float> own_aspect(float aspect) {
     // A movie has its own shape, whatever the player's.
     if (g != nullptr && g->movie_playing) {
-        return movie_aspect(aspect);
+        return movie_aspect(aspect, g->movie_anamorphic);
     }
 
     // The tick kept decides, so the frames drawn between ticks keep its shape. A narrower picture
@@ -599,6 +627,7 @@ void use_profile(const std::string& game_id) {
     g->render.profile = &host::game_profile(game_id);
     scene::set_moby_anim_fields(g->render.profile->moby_anim_fields());
     scene::set_moby_layer_records(g->render.profile->moby_layer_records());
+    scene::set_moby_built_joints(g->render.profile->moby_built_joints());
     const auto [inner, span] = g->render.profile->stick_dead_zone();
     g->input.set_stick_dead_zone({inner, span});
 }
@@ -934,8 +963,10 @@ void mobys_drawn(std::span<const std::uint8_t> ram, std::uint32_t first, int cou
         return;
     }
 
-    const int level = openrac_game_loaded_overlay();
-    const host::GameState camera = g->render.profile->read_state(ram, level);
+    const int level = openrac_game_loaded_level();
+    host::GameState camera = g->render.profile->read_state(ram, level);
+
+    camera.model_window = g->render.profile->model_window(ram, first);
 
     // Moby records are 0x100 bytes apart, so the drawn ones follow `first` at that step (assumed).
     for (int i = 0; i < count; ++i) {
@@ -963,12 +994,12 @@ void world_under_menu() {
 }
 
 void world_drawn(std::span<const std::uint8_t> ram) {
-    // Without a window, or once this frame's world camera is read, there is nothing to do.
-    if (!g || g->world_camera) {
+    // The first unmuted world supplies the camera used to cull mobys in a single view.
+    if (!g || g->recorder.muted() || g->world_camera) {
         return;
     }
 
-    const int level = openrac_game_loaded_overlay();
+    const int level = openrac_game_loaded_level();
 
     g->world_camera = g->render.profile->read_state(ram, level);
     g->world_shrubs.reset();
@@ -979,10 +1010,11 @@ void world_drawn(std::span<const std::uint8_t> ram) {
     }
 }
 
-void set_movie_playing(bool on) {
+void set_movie_playing(bool on, bool anamorphic) {
     // Without a window there is nothing to note.
     if (g) {
         g->movie_playing = on;
+        g->movie_anamorphic = anamorphic;
     }
 }
 

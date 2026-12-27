@@ -1007,7 +1007,8 @@ public:
     ) const override {
         return {
             scene::known_variant(host::read_guest<std::int32_t>(ram, kShipPaint), kShipPaints),
-            scene::known_variant(host::read_guest<std::int32_t>(ram, kClankSkin), kClankSkins)
+            scene::known_variant(host::read_guest<std::int32_t>(ram, kClankSkin), kClankSkins),
+            -1
         };
     }
 
@@ -1019,6 +1020,9 @@ public:
     [[nodiscard]] std::optional<std::uint32_t> cutscene_mode() const override { return 2; }
 
     [[nodiscard]] std::optional<std::uint32_t> pause_mode() const override { return 4; }
+
+    // split_screen_loop_mp waits twice between pictures of all local players.
+    [[nodiscard]] bool interpolates_split_screen() const override { return true; }
 
     // A frame between ticks moves each effect quad and particle that carries an id (PartProc's
     // pool slot, host/render.c) part way from its last tick's place, with the mobys' fraction, as

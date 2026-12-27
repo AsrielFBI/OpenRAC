@@ -84,6 +84,7 @@ void take_views(DecodedDisplayList& decoded, const renderer::FrameRecording* las
             // Only the recorded view of the same player gives its effects.
             if (own.view == drawn.view) {
                 drawn.screen_effects = own.screen_effects;
+                drawn.world_glow = own.world_glow;
             }
         }
     }
@@ -287,8 +288,13 @@ std::size_t world_split(
 
     // A game whose menus draw their mobys on the screen late in their 2D path (Going Commando's
     // Ship Shack: its frame saved to a texture first, then its panels, then the ship): what comes
-    // before them is under them, wherever the first panel was.
-    if (mobys_at != SIZE_MAX && g->render.profile->own_mobys_split_the_2d()) {
+    // before them is under them, wherever the first panel was. Models over all of the 2D
+    // (GameProfile::model_window) are drawn in it instead, and split nothing.
+    const bool over_2d = std::ranges::any_of(g->moby_cameras, [](const auto& own) {
+        return own.second.model_window.has_value();
+    });
+
+    if (mobys_at != SIZE_MAX && !over_2d && g->render.profile->own_mobys_split_the_2d()) {
         before_world = mobys_at;
     }
 

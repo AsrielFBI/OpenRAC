@@ -99,9 +99,9 @@ public:
 class Rig {
 public:
     // Loads a bank of the scripts of `sounds`.
-    explicit Rig(const std::vector<ScriptSound>& sounds)
+    explicit Rig(const std::vector<ScriptSound>& sounds, LibraryRules rules = {})
         : m_bank(test::sounds::make_script_bank(sounds)),
-          m_sequencer(std::make_unique<Sequencer>(voices, events, LibraryRules{})) {
+          m_sequencer(std::make_unique<Sequencer>(voices, events, rules)) {
         CHECK(m_sequencer->act(PutBank{0, &m_bank}, 0));
     }
 
@@ -816,6 +816,50 @@ void a_wave_moves_the_voices() {
 
 // ---- Voices and scripts ----
 
+// Deadlocked squares each library volume separately. Only the local listener hears the override.
+void separate_volumes() {
+    const auto full = separate_sides(1024, 127, 0, {127, 90}, false);
+
+    CHECK(full[0] == 0 && full[1] > 32700);
+    CHECK(separate_sides(2048, 127, 0, {127, 90}, false) == full);
+    CHECK(std::abs(separate_sides(1024, 64, 0, {127, 90}, false)[1] * 4 - full[1]) < 1200);
+    CHECK(std::abs(separate_sides(1024, 127, 0, {64, 90}, false)[1] * 4 - full[1]) < 1200);
+    CHECK(pan_gains(90)[0] == 0.0f && pan_gains(-90)[1] == 0.0f && pan_gains(270)[0] == 1.0f);
+
+    Rig rig(
+        std::vector<ScriptSound>{{.grains = {tone(1)}, .group = 3}}, rules_of(LibraryVersion::Third)
+    );
+    const auto sound = rig.play();
+    const auto& voice = rig.voices.voices[0];
+    const float loud = voice.gain[0];
+
+    CHECK(std::abs(loud - 0.7071f) < 0.001f);
+    rig.act(SetHeard{sound, 512});
+    CHECK(std::abs(voice.gain[0] - loud / 2) < 0.01f);
+    rig.act(SetSound{sound, 1, {0}});
+    CHECK(std::abs(voice.gain[0] - loud / 2) < 0.01f);
+    rig.act(SetHeard{sound, -1});
+    CHECK(voice.gain[0] == 0.0f);
+    rig.act(SetSound{sound, 1, {1024}});
+    rig.act(SetGroupVolume{3, 512});
+    CHECK(std::abs(voice.gain[0] - loud / 4) < 0.001f);
+    rig.act(SetGroupVolume{3, 1024});
+    Duckers duckers;
+
+    duckers.set(0, {.source = 6, .targets = 1u << 3, .level = 0x8000});
+    rig.duck(duckers, 1u << 6);
+    CHECK(std::abs(voice.gain[0] - loud / 4) < 0.001f);
+    rig.duck(duckers, 0);
+    CHECK(voice.gain[0] == loud);
+    rig.act(SetMono{true});
+    rig.act(SetSound{sound, 2, {1024, 90}});
+    CHECK(voice.gain[0] == voice.gain[1] && voice.gain[0] > 0.99f);
+    rig.act(PauseGroups{.stop = 1});
+    CHECK(!voice.released);
+    rig.act(PauseGroups{.stop = 1u << 3});
+    CHECK(voice.released);
+}
+
 // Checks that a paused sound's voices hold their place, silent, whatever is set meanwhile, and that they
 // have all of it when they go on.
 void a_paused_sound() {
@@ -945,6 +989,7 @@ int main() {
     an_endless_script();
     waves();
     a_wave_moves_the_voices();
+    separate_volumes();
     a_paused_sound();
     a_taken_voice();
     the_pool();

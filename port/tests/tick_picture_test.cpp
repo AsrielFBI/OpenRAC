@@ -7,6 +7,9 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <memory>
+#include <optional>
+#include <vector>
 
 #include "game/common/frontend/tick_picture.h"
 #include "tests/check.h"
@@ -28,6 +31,25 @@ constexpr std::size_t kPlayBytes = 162944;
 constexpr std::size_t kPlayBeforeWorld = 2176;
 // The fade's clears and darkening sprites, all before the world.
 constexpr std::size_t kFadeBytes = 1440;
+
+// A load between screenshots skips capture. The next blank can still present the held picture,
+// but neither its live instances nor an already prepared pose belongs to the new models.
+void test_skipped_capture_retires_both_model_lists() {
+    using Models = std::vector<unsigned>;
+    auto kept = std::make_shared<Models>(Models{0, 1});
+    std::optional<Models> prepared = *kept;
+    std::shared_ptr<const Models> previous = kept;
+
+    openrac::frontend::forget_level_ticks(kept, prepared);
+    CHECK(kept->empty());
+    CHECK(!prepared);
+    CHECK(previous->size() == 2);
+
+    // Reloading the same map as a backdrop also replaces its model table.
+    kept->push_back(0);
+    openrac::frontend::forget_level_ticks(kept, prepared);
+    CHECK(kept->empty());
+}
 
 // A level's tick with a camera, a picture already drawn, and the given layers and list.
 TickFacts level_tick(std::uint32_t draws, std::size_t packets, std::size_t before_world) {
@@ -216,6 +238,7 @@ void test_story_card_after_a_page_menu_is_drawn() {
 
 // Runs the background split and tick sequence checks.
 int main() {
+    test_skipped_capture_retires_both_model_lists();
     test_mobys_keep_their_background();
     test_vendor_opening_keeps_the_picture();
     test_take_off_world_without_its_list_stands();

@@ -896,7 +896,7 @@ bool Input::plays_first(std::uint32_t which) const {
 }
 
 bool Input::second_has_keyboard() const {
-    return m_local_players > 1 && m_assignment.keyboard == 1;
+    return m_local_players > 1 && m_assignment.keyboard > 0;
 }
 
 bool Input::keyboard_there() const {
@@ -912,7 +912,7 @@ PlayerInput Input::player_input(int port) const {
     }
 
     // The mouse and keys are player 1's too, beside a controller, unless player 2 has them.
-    if (port == 0 && m_assignment.keyboard != 1
+    if (port == 0 && m_assignment.keyboard < 1
         && m_switch.active() == ActiveDevice::KeyboardMouse) {
         return PlayerInput::Keyboard;
     }
@@ -948,8 +948,21 @@ void Input::set_players(const Players& players) {
     }
 }
 
+void Input::set_ports(int count) {
+    const int ports = std::clamp(count, 1, kPadPorts);
+
+    // The same ports again: nothing to assign.
+    if (ports == m_ports) {
+        return;
+    }
+
+    m_ports = ports;
+    m_local_players = std::min(m_local_players, ports);
+    assign_players();
+}
+
 void Input::set_local_players(int count) {
-    const int players = std::clamp(count, 1, kPadPorts);
+    const int players = std::clamp(count, 1, m_ports);
 
     // Every frame but the one it changes on.
     if (players == m_local_players) {
@@ -1256,9 +1269,11 @@ void Input::assign_players() {
     const std::vector<std::string> ids = controller_ids();
     const Assignment was = m_assignment;
 
-    // Two players keep what they play with; one is given what is there.
+    const Players players = held_to(m_players, m_ports);
+
+    // Two players or more keep what they play with; one is given what is there.
     m_assignment =
-        m_local_players > 1 ? m_seats.assign(m_players, {ids, m_used}) : assign(m_players, ids);
+        m_local_players > 1 ? m_seats.assign(players, {ids, m_used}) : assign(players, ids);
 
     // The keyboard moved (a controller came or went, and the keyboard was a fallback): what is held
     // on it waits for its release, so a key held for one player does not press for the other, or
@@ -1295,7 +1310,7 @@ void Input::assign_players() {
     // Log who has what, when it changed.
     if (!(was == m_assignment)) {
         // One line for each player.
-        for (int p = 0; p < kPlayers; ++p) {
+        for (int p = 0; p < m_ports; ++p) {
             const int index = m_assignment.pad[static_cast<std::size_t>(p)];
 
             log::info(
@@ -1689,7 +1704,7 @@ void Input::take_port(int port, SDL_Gamepad* g) {
 
 void Input::follow_touch() {
     // One player plays, or player 2 has a keyboard to play on.
-    if (m_local_players < 2 || (m_assignment.keyboard == 1 && keyboard_there())) {
+    if (m_local_players < 2 || (m_assignment.keyboard > 0 && keyboard_there())) {
         return;
     }
 

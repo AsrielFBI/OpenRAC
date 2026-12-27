@@ -125,7 +125,7 @@ void test_listed_ties_keep_the_games_distance() {
     // Returns the hidden ties at `scale` with the ties of `classes`.
     const auto hidden = [&](float scale, std::span<const int> classes) {
         return openrac::frontend::capture_scenery(
-                   fixture.ram, kWords, fixture.state, scale, kCounts, -1, 0x48, {classes, &listed}
+                   fixture.ram, kWords, fixture.state, scale, kCounts, -1, {}, {classes, &listed}
         )
             .scenery.tie_hidden;
     };
@@ -178,6 +178,48 @@ void test_terrain_capture_and_distance_units() {
     CHECK(fixture.capture(0.0f).scenery.terrain_far == std::vector<std::uint8_t>({0, 0}));
 }
 
+// The ties' occlusion words and near faces are read only with the table of their classes.
+void test_tie_classes() {
+    Fixture fixture;
+    constexpr std::uint32_t kTable = 0xC00;  // Synthetic class table, header and packets.
+    constexpr std::uint32_t kHeader = 0xC40;
+    constexpr std::uint32_t kPackets = 0xC80;
+    const auto captured = [&] {
+        return openrac::frontend::capture_scenery(
+            fixture.ram, kWords, fixture.state, 1.0f, kCounts, -1, {.tie_classes = kTable}
+        );
+    };
+
+    fixture.ram[kTieRecords + 0x10] = 0x12;  // Occlusion bit byte.
+    fixture.ram[kTieRecords + 0x11] = 0x34;  // Occlusion mask-byte index.
+    fixture.ram[kTieRecords + 0x1D] = 2;     // Its class's slot.
+    fixture.put(kTable + 8, kHeader);
+    fixture.put(kHeader, kPackets);
+    fixture.ram[kHeader + 0xC] = 2;
+    fixture.ram[kPackets + 5] = 9;
+    fixture.ram[kPackets + 0x15] = 5;  // The smaller of its packets' distances counts.
+    CHECK(captured().scenery.tie_occlusion == std::vector<std::uint16_t>({0x3412, 0, 0}));
+    CHECK(captured().scenery.tie_near_faces == std::vector<std::uint8_t>({5, 0, 0}));
+    CHECK(fixture.capture().scenery.tie_occlusion.empty());
+    CHECK(fixture.capture().scenery.tie_near_faces.empty());
+}
+
+// The terrain's words stand where the layout says: Deadlocked's one word further from the ties'.
+void test_terrain_place() {
+    Fixture fixture;
+    constexpr std::uint32_t kRecords = 0xA00;
+
+    fixture.put(kWords[2] - 0x48, kRecords);
+    fixture.put(kWords[2] - 0x44, std::uint32_t{1});
+    fixture.ram[kRecords + 0x3A] = 0x12;
+    fixture.ram[kRecords + 0x3B] = 0x34;
+    const auto captured = openrac::frontend::capture_scenery(
+        fixture.ram, kWords, fixture.state, 1.0f, kCounts, -1, {.terrain_before = 0x48}
+    );
+
+    CHECK(captured.scenery.terrain_occlusion == std::vector<std::uint16_t>({0x3412}));
+}
+
 // Terrain in a level's box is far beyond its reach at every draw distance, and only that terrain.
 void test_near_terrain_hides_from_afar() {
     constexpr int kBoxLevel = 3;  // A made-up level's number.
@@ -216,7 +258,7 @@ void test_level_words_and_tie_cap_offset() {
     fixture.put(kWords[3] + kLevelShift + 0x10, 96.0f);
     CHECK(fixture.capture().scenery.tie_hidden.empty());
     const auto captured = openrac::frontend::capture_scenery(
-        fixture.ram, kWords, fixture.state, 1.0f, kCounts, kLevel, 0x40
+        fixture.ram, kWords, fixture.state, 1.0f, kCounts, kLevel, {.tie_cap_after = 0x40}
     );
     CHECK(captured.tie_cap == 96);
     CHECK(captured.shrub_cap == 96.0f);
@@ -273,6 +315,8 @@ int main() {
         test_listed_ties_keep_the_games_distance();
         test_matrix_ownership_and_invalid_tables();
         test_terrain_capture_and_distance_units();
+        test_tie_classes();
+        test_terrain_place();
         test_level_words_and_tie_cap_offset();
         test_near_terrain_hides_from_afar();
         test_edited_list_follows_its_own_records();

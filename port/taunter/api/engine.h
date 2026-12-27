@@ -55,6 +55,12 @@ public:
     virtual void stop(std::uint32_t sound) = 0;
     // Cuts every sound; the streams play on.
     virtual void stop_all() = 0;
+    // Stop these groups, including their recordings. Held music stays.
+    virtual void stop_groups(std::uint32_t mask) = 0;
+    // Local playback only. The volume used to compare copies is still the game's.
+    virtual void set_heard(std::uint32_t sound, std::int32_t volume) = 0;
+    // Mono playback in the third library.
+    virtual void set_mono(bool mono) = 0;
 
     // Sets the master volume of `group`, sounds and streams; 0x400 is full. `group` is below
     // kVolumeGroups.
@@ -239,6 +245,9 @@ public:
     // Puts back what save_snapshot wrote. Returns false, with the sound as it was, when `input` is
     // no such snapshot.
     virtual bool load_snapshot(std::span<const std::uint8_t> input) = 0;
+    // Online co-op shares only the handles. Each copy supplies the banks from its own disc.
+    virtual std::size_t save_handles(std::span<std::uint8_t> output) = 0;
+    virtual bool load_handles(std::span<const std::uint8_t> input) = 0;
 };
 
 // Makes the engine for the program `host` describes. Call it once.

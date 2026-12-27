@@ -39,6 +39,21 @@ float gain_of(std::int16_t side, std::int32_t group) noexcept {
     return static_cast<float>(static_cast<std::int16_t>(squared)) / 32768.0f;
 }
 
+std::array<std::int16_t, 2> scaled_sides(int volume, int pan, bool squares_pan) noexcept {
+    if (volume == 0) {
+        return {0, 0};
+    }
+
+    // The curve begins a quarter turn to the left of straight ahead, and comes back behind.
+    const int from_left = wrap_degrees(pan + 90);
+    const bool behind = from_left >= 180;
+    const std::array<int, 2> share = curve(behind ? from_left - 180 : from_left, squares_pan);
+    const auto first = static_cast<std::int16_t>(share[0] * volume / kCurveTop);
+    const auto second = static_cast<std::int16_t>(share[1] * volume / kCurveTop);
+
+    return behind ? std::array{second, first} : std::array{first, second};
+}
+
 }  // namespace
 
 int wrap_degrees(int pan) noexcept {
@@ -72,21 +87,40 @@ std::array<std::int16_t, 2> sides_of(
     const Place& sound, const Place& tone, bool squares_pan
 ) noexcept {
     // Both volumes of 127 are 0x7FFE, which is 258 * 127; less is cut off to a whole number.
-    const int volume = 258 * sound.volume * tone.volume / 127;
+    return scaled_sides(258 * sound.volume * tone.volume / 127, sound.pan + tone.pan, squares_pan);
+}
 
-    // Silence has no place.
-    if (volume == 0) {
-        return {0, 0};
+// The third library rounds after each multiplication, before placing the tone on the pan curve.
+std::array<std::int16_t, 2> separate_sides(
+    int asked, int own, int lfo, const Place& tone, bool mono
+) noexcept {
+    int volume = own * own / 127 * 258;
+
+    volume = volume * (tone.volume * tone.volume / 127) / 127;
+    volume = volume * std::clamp(127 + lfo, 0, 127) / 127;
+    volume = std::min(volume * (std::clamp(asked, 0, kFullVolume) * 127 >> 10) / 127, 0x7FFE);
+
+    if (mono) {
+        const auto whole = static_cast<std::int16_t>(volume);
+
+        return {whole, whole};
     }
 
-    // The curve begins a quarter turn to the left of straight ahead, and comes back behind.
-    const int from_left = wrap_degrees(sound.pan + tone.pan + 90);
-    const bool behind = from_left >= 180;
-    const std::array<int, 2> share = curve(behind ? from_left - 180 : from_left, squares_pan);
-    const auto first = static_cast<std::int16_t>(share[0] * volume / kCurveTop);
-    const auto second = static_cast<std::int16_t>(share[1] * volume / kCurveTop);
+    return scaled_sides(volume, tone.pan, true);
+}
 
-    return behind ? std::array{second, first} : std::array{first, second};
+// Constant-power pan of one recording.
+std::array<float, 2> pan_gains(int pan) noexcept {
+    // Use the library rule's exact centre gain for an unturned recording.
+    if (pan == 0) {
+        constexpr float kMiddle = std::numbers::sqrt2_v<float> / 2.0f;
+
+        return {kMiddle, kMiddle};
+    }
+
+    const auto sides = scaled_sides(kCurveTop, pan, true);
+
+    return {static_cast<float>(sides[0]) / kCurveTop, static_cast<float>(sides[1]) / kCurveTop};
 }
 
 std::array<float, 2> gains_of(

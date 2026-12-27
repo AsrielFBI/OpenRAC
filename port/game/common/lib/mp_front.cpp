@@ -22,6 +22,7 @@
 #include "mpui/description.h"
 #include "mpui/front/front.h"
 #include "mpui/front/keys.h"
+#include "mpui/front/look.h"
 #include "openrac/game_host.h"
 #include "openrac/guest.h"
 #include "openrac/ui.h"
@@ -98,6 +99,11 @@ struct FontMeasure {
 };
 
 const openrac_front_host* g_host = nullptr;
+
+// How much wider than its glyphs the game's menus print `font`.
+float stretch(int font) {
+    return font == 0 && g_host->wide > 0.0f ? g_host->wide : 1.0f;
+}
 std::array<FontMeasure, 2> g_fonts;
 // The icon sheet and a plain white, as images of the game's (make_images).
 openrac_game_ui_image g_icons{};
@@ -244,13 +250,18 @@ std::uint32_t pack(Colour colour) {
            | static_cast<std::uint32_t>(colour.g) << 8 | colour.r;
 }
 
+// Returns the menus' width in units: the window's shape, as far as the game's look has layouts.
+float picture_width() {
+    return std::clamp(kNarrowWidth * openrac_game_picture_wider(), kNarrowWidth, look().widest);
+}
+
 // The picture on the game's 2D layer. The game draws in a 4:3 screen of its own pixels; the front
 // end's units are square, and a wide picture reaches out past both sides of that screen.
 class NativeCanvas final : public Canvas {
 public:
     NativeCanvas() {
         openrac_ui_screen(&m_screen_w, &m_screen_h);
-        m_width = std::clamp(kNarrowWidth * openrac_game_picture_wider(), kNarrowWidth, kWideWidth);
+        m_width = picture_width();
         m_x = m_screen_w / kNarrowWidth;
         m_y = m_screen_h / kPictureHeight;
         m_left = m_screen_w * 0.5f - m_width * 0.5f * m_x;
@@ -319,7 +330,7 @@ public:
 
         const FontMeasure& measure = g_fonts[static_cast<std::size_t>(font)];
         const float scale = style.size / measure.high;
-        const float across = scale * kGlyphStretch * style.across;
+        const float across = scale * kGlyphStretch * stretch(font) * style.across;
         run(text, style, [&](const Letter& letter, float x) {
             const openrac_front_glyph& glyph = letter.glyph;
             const Area cell{
@@ -403,6 +414,18 @@ public:
         return true;
     }
 
+    // Lets the page use its fallback when the game has no model ready.
+    bool hero(int slot, int skin, int team, const Area& area) override {
+        if (g_host->hero == nullptr || area.w <= 0.0f || area.h <= 0.0f) {
+            return false;
+        }
+
+        const float place[4] =
+            {to_x(area.x), to_y(area.y), to_x(area.right()), to_y(area.bottom())};
+
+        return g_host->hero(slot, skin, team, place) != 0;
+    }
+
     void clip(const Area* area) override {
         m_clipped = area != nullptr;
 
@@ -426,7 +449,7 @@ private:
         }
 
         const float scale = style.size / g_fonts[static_cast<std::size_t>(font)].high
-                            * kGlyphStretch * style.across;
+                            * kGlyphStretch * stretch(font) * style.across;
         float pen = 0.0f;
         const Letter* before = nullptr;
 
@@ -485,7 +508,16 @@ private:
     void draw_mark(const Letter& letter, const Area& cell, float size, Colour colour) {
         const float s = size / 17.0f;
         const float middle = cell.middle_x();
-        const float top = cell.y - 1.2f * s;
+        // Deadlocked's font gives every letter a cell with room for a capital's accent: a capital
+        // starts lower in it, and a small letter lower still.
+        const bool small = letter.code >= 'a' && letter.code <= 'z' && letter.code != 'd'
+                           && letter.code != 'l' && letter.code != 't' && letter.code != 'i';
+        const bool tall = g_host->look == OPENRAC_FRONT_LOOK_DEADLOCKED;
+        const float top = cell.y
+                          + (!tall   ? 0.0f
+                             : small ? 0.44f * cell.h
+                                     : 0.22f * cell.h)
+                          - 1.2f * s;
         const float bottom = cell.bottom() - 0.6f * s;
         const float thick = 1.5f * s;
         const auto stroke = [&](Point a, Point b) {
@@ -576,8 +608,7 @@ Front& front() {
 
 // The pointer's shares of the 4:3 picture as a point of the front end's.
 Point pointer_place(const openrac_front_input& input) {
-    const float width =
-        std::clamp(kNarrowWidth * openrac_game_picture_wider(), kNarrowWidth, kWideWidth);
+    const float width = picture_width();
 
     return {input.x * kNarrowWidth + (width - kNarrowWidth) * 0.5f, input.y * kPictureHeight};
 }
@@ -610,6 +641,10 @@ extern "C" {
 
 void openrac_front_install(const openrac_front_host* host) {
     g_host = host;
+    use_look(
+        host != nullptr && host->look == OPENRAC_FRONT_LOOK_DEADLOCKED ? kDeadlocked
+                                                                       : kUpYourArsenal
+    );
 }
 
 void openrac_front_program_changed(void) {
@@ -666,6 +701,10 @@ int openrac_front_take(openrac_front_command* out) {
 
 void openrac_front_open(int screen) {
     openrac::c_boundary::call("mp_front", [&] { front().open(screen); });
+}
+
+void openrac_front_begin(int screen) {
+    openrac::c_boundary::call("mp_front", [&] { front().begin_at(screen); });
 }
 
 int openrac_front_screen(void) {

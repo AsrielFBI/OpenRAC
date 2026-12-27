@@ -23,7 +23,8 @@ constexpr std::int32_t kLoudest = 127;
 
 // Returns the script's volume and pan, from what is asked, its own volume and the waves.
 Place place_of(const Script& script) noexcept {
-    const std::int32_t volume = (script.asked.volume * script.own_volume) >> 10;
+    const std::int32_t asked = script.heard < 0 ? script.asked.volume : script.heard;
+    const std::int32_t volume = (asked * script.own_volume) >> 10;
 
     return {
         std::clamp(volume + script.waves.volume, 0, kLoudest),
@@ -105,6 +106,16 @@ std::array<std::int16_t, 2> Library::sides(
     const Script& script, std::int32_t volume, std::int32_t pan
 ) const noexcept {
     const bool narrows = (script.sound->flags & assets::kSoundNarrows) != 0;
+
+    if (m_rules.separate_volumes) {
+        return separate_sides(
+            script.heard < 0 ? script.asked.volume : script.heard,
+            script.own_volume,
+            script.waves.volume,
+            {volume, script.now.pan + (narrows ? narrowed(pan, script.asked.volume) : pan)},
+            m_mono
+        );
+    }
 
     return sides_of(
         {script.now.volume, script.now.pan},
@@ -231,15 +242,22 @@ void Library::resume(Script& script) noexcept {
 std::array<float, 2> Library::gains_in_group(
     const Script& script, const std::array<std::int16_t, 2>& sides
 ) const noexcept {
-    // A bank may name a group there is not: that has no volume to set, and no ducker.
-    if (script.group < 0 || script.group >= static_cast<int>(kVolumeGroups)) {
-        return gains_of(sides, kFullVolume);
+    // A group outside the library has no master volume or ducker.
+    const auto group = static_cast<std::size_t>(script.group);
+    const bool known = group < kVolumeGroups;
+    const auto master = known ? m_group_volumes[group] : kFullVolume;
+    const float duck = known ? m_ducks[group] : 1.0f;
+
+    if (m_rules.separate_volumes) {
+        const float full = static_cast<float>(master) / kFullVolume;
+        const float gain = full * full * duck / 32768.0f;
+
+        return {sides[0] * gain, sides[1] * gain};
     }
 
-    const auto group = static_cast<std::size_t>(script.group);
-    const std::array<float, 2> gains = gains_of(sides, m_group_volumes[group]);
+    const auto gains = gains_of(sides, master);
 
-    return {gains[0] * m_ducks[group], gains[1] * m_ducks[group]};
+    return {gains[0] * duck, gains[1] * duck};
 }
 
 void Library::set_group_volume(std::size_t group, std::int32_t volume) noexcept {
@@ -256,7 +274,8 @@ void Library::apply_volume(Script& script) noexcept {
     const Place place = place_of(script);
 
     // Nothing comes of the change.
-    if (place.volume == script.now.volume && place.pan == script.now.pan) {
+    if (!m_rules.separate_volumes && place.volume == script.now.volume
+        && place.pan == script.now.pan) {
         return;
     }
 

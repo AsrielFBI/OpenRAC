@@ -3,7 +3,8 @@
 //
 // The game's sounds on the player's device (program.h): the output opened at the start and closed before the program's
 // globals go. It looks after its device itself (taunter/output/output.h). With OPENRAC_AUDIO_TICKED there is no
-// device, and each tick renders its own samples.
+// device, and each tick renders its own samples. So it does in games that are played in step
+// (openrac_game_sound_by_ticks), with a device that plays them.
 //
 // The output mixes ahead of the device on a thread of its own (OPENRAC_AUDIO_BUFFER_MS), but on Android: Windows'
 // device asks every 10 ms, and a mix that waited for the processor longer than that was a gap in the sound. The
@@ -51,6 +52,7 @@
 #include "taunter/control/timeline.h"
 #include "taunter/output/device.h"
 #include "taunter/output/output.h"
+#include "taunter/output/tick_feed.h"
 #include "taunter/spatial/layout.h"
 #include "taunter/streams/scene_sync.h"
 #endif
@@ -82,6 +84,13 @@ struct SoundState {
     std::string device;
     // The light and the click of the menu's delay test.
     DelayTest delay_test;
+    // The field that determines the next tick's sample count.
+    std::int64_t field = 0;
+    // Whether each tick mixes its own sound for the output, which takes it from `feed` and keeps time by
+    // `feed_time`: the engine has no clock then.
+    bool by_ticks = false;
+    std::unique_ptr<taunter::TickFeed> feed;
+    taunter::Timeline feed_time;
 
     // OPENRAC_AUDIO_DUMP=FILE: the game and UI mix without chat, as a WAV file. The header's sizes
     // are written when the output closes; a run killed before that leaves them 0, with the samples
@@ -252,7 +261,7 @@ void report_health() {
 
 // Mixes the output's next frames into `mix`: the engine's, and what comes after it.
 void mix_output(std::span<float> mix, taunter::Layout layout) {
-    // Kept between calls: the output's thread is the only caller.
+    // Kept between calls: the output's thread is the only caller, or the game's while its ticks mix.
     static taunter::Master master(look_ahead());
     static std::vector<float> dumped;
 
@@ -304,8 +313,8 @@ SoundClock sound_clock() {
     SoundClock clock;
 
 #ifdef OPENRAC_FRONTEND
-    // Without an output there is none.
-    if (!g_sound.output) {
+    // Without an output there is none, and one that plays what the ticks mixed knows nothing of the engine's frames.
+    if (!g_sound.output || g_sound.by_ticks) {
         return clock;
     }
 
@@ -384,7 +393,7 @@ const char* sound_device() {
 bool delay_test(bool on) {
 #ifdef OPENRAC_FRONTEND
     // The next time it begins with a click.
-    if (!on || !g_sound.output) {
+    if (!on || !g_sound.output || g_sound.by_ticks) {
         g_sound.delay_test = {};
         return false;
     }
@@ -418,18 +427,30 @@ bool delay_test(bool on) {
 
 void audio_tick() {
 #ifdef OPENRAC_FRONTEND
-    // Only a ticked run with a window renders its sound here; a device pulls it otherwise.
-    if (!audio_ticked() || !g_window) {
+    const bool feeds = g_sound.by_ticks && g_sound.output;
+
+    // Only by its ticks a game with a window renders its sound here; a device pulls it otherwise.
+    if ((!audio_ticked() && !feeds) || !g_window || g_sound.field < 0) {
         return;
     }
 
-    // One tick's frames, two samples a frame.
-    static std::vector<std::int16_t> samples;
-    static std::int64_t tick = 0;
+    // One tick's frames.
+    const auto frames =
+        static_cast<std::size_t>(field_rate().samples(g_sound.field++, taunter::kOutputRate));
 
-    samples.resize(
-        static_cast<std::size_t>(field_rate().samples(tick++, taunter::kOutputRate)) * 2
-    );
+    if (feeds) {
+        static std::vector<float> mix;
+        const taunter::Layout layout = g_sound.output->core().layout();
+
+        mix.assign(frames * taunter::channels_of(layout), 0.0f);
+        mix_output(mix, layout);
+        g_sound.feed->push(mix, layout);
+        return;
+    }
+
+    static std::vector<std::int16_t> samples;
+
+    samples.resize(frames * 2);
     openrac_sound_render(samples.data(), samples.size() / 2);
     // OPENRAC_AUDIO_DUMP works here too: the tick's samples, as a device would have had them.
     open_dump();
@@ -476,7 +497,8 @@ bool SDLCALL on_app_event(void* /*user*/, SDL_Event* event) {
     return true;
 }
 
-// Opens the output, which mixes by `timeline`. It opens its device by itself, and again when that is lost.
+// Opens the output, which mixes by `timeline`, or plays what the ticks mixed. It opens its device by itself, and again
+// when that is lost.
 void open_output(taunter::Timeline& timeline) {
     const int ahead = ahead_ms();
     taunter::OutputParts parts;
@@ -486,10 +508,21 @@ void open_output(taunter::Timeline& timeline) {
 #else
     parts.device = taunter::make_miniaudio_device(plays_to_nobody());
 #endif
-    parts.render_for = &mix_output;
     parts.layout = wanted_layout();
-    parts.timeline = &timeline;
-    parts.begin = sound_engine().next_frame();
+
+    if (g_sound.by_ticks) {
+        g_sound.feed = std::make_unique<taunter::TickFeed>();
+        g_sound.feed_time.stop();
+        parts.render_for = [](std::span<float> out, taunter::Layout layout) {
+            g_sound.feed->pull(out, layout);
+        };
+        parts.timeline = &g_sound.feed_time;
+    } else {
+        parts.render_for = &mix_output;
+        parts.timeline = &timeline;
+        parts.begin = sound_engine().next_frame();
+    }
+
     // On a Linux desktop SDL knows whom to ask: RealtimeKit.
     parts.ask_priority = [] {
         SDL_SetCurrentThreadPriority(SDL_THREAD_PRIORITY_TIME_CRITICAL);
@@ -507,8 +540,13 @@ void open_output(taunter::Timeline& timeline) {
     }
 
     g_sound.output = std::make_unique<taunter::Output>(std::move(parts));
-    openrac_sound_set_unheard(&unheard, g_sound.output.get());
-    link_clock(&g_sound.output->core().heard());
+
+    // To games in step every frame is heard as it is mixed.
+    if (!g_sound.by_ticks) {
+        openrac_sound_set_unheard(&unheard, g_sound.output.get());
+        link_clock(&g_sound.output->core().heard());
+    }
+
     SDL_AddEventWatch(&on_app_event, nullptr);
 }
 
@@ -553,14 +591,36 @@ void watch_output() {
     }
 }
 
-}  // namespace
-
-void close_sound() {
+// Closes the output, and waits for its threads.
+void close_output() {
     SDL_RemoveEventWatch(&on_app_event, nullptr);
     // The engine stops asking the output before the output goes.
     openrac_sound_set_unheard(nullptr, nullptr);
     link_clock(nullptr);
     g_sound.output.reset();
+}
+
+// Has each tick mix its own sound, or the output again. The output opens anew: it counts other frames.
+void mix_by_ticks(bool on) {
+    taunter::Timeline* const timeline = sound_engine().timeline();
+
+    // A ticked run does so anyway, and nobody hears a program without an output.
+    if (on == g_sound.by_ticks || !g_sound.output || timeline == nullptr) {
+        return;
+    }
+
+    close_output();
+    g_sound.by_ticks = on;
+    openrac_stream_read_at_once(on ? 1 : 0);
+    // Commands act at the next mix, not at a time of day.
+    timeline->stop();
+    open_output(*timeline);
+}
+
+}  // namespace
+
+void close_sound() {
+    close_output();
     close_dump();
 }
 
@@ -583,6 +643,23 @@ void watch_sound() {
 #endif
 
 }  // namespace openrac::program
+
+extern "C" void openrac_game_sound_by_ticks(int on) {
+#ifdef OPENRAC_FRONTEND
+    openrac::program::mix_by_ticks(on != 0);
+#else
+    (void)on;
+#endif
+}
+
+extern "C" std::int64_t openrac_game_swap_audio_field(std::int64_t field) {
+#ifdef OPENRAC_FRONTEND
+    return std::exchange(openrac::program::g_sound.field, field);
+#else
+    (void)field;
+    return 0;
+#endif
+}
 
 extern "C" void openrac_game_infobot_sound(int opening) {
 #ifdef OPENRAC_FRONTEND

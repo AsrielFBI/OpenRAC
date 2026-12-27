@@ -64,6 +64,8 @@ add_library(openrac_game_common STATIC ${openrac_game_common_sources})
 # recorder these replacements hold.
 target_sources(openrac_game_common PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../ui/ui.cpp")
 target_include_directories(openrac_game_common PUBLIC "${OPENRAC_GAME_DIR}/common/include")
+# lib/mp_front_input.c includes the SDK's header.
+target_include_directories(openrac_game_common PRIVATE "${PROJECT_SOURCE_DIR}/../sdk/include")
 # openrac_ps2float: the console's float arithmetic, for the functions hostgen.json "ps2_float" names
 # and the port's own C that computes as the console does (openrac/ps2float.h).
 target_link_libraries(openrac_game_common PUBLIC openrac_runtime openrac_ps2float)
@@ -154,6 +156,7 @@ set_tests_properties(taunter_streams PROPERTIES TIMEOUT 300)
 openrac_add_test(taunter_device SOURCES tests/taunter/device.cpp
   LIBS openrac_audio_bench_sounds openrac_taunter_guard)
 openrac_add_test(taunter_clock SOURCES tests/taunter/clock.cpp LIBS openrac_taunter)
+openrac_add_test(taunter_tick_feed SOURCES tests/taunter/tick_feed.cpp LIBS openrac_taunter)
 # Places in the four outputs, and what eight moving voices cost.
 openrac_add_test(taunter_space SOURCES tests/taunter/space.cpp
   LIBS openrac_audio_bench_sounds openrac_taunter_guard)
@@ -360,13 +363,22 @@ function(openrac_add_game config)
       "${game_source}/tools/srcfiles.py" "${game_source}/tools/targets.py" "${game_source}/tools/gp.py")
     list(APPEND inputs ${address_inputs})
   endif()
+  # What the view of rac4-decomp is written from (rac4_view.py).
+  if(id MATCHES "^rac4-")
+    file(GLOB address_inputs CONFIGURE_DEPENDS "${game_source}/config/us/*.tsv" "${game_source}/config/pal/*.tsv"
+      "${game_source}/config/names.tsv" "${game_source}/config/file_names.tsv" "${game_source}/tools/names.py")
+    list(APPEND inputs ${address_inputs})
+  endif()
   # The decompilation's own tables that hostgen.json names.
   string(JSON catalogue_count ERROR_VARIABLE no_catalogues LENGTH "${json}" catalogues)
   if(NOT no_catalogues AND catalogue_count GREATER 0)
     math(EXPR last "${catalogue_count} - 1")
     foreach(i RANGE ${last})
       string(JSON catalogue GET "${json}" catalogues ${i})
-      list(APPEND inputs "${game_source}/${catalogue}")
+      # A table of hostgen's view of rac4-decomp (rac4_view.py) is not in the decompilation.
+      if(EXISTS "${game_source}/${catalogue}")
+        list(APPEND inputs "${game_source}/${catalogue}")
+      endif()
     endforeach()
   endif()
   # Alias tables ("aliases"): headers, or a build's table of derived values outside include/.
@@ -620,6 +632,30 @@ function(openrac_add_game config)
           COMMENT "release_host: ${id}'s shared host C"
           VERBATIM)
         set(shared_host ${renamed})
+        # rac4's shared host C writes addresses plainly, so the table has those too, and the headers
+        # beside it are rewritten as well, but for the ones this version has a copy of its own of.
+        file(STRINGS "${release_names}" release_addresses REGEX "^0x" LIMIT_COUNT 1)
+        if(release_addresses)
+          file(GLOB headers CONFIGURE_DEPENDS "${config_dir}/${shared_dir}/*.h")
+          set(shared_headers "")
+          set(renamed "")
+          foreach(file IN LISTS headers)
+            get_filename_component(file_name "${file}" NAME)
+            if(NOT EXISTS "${config_dir}/host/${file_name}")
+              list(APPEND shared_headers "${file}")
+              list(APPEND renamed "${renamed_dir}/${file_name}")
+            endif()
+          endforeach()
+          add_custom_command(
+            OUTPUT ${renamed}
+            COMMAND "${Python3_EXECUTABLE}" "${hostgen_dir}/translator/match/release_host.py"
+                    --names "${release_names}" --out "${renamed_dir}" ${shared_headers}
+            DEPENDS ${shared_headers} "${release_names}" "${hostgen_dir}/translator/match/release_host.py"
+            COMMENT "release_host: ${id}'s shared headers"
+            VERBATIM)
+          list(APPEND host ${renamed})
+          list(PREPEND shared_includes "${renamed_dir}")
+        endif()
       endif()
       list(APPEND host ${shared_host})
     endforeach()
@@ -739,8 +775,24 @@ function(openrac_add_game config)
       # What the window reads of the game's memory: the game's profile (game/common/profile.h), the
       # version's own (port/game/<id>/profile.cpp), else the game's, openrac_game_<game>_profile
       # from port/game/<game>/profile.cpp, else the one that reports no game state.
+      string(JSON shared_profile ERROR_VARIABLE no_shared_profile GET "${json}" profile_shared)
       if(EXISTS "${config_dir}/profile.cpp")
         target_sources(${target} PRIVATE "${config_dir}/profile.cpp")
+        # draw_distance_lists.h (cmake/Window.cmake)
+        target_include_directories(${target} PRIVATE "${CMAKE_BINARY_DIR}/generated")
+      elseif(NOT no_shared_profile)
+        # Another version's profile in this one's addresses ("profile_shared", from the game's folder).
+        set(release_names "${config_dir}/host/${game_name}_names.tsv")
+        set(renamed_dir "${gen}/profile_shared")
+        add_custom_command(
+          OUTPUT "${renamed_dir}/profile.cpp"
+          COMMAND "${Python3_EXECUTABLE}" "${hostgen_dir}/translator/match/release_host.py"
+                  --names "${release_names}" --out "${renamed_dir}" "${config_dir}/${shared_profile}"
+          DEPENDS "${config_dir}/${shared_profile}" "${release_names}" "${hostgen_dir}/translator/match/release_host.py"
+          COMMENT "release_host: ${id}'s profile"
+          VERBATIM)
+        target_sources(${target} PRIVATE "${renamed_dir}/profile.cpp")
+        target_include_directories(${target} PRIVATE "${CMAKE_BINARY_DIR}/generated")
       elseif(TARGET openrac_game_${game_name}_profile)
         target_link_libraries(${target} PRIVATE openrac_game_${game_name}_profile)
       else()

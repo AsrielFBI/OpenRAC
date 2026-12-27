@@ -83,10 +83,13 @@ void rac3_mp_playback_receive(int client, uint8_t* packet, size_t length) {
 
 void rac3_mp_playback_received(void) {}
 
+#include "../game/common/lib/mp_pings.c"
+#include "../game/common/lib/mp_talk.c"
 #include "../game/rac3-pal/host/mp_admin.c"
 #include "../game/rac3-pal/host/mp_chat.c"
 #include "../game/rac3-pal/host/mp_connection.c"
 #include "../game/rac3-pal/host/mp_contacts.c"
+#include "mpui/scoreboard.h"
 /* The game compiles the city formatter without -Wshadow. Its local room
  * (space left in a title) shares a name with the network's room. */
 #pragma GCC diagnostic push
@@ -98,6 +101,7 @@ void rac3_mp_playback_received(void) {}
 #include "../game/rac3-pal/host/mp_filters.c"
 
 /* Keep the observation module's file-local names out of the filter declarations. */
+#include "../game/common/lib/mp_text.c"
 #include "../game/rac3-pal/host/mp_fairplay.c"
 #include "../game/rac3-pal/host/mp_hits.c"
 #include "../game/rac3-pal/host/mp_integrity.c"
@@ -117,7 +121,6 @@ void rac3_mp_playback_received(void) {}
 #include "../game/rac3-pal/host/mp_room.c"
 #include "../game/rac3-pal/host/mp_servers.c"
 #include "../game/rac3-pal/host/mp_stats.c"
-#include "../game/rac3-pal/host/mp_text.c"
 #include "../game/rac3-pal/host/mp_validate.c"
 #include "../game/rac3-pal/host/mp_wanted.c"
 #include "../game/rac3-pal/host/mp_world.c"
@@ -549,6 +552,14 @@ int rac3_mp_ui_max_players(int fallback) {
     return fallback;
 }
 
+void openrac_game_note(const char* message) {
+    (void)message;
+}
+
+void openrac_game_warn(const char* message) {
+    (void)message;
+}
+
 void rac3_mp_log(const char* format, ...) {
     (void)format;
 }
@@ -967,9 +978,9 @@ static void integrity_round(void) {
         init[11 + i] = (uint8_t)i;
     }
 
-    mp_blake2b(hash, init + 11, zeros, 0);
+    openrac_net_blake2b(hash, init + 11, zeros, 0);
     assert(!memcmp(hash, empty, 16));
-    mp_blake2b(hash, init + 11, zeros, sizeof zeros);
+    openrac_net_blake2b(hash, init + 11, zeros, sizeof zeros);
     assert(!memcmp(hash, full, 16));
     integrity_hash(hash, init + 1, 40, gs_data);
     assert(!memcmp(hash, common, 16) && !memcmp(hash + 16, regional, 16));
@@ -2059,16 +2070,16 @@ static void test_chat_return(void) {
     const int64_t received = openrac_online.history[0].time;
     const int64_t back = received + 120000;
 
-    assert(!mp_chat_present(back));
+    assert(!mp_talk_present(back));
     history((chat_line){.text = "Menu"});
     openrac_online.hud.visible = 1;
     room.loading = 1;
     openrac_online.match = 0;
     history((chat_line){.text = "Loading"});
     openrac_online.match = 1;
-    assert(!mp_chat_present(back));
+    assert(!mp_talk_present(back));
     room.loading = 0;
-    assert(mp_chat_present(back) && mp_chat_present(back + 100));
+    assert(mp_talk_present(back) && mp_talk_present(back + 100));
     assert(openrac_online.history[0].time == received);
     assert(openrac_online.lines == 3);
 
@@ -2619,6 +2630,11 @@ static void timing(void) {
     assert(mp_net_clock_reply((reader){response, 16}, 60));
     assert(server_clock.known && server_clock.offset == 30 && GREF(int, latency(1)) == 10);
     assert(GREF(int, latency(1) + 400) == 2);
+    /* Even a faster third reply corrects the established offset by only 1/20 of the gap. */
+    response[7] = server_clock.probe = 70;
+    response[15] = 125;
+    assert(mp_net_clock_reply((reader){response, 16}, 80));
+    assert(server_clock.offset == 31 && server_clock.best_rtt == 10);
     mp_net_party_gone();
     assert(GREF(int, latency(1) + 400) == 0);
 }
@@ -4271,19 +4287,30 @@ static void voice_scene_test(void) {
     room.loading = 0;
     const gaddr rows = RAC3_LADDR(39, 0x0024DE20u);
     const float eye[] = {1, 2, 3}, left[] = {0, 1, 0}, hero[] = {20, 30, 40};
+    const float front[] = {1, 0, 0}, up[] = {0, 0, 1};
 
     memcpy(G(rows - 0x20), eye, sizeof eye);
+    memcpy(G(rows), front, sizeof front);
     memcpy(G(rows + 0x10), left, sizeof left);
+    memcpy(G(rows + 0x20), up, sizeof up);
     memcpy(G(0x5000A0), hero, sizeof hero);
     voice_tick();
     assert(openrac_online.voice.spatial && openrac_online.voice.heroes[23].valid);
     assert(!openrac_online.voice.heroes[22].valid);
     assert(!memcmp(openrac_online.voice.eye, eye, sizeof eye));
     assert(!memcmp(openrac_online.voice.left, left, sizeof left));
+    assert(!memcmp(openrac_online.voice.front, front, sizeof front));
+    assert(!memcmp(openrac_online.voice.up, up, sizeof up));
     assert(!memcmp(openrac_online.voice.heroes[23].position, hero, sizeof hero));
+    assert(!openrac_online.voice.team_places);
+
+    /* Team effects still use the places, even though the voices are centred. */
+    openrac_online.voice.mode = 2;
+    voice_tick();
+    assert(!openrac_online.voice.spatial && openrac_online.voice.team_places);
     room.loading = 1;
     voice_tick();
-    assert(!openrac_online.voice.spatial && voice_ticks == 5);
+    assert(!openrac_online.voice.spatial && !openrac_online.voice.team_places && voice_ticks == 6);
     test_voice = room.in = 0;
     room.host = old_host;
     room.loading = old_loading;
@@ -4362,7 +4389,7 @@ static void ping_test(uint8_t* party, size_t size) {
 
     const PingPoint point = {{0, 32768, 258}};
 
-    ping_send(0, 0, 3, point);
+    mp_ping_put(0, 0, 3, point);
     const uint8_t request[] = {0, 0, 0, 13, 24, 0, 0, 0, 9, 1, 3, 0, 0, 0x80, 0, 1, 2};
 
     assert(srv.out_len == end + sizeof request && !memcmp(srv.out + end, request, sizeof request));
@@ -4372,7 +4399,7 @@ static void ping_test(uint8_t* party, size_t size) {
     packet[9] = 3;
     mp_ping_receive(add);
     assert(pings.live[0].id == 1);
-    ping_send(0, 0, 1, (PingPoint){{32, 32768, 258}});
+    mp_ping_put(0, 0, 1, (PingPoint){{32, 32768, 258}});
     assert(srv.out[srv.out_len - 8] == 1 && srv.out[srv.out_len - 7] == (3 | PING_CANCEL));
     assert(!same_spot(point, (PingPoint){{33, 32768, 258}}));
     assert(!same_spot(point, (PingPoint){{32768, 0, 32768}}));
@@ -4395,7 +4422,7 @@ static void ping_test(uint8_t* party, size_t size) {
     overlay = 51;
     mp_ping_tick();
     assert(openrac_online.ping.players == 3);
-    ping_send(1, 1, 2, point);
+    mp_ping_put(1, 1, 2, point);
     assert(srv.out[srv.out_len - 7] == 10);
     mp_ping_receive(add);
     assert(pings.live[0].id == 1);
@@ -4562,7 +4589,7 @@ static void chat_test(void) {
     assert(!srv.out_len);
     put32(req + 0x28, 0);
     mp_net_lobby_request(1, 0x3b, req, sizeof req);
-    assert(srv.out[4] == PACKET_CHAT2 && srv.out[5] == CHAT_LOBBY && !srv.out[6]);
+    assert(srv.out[4] == PACKET_CHAT2 && srv.out[5] == MP_TALK_LOBBY && !srv.out[6]);
     const size_t end = srv.out_len;
     uint8_t check[0x6c] = {0};
 
@@ -4575,21 +4602,23 @@ static void chat_test(void) {
     assert(srv.out_len == end);
     /* Quick-only mode sends the lobby set's English presets. A custom line has the text tag. */
     strcpy(openrac_online.hud.phrases[6], "Go west");
-    assert(chat_send(0, 6, NULL));
-    assert(srv.out[end + 5] == CHAT_LOBBY && !srv.out[end + 6]);
+    assert(mp_talk_send(0, 6, NULL));
+    assert(srv.out[end + 5] == MP_TALK_LOBBY && !srv.out[end + 6]);
     assert(!memcmp(srv.out + end + 11, "Go west", 7));
     const size_t custom_end = srv.out_len;
 
     test_quick = 1;
-    assert(!chat_send(0, -1, "manual") && srv.out_len == custom_end);
+    assert(!mp_talk_send(0, -1, "manual") && srv.out_len == custom_end);
     /* The lobby's slot 6 is "On my way", phrase 7, which still travels as a quick id. */
-    assert(chat_send(0, 6, NULL) && srv.out[custom_end + 6] == 1 && srv.out[custom_end + 11] == 7);
+    assert(
+        mp_talk_send(0, 6, NULL) && srv.out[custom_end + 6] == 1 && srv.out[custom_end + 11] == 7
+    );
     /* Its slot 0 is "Good luck, have fun", phrase 8, which travels as its English text. */
     const size_t preset = srv.out_len;
 
     /* Three lines spent the rate limit's credit; 4500 ms of it is room for three more. */
     sending.credit = 4500;
-    assert(chat_send(0, 0, NULL) && !srv.out[preset + 6]);
+    assert(mp_talk_send(0, 0, NULL) && !srv.out[preset + 6]);
     assert(!memcmp(srv.out + preset + 11, "Good luck, have fun", 19));
     test_quick = 0;
     srv.out_len = end;
@@ -4667,8 +4696,8 @@ static void chat_test(void) {
     assert(read_line(PACKET_CHAT, (reader){old, sizeof old}, 20));
     openrac_online.mute(20);
     assert(!read_line(PACKET_CHAT, (reader){old, sizeof old}, 20));
-    assert(!chat_send(1, -1, "private") && !chat_send(0, 7, NULL));
-    assert(chat_send(0, -1, "text") && srv.out[updated + 4] == PACKET_CHAT);
+    assert(!mp_talk_send(1, -1, "private") && !mp_talk_send(0, 7, NULL));
+    assert(mp_talk_send(0, -1, "text") && srv.out[updated + 4] == PACKET_CHAT);
     memset(&room, 0, sizeof room);
     /* A card refusal reaches the same notice after the server has accepted HELLO. */
     assert(srv.login == LOGIN_READY);
@@ -4936,7 +4965,7 @@ static void policy_packets(void) {
     on_frame(PACKET_TIME, &r);
     r = (reader){srv.out, srv.out_len};
     assert(mp_net_rd_i32(&r) == 17 && mp_net_rd_u8(&r) == PACKET_TIME);
-    assert(read_time(&r) == UINT64_MAX && r.n == 8 && !memcmp(r.p, challenge + 16, 8));
+    assert(openrac_net_read_u64(&r) == UINT64_MAX && r.n == 8 && !memcmp(r.p, challenge + 16, 8));
     srv.out_len = 0;
 
     /* A complete TIME suffix replaces all samples at once, including expired measurements. */
@@ -5275,7 +5304,7 @@ static void test_a_refusal_says_why_once(void) {
 
     assert(!read_line(PACKET_CHAT2, (reader){quick_only, sizeof quick_only - 1}, srv.session));
     assert(read_line(PACKET_CHAT2, (reader){quick_only, sizeof quick_only}, srv.session));
-    assert(openrac_online.lines == 1 && openrac_online.history[0].channel == CHAT_LOBBY);
+    assert(openrac_online.lines == 1 && openrac_online.history[0].channel == MP_TALK_LOBBY);
     assert(
         !strcmp(openrac_online.history[0].text, "Finish a few games to type. Quick chat works.")
     );
@@ -5318,7 +5347,7 @@ static void test_quick_only_shows_presets_sent_as_text(void) {
     const chat_line* line = &openrac_online.history[0];
 
     /* "Ready" is phrase 9 of mp_text.c's table. */
-    assert(!strcmp(line->text, "Ready") && line->quick == 9 && line->channel == CHAT_LOBBY);
+    assert(!strcmp(line->text, "Ready") && line->quick == 9 && line->channel == MP_TALK_LOBBY);
     int count = 0;
 
     mp_whispers(&count);
@@ -6828,6 +6857,9 @@ int test_bots(void);
 
 /* Runs the selected front-end checks or the network core with a local stream. */
 int main(int argc, char** argv) {
+    mp_talk_use(&talk_game);
+    rac3_ping_use();
+
     if (argc == 2 && !strcmp(argv[1], "bots")) {
         return test_bots();
     }

@@ -74,6 +74,9 @@ public:
     void pause(Script& script) noexcept;
     void resume(Script& script) noexcept;
 
+    // The third library gives both sides the whole tone in mono.
+    void set_mono(bool mono) noexcept { m_mono = mono; }
+
     // Works the script's volume and pan out from what is asked and the waves, and gives them to its
     // voices when they changed. A paused script's voices stay silent.
     void apply_volume(Script& script) noexcept;
@@ -139,6 +142,7 @@ private:
     VoiceTable m_voices;                                           // Whose each voice is.
     EventQueue& m_events;                                          // The engine's.
     Family& m_family;                                              // The scripts.
+    bool m_mono = false;                                           // The game's playback mode.
     const LibraryRules m_rules;                                    // Its version's.
     Random m_random;                                               // One sequence for all scripts.
     std::array<std::int8_t, 32> m_registers{};                     // The global registers.

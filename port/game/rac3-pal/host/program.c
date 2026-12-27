@@ -21,6 +21,7 @@
 #include <string.h>
 
 #include "exec.h"
+#include "game/common/lib/program_records.h"
 #include "openrac/game_host.h"
 #include "openrac/game_lib.h"
 #include "openrac/guest.h"
@@ -99,22 +100,8 @@ void rac3_program_keep_level(int level, gaddr buffer_word) {
     }
 
     const gaddr buffer = (gaddr)word(buffer_word);
-    gaddr at = buffer + (gaddr)word(buffer);
-    const gaddr entry = (gaddr)word(at + 12u);
 
-    /* The level's records share one entry; the walk ends at the first record of another program. */
-    while (at + 16u <= 0x02000000u && (gaddr)word(at + 12u) == entry) {
-        const gaddr base = (gaddr)word(at), size = (gaddr)word(at + 4u);
-
-        /* A record whose bytes would run past main memory is corrupt, so the walk stops there. */
-        if (size > 0x02000000u - (at + 16u)) {
-            break;
-        }
-
-        openrac_guest_add_level_program(level, base, (const uint8_t*)G(at + 16u), size);
-        at += 16u + size;
-    }
-
+    openrac_program_keep(level, buffer + (gaddr)word(buffer), OPENRAC_RECORD_PACKED);
     kept |= (uint64_t)1 << level;
 }
 

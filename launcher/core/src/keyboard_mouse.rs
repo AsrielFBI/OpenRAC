@@ -143,7 +143,8 @@ mod tests {
         }
         assert!(supported("rac3", "pal"));
         assert!(supported("rac3", "ntsc"));
-        assert!(!supported("rac4", "ntsc"));
+        assert!(supported("rac4", "ntsc"));
+        assert!(!supported("rac5", "ntsc"));
     }
 
     #[test]

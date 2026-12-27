@@ -32,8 +32,10 @@
 #include "game/common/frontend/effect_attachment.h"
 #include "game/common/frontend/geometry.h"
 #include "game/common/frontend/image_uploads.h"
+#include "game/common/frontend/pacing.h"
 #include "game/common/frontend/render_worker.h"
 #include "game/common/frontend/sleeping_mobys.h"
+#include "game/common/frontend/split_motion.h"
 #include "game/common/frontend/tick_picture.h"
 #include "game/common/profile.h"
 #include "openrac/guest.h"
@@ -155,9 +157,9 @@ struct Kept {
     QuadPlaces prev_shaped_places;
     // The last tick's corners of each effect quad with an id (EffectQuad::id), when that tick was
     // the one before (GameProfile::interpolates_effect_quads): a frame between ticks moves the
-    // quad from them (scene_hud.cpp). The tick the effects were kept on (Kept::frame).
-    std::unordered_map<std::uint32_t, std::array<std::array<float, 4>, 4>> prev_effect_corners;
-    std::uint64_t effects_frame = ~0ull;
+    // quad from them (scene_effects.cpp).
+    std::unordered_map<std::uint64_t, std::array<std::array<float, 4>, 4>> prev_effect_corners;
+    bool adjacent = false;  // The previous capture is a source for this picture's motion.
     // The sky shells drawn this tick, eight slots with a bit each in sky_shell_mask.
     std::array<renderer::Mat4, 8> sky_shells{};
     unsigned sky_shell_mask = 0;
@@ -172,11 +174,11 @@ struct Kept {
     renderer::FrameRecording recording;
     std::vector<renderer::FrameSplice> splices;
     std::size_t splices_before_world = 0;
+    SplitMotion split_motion;  // Per-view sources in the last complete split picture.
     // The split-screen views the game drew last (FrameRecorder::latest's), drawn by
     // frontend/split_views.cpp: not `recording`'s, which is the one the 2D path's list was built
-    // with and can be older. The last tick's, when it came right before, are where the views'
-    // cameras move from in a frame between ticks.
-    std::vector<renderer::FrameView> views, prev_views;
+    // with and can be older.
+    std::vector<renderer::FrameView> views;
     // The mods' heat haze (interface 1.12): each patch's place (x, y, z), radius and strength.
     std::vector<std::array<float, 5>> haze;
 
@@ -202,7 +204,7 @@ struct Kept {
     std::vector<TargetMoby> target_mobys;
     // The picture of each of the level's swapped textures the game has loaded
     // (GameProfile::texture_variants; -1 keeps the one bound).
-    scene::TextureVariants texture_variants{-1, -1};
+    scene::TextureVariants texture_variants{-1, -1, -1};
     // The world layers drawn this tick: bit n for renderer::Bucket n (kWorldLayers).
     std::uint32_t draws = 0;
     // The tick's camera has a forward axis.
@@ -565,6 +567,7 @@ struct State {
         std::uint32_t id;              // its slot and type (particle), 0 when not known
         std::uint32_t attachment = 0;  // Position anchor, including particles with no slot history.
         std::uint32_t address = 0;     // its record's game address, 0 when not in game memory
+        std::uint32_t view = 0;        // the split-screen view that drew it, plus one; 0 for none
     };
 
     std::vector<Particle> particles;
@@ -588,8 +591,15 @@ struct State {
     // The pool keys particle textures took for that renderer: a texture made again takes a new
     // one, never another texture's.
     std::uint32_t particle_keys = 0;
-    // The sky sprites the game drew since the last frame (sky_sprite): record, TEX0.
-    std::vector<std::pair<std::array<std::uint8_t, 0x20>, std::uint64_t>> sky_sprites;
+
+    // A sky sprite the game drew since the last frame (sky_sprite).
+    struct SkySprite {
+        std::array<std::uint8_t, 0x20> record{};  // The game's record.
+        std::uint64_t tex0 = 0;                   // The game's texture word.
+        std::uint32_t view = 0;                   // The view that drew it, plus one; 0 for none.
+    };
+
+    std::vector<SkySprite> sky_sprites;
     // The frame recorder (openrac/frame.h, frontend/recorder.cpp): what the game's host C appends,
     // closed at each tick's capture; the port pictures given pixels (openrac_frame_picture_set).
     renderer::FrameRecorder recorder;
@@ -599,6 +609,7 @@ struct State {
     // (a level's tick without a world: the vendor's darkening), else a cleared frame.
     TickPictures tick_pictures;
     bool movie_playing = false;      // set_movie_playing
+    bool movie_anamorphic = true;    // stretch a squeezed movie back to 16:9 in a wide picture
     bool scene_crop_wanted = false;  // set_scene_crop
     SceneCrop scene_crop;            // The scene crop, tick by tick (geometry.h)
     // What the window is in now of the player's settings (apply_settings): the display mode, the
@@ -647,6 +658,7 @@ struct Pacing {
     // When the kept tick came, and the game's tick length (50 ticks a second at start).
     std::chrono::steady_clock::time_point tick{};
     std::chrono::duration<double> period{0.02};
+    SplitClock split;       // A split picture's motion can outlast the tick that captured it.
     double interval = 0.0;  // seconds; 0 when the display does not say
     // The display's refresh rate is to be read again: at start, and whenever the window says its
     // display or that display's mode changed (window_event), not by asking every so many frames.
@@ -711,6 +723,22 @@ struct Shots {
 
     // Returns whether `frame` is one to take.
     [[nodiscard]] bool due(std::uint64_t frame) const { return every > 0 && frame % every == 0; }
+
+    // Returns the frame to take that `frame` stands for, with `before` the one shown before it: itself, or one
+    // just gone by that no picture was shown at (a split screen counts two frames a tick; a late tick's picture
+    // is left out). Nothing when there is none.
+    [[nodiscard]] std::optional<std::uint64_t> stands_for(
+        std::uint64_t frame, std::uint64_t before
+    ) const {
+        constexpr std::uint64_t kMost = 4;  // a picture later than this is not that frame's
+        const std::uint64_t past = every > 0 ? frame % every : 0;
+
+        if (every == 0 || past > kMost || (past > 0 && before >= frame - past)) {
+            return std::nullopt;
+        }
+
+        return frame - past;
+    }
 };
 
 // Whether Start would skip what is playing now (frontend.cpp).
@@ -722,6 +750,12 @@ std::optional<std::uint64_t> env_frame(env::Var var);
 
 // Returns OPENRAC_SHOT read, once (frontend.cpp).
 const Shots& shots();
+
+// Whether OPENRAC_NO_RENDER is `shots`: only the frames up to each of OPENRAC_SHOT's are drawn.
+bool pictures_at_shots();
+
+// Whether window frame `frame` is drawn at all (OPENRAC_NO_RENDER).
+bool picture_wanted(std::uint64_t frame);
 
 // Whether a development switch keeps one frame a tick whatever the settings say (frontend.cpp).
 bool one_frame_a_tick();

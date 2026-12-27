@@ -64,7 +64,7 @@ public:
 
     // ---- 989snd's calls that can be about a recording ----
 
-    // Sounds::set_params for a stream's handle: a stream takes the volume alone.
+    // Sounds::set_params for a stream's handle: the stream's volume and pan.
     std::uint32_t set_params(std::uint32_t stream, std::int32_t mask, const SoundParams& params);
     // Sounds::playing and Sounds::stop for one: the library's calls know only a stream that has ended
     // and is still being heard.
@@ -83,6 +83,11 @@ public:
 
     // Forgets every stream: a save state was loaded, and the mixer has none any more.
     void start_afresh();
+    void stop_groups(std::uint32_t mask);
+
+    [[nodiscard]] std::uint32_t next_handle() const { return m_next; }
+
+    void set_next_handle(std::uint32_t next) { m_next = next; }
 
     // Returns whether recordings are read at once, in a run that repeats. Any thread.
     [[nodiscard]] bool reads_at_once() const { return m_at_once.load(std::memory_order_relaxed); }
@@ -94,6 +99,7 @@ private:
         std::size_t slot = 0;                // Its place in the mixer.
         std::deque<Track*> tracks;  // What it plays and what waits; the mixer has them lent.
         std::uint32_t over = 0;     // How many recordings it is done with.
+        std::int32_t pan = 0;       // Degrees from the middle.
         std::int32_t volume = 0;    // The game's volume for it.
         std::int32_t group = 0;     // Its volume group.
         bool paused = false;        // By the game.
@@ -130,7 +136,9 @@ private:
     // Returns how much of what `stream` has played is not heard yet, in frames of 48 kHz at its own tempo.
     [[nodiscard]] std::int64_t unheard(const Stream& stream) const;
     // Sets a stream's pause or volume, and tells the mixer when that is new.
+    void cut(const Stream& stream);
     void set_paused(Stream& stream, bool paused);
+    void send_volume(const Stream& stream);
     void set_stream_volume(Stream& stream, std::int32_t volume);
 
     RecordingParts m_parts;                    // The engine's.

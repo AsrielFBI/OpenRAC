@@ -354,12 +354,36 @@ pub fn load(root: &Path) -> Result<ActionFile, String> {
     Ok(file)
 }
 
-/// The checkout's actions.json alone.
+/// The checkout's actions.json alone, without what a version that is not ready would start.
 pub fn load_own(root: &Path) -> Result<ActionFile, String> {
+    let mut file = load_all(root)?;
+    for (key, list) in file.versions.iter_mut() {
+        if let Some(why) = crate::catalog::unready(root, key) {
+            hold_back(list, &why);
+        }
+    }
+    Ok(file)
+}
+
+/// actions.json as it is written, a game that is not ready included.
+fn load_all(root: &Path) -> Result<ActionFile, String> {
     let path = under(root, FILE);
     let text = std::fs::read_to_string(&path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
     parse(&text).map_err(|e| format!("{}: {e}", path.display()))
 }
+
+/// The steps that build, prepare or start a game's port: a version that is not ready has none of
+/// them ([`hold_back`]). Reading its levels, its exports and its packs work without it.
+const PORT_STEPS: &[&str] = &[
+    "disc-files",
+    "port-build",
+    "port-rebuild",
+    "port-part",
+    "probe-bake",
+    "interface-export",
+    "interface-run",
+    "play-edited",
+];
 
 pub fn parse(text: &str) -> Result<ActionFile, String> {
     let file: ActionFile = serde_json::from_str(text).map_err(|e| e.to_string())?;
@@ -367,6 +391,19 @@ pub fn parse(text: &str) -> Result<ActionFile, String> {
         return Err(format!("format {} is newer than this launcher reads (1): update the launcher", file.format));
     }
     Ok(file)
+}
+
+/// Holds back the port of a version, whose game.json says it is not ready (`unready`: `why`): its
+/// steps leave its `list` and its Play is planned, so no page, shortcut or saved request offers or
+/// starts it. The entries stay whole in actions.json: taking `unready` out of game.json is all it
+/// takes to offer it (tools/openrac_common/games.py ships it by the same line).
+fn hold_back(list: &mut Vec<Action>, why: &str) {
+    list.retain(|a| !PORT_STEPS.contains(&a.id.as_str()));
+    for play in list.iter_mut().filter(|a| a.kind == Kind::Play) {
+        play.state = State::Planned;
+        play.todo = Some(why.to_string());
+        play.warning = None;
+    }
 }
 
 impl ActionFile {
@@ -913,6 +950,57 @@ mod tests {
         }
     }
 
+    /// A game whose game.json says "unready" keeps its packs' steps and loses its port's; without
+    /// that line it has them all, on both discs. The line in one version's entry holds back that
+    /// disc alone.
+    #[test]
+    fn a_game_that_is_not_ready_offers_nothing_of_its_port() {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(tmp.path().join("launcher")).unwrap();
+        std::fs::create_dir_all(tmp.path().join("games/rac4")).unwrap();
+        std::fs::copy(checkout().join(FILE), tmp.path().join(FILE)).unwrap();
+        let manifest = std::fs::read_to_string(checkout().join("games/rac4/game.json")).unwrap();
+        let mut manifest: serde_json::Value = serde_json::from_str(&manifest).unwrap();
+        manifest.as_object_mut().unwrap().remove("unready");
+        manifest["versions"]["pal"].as_object_mut().unwrap().remove("unready");
+        let pal_alone = {
+            let mut one = manifest.clone();
+            one["versions"]["pal"]["unready"] = "PAL is being checked.".into();
+            std::fs::write(tmp.path().join("games/rac4/game.json"), one.to_string()).unwrap();
+            load_own(tmp.path()).unwrap()
+        };
+        let mut load = |unready: Option<&str>| {
+            match unready {
+                Some(why) => manifest["unready"] = why.into(),
+                None => drop(manifest.as_object_mut().unwrap().remove("unready")),
+            }
+            std::fs::write(tmp.path().join("games/rac4/game.json"), manifest.to_string()).unwrap();
+            load_own(tmp.path()).unwrap()
+        };
+        let (held, ready) = (load(Some("It does not start yet.")), load(None));
+        for key in ["rac4/ntsc", "rac4/pal"] {
+            let scope = Scope::Version(key.into());
+            let play = held.find(&scope, "play").unwrap();
+            assert_eq!(play.state, State::Planned, "{key}");
+            assert_eq!(play.todo.as_deref(), Some("It does not start yet."), "{key}");
+            for id in ["disc-files", "port-build", "port-rebuild", "probe-bake", "play-edited"] {
+                assert!(held.find(&scope, id).is_none(), "{key} {id}");
+                assert!(ready.find(&scope, id).is_some(), "{key} {id}");
+            }
+            for id in ["port-levels", "assets-export", "overrides-add", "overrides-stack"] {
+                assert_ne!(held.find(&scope, id).unwrap().state, State::Planned, "{key} {id}");
+            }
+            assert_ne!(ready.find(&scope, "play").unwrap().state, State::Planned, "{key}");
+        }
+        let (ntsc, pal) = (Scope::Version("rac4/ntsc".into()), Scope::Version("rac4/pal".into()));
+        assert_ne!(pal_alone.find(&ntsc, "play").unwrap().state, State::Planned);
+        assert!(pal_alone.find(&ntsc, "port-build").is_some());
+        assert_eq!(pal_alone.find(&pal, "play").unwrap().todo.as_deref(), Some("PAL is being checked."));
+        assert!(pal_alone.find(&pal, "port-build").is_none());
+        // The other games are not touched.
+        assert_eq!(held.versions["rac3/pal"].len(), ready.versions["rac3/pal"].len());
+    }
+
     #[test]
     fn structured_options_stay_one_argument_and_require_opt_in() {
         let config = Config::default();
@@ -944,6 +1032,8 @@ mod tests {
         let catalog = crate::catalog::load(&root).unwrap();
         let file = load(&root).expect("launcher/actions.json parses");
         assert_eq!(file.problems(&catalog), Vec::<String>::new());
+        let file = load_all(&root).unwrap();
+        assert_eq!(file.problems(&catalog), Vec::<String>::new(), "a game that is not ready included");
         // Every version has an entry, even if all its actions are planned.
         for key in catalog.version_keys() {
             assert!(file.versions.contains_key(&key), "launcher/actions.json has no entry for {key}");
@@ -960,7 +1050,7 @@ mod tests {
     /// for a step the platform never offers (rac1 on Android waited for the disc's files).
     #[test]
     fn every_need_is_made_on_the_platforms_that_need_it() {
-        let file = load_own(&checkout()).unwrap();
+        let file = load_all(&checkout()).unwrap();
         let platforms = [Platform::Windows, Platform::Linux, Platform::Macos, Platform::Android];
         let mut missing = Vec::new();
         for (key, list) in &file.versions {

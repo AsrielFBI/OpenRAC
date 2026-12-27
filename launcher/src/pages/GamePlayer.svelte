@@ -36,7 +36,16 @@
   import { SITE_URL } from "$lib/links";
   import { gameArt, hideMissing } from "$lib/media";
   import { arrive, reduced } from "$lib/motion";
-  import { isBuilt, playerAct, playerState, playerVersion, updateStep } from "$lib/player.svelte";
+  import { isOnlineGame } from "$lib/onlineGames";
+  import {
+    hasPort,
+    isBuilt,
+    playerAct,
+    playerState,
+    playerVersion,
+    updateStep,
+  } from "$lib/player.svelte";
+  import { deadlockedSaves } from "$lib/saves";
   import { fitName } from "$lib/sideList.svelte";
   import { themeStyle } from "$lib/themes";
 
@@ -307,7 +316,7 @@
           {/if}
         </section>
 
-        {#if v.game === "rac3" && app.info?.platform !== "ios"}
+        {#if isOnlineGame(v.game) && hasPort(v) && app.info?.platform !== "ios"}
           <section class="panel">
             <PlayerProfile>
               {#if startsGame}
@@ -364,8 +373,8 @@
           <div class="below" in:fly|global={arrive(90)}>
             <GameTiles version={v} program={choice ? programOf(v.key) : null} bind:tab={tile} />
           </div>
-        {:else if portReady}
-          <!-- Not set up yet, but playable: the saves alone. -->
+        {:else if portReady || deadlockedSaves(v.serial)}
+          <!-- The save editor works before setup, even on a disc still waiting for Play. -->
           <div class="below" in:fly|global={arrive(90)}>
             <SaveManagerBlock version={v} />
           </div>

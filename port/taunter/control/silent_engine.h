@@ -76,6 +76,11 @@ public:
     bool save_snapshot(std::span<std::uint8_t> output) override;
     bool load_snapshot(std::span<const std::uint8_t> input) override;
 
+    // A silent copy keeps no banks to share.
+    std::size_t save_handles(std::span<std::uint8_t> /*output*/) override { return 0; }
+
+    bool load_handles(std::span<const std::uint8_t> /*input*/) override { return false; }
+
 private:
     // What answers the game's calls.
     struct Answers;

@@ -99,6 +99,35 @@ void reads_a_level() {
     CHECK(read_later_gameplay(iso, *place) == words(77));
 }
 
+// Deadlocked's larger header moves the data sector, and the program is the second range.
+void reads_deadlocked() {
+    auto bytes = image();
+    const std::size_t header = kLevelHeader * kSs;
+
+    put32(bytes, header, 0xC68);
+    put32(bytes, header + 0x10, 0);
+    put32(bytes, header + 0x18, kData);
+    const IsoImage iso(image_in_memory(bytes));
+    const auto toc = read_later_toc(iso);
+    const auto place = find_later_level(toc, kLevel, true);
+
+    CHECK(!find_later_level(toc, kLevel));
+    CHECK(place.has_value());
+
+    if (place) {
+        CHECK(read_later_part(iso, *place, LaterLevelPart::Program) == words(9));
+    }
+
+    CHECK(read_frontend_program(iso, toc).empty());
+    std::vector<u8> global(0x50);
+
+    put32(global, 0, 0x50);
+    put32(global, 4, kFile);
+    put32(global, 0x20, kData);
+    put32(global, 0x24, 1);
+    CHECK(read_frontend_program(iso, global) == iso.read_sectors(kFile + kData, 1));
+}
+
 // An image that ends early, or a table that is none, has no level.
 void refuses_other_discs() {
     const std::vector<u8> cut = make_iso(kToc, {});
@@ -115,6 +144,7 @@ void refuses_other_discs() {
 
 int main() {
     reads_a_level();
+    reads_deadlocked();
     refuses_other_discs();
 
     return openrac::test::result();

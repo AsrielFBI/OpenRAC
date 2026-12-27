@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
@@ -20,6 +21,7 @@
 #include <vector>
 
 #include "assets/bytes.h"
+#include "game/common/sound_host.h"
 #include "openrac/sound_engine.h"
 #include "taunter/library/sound_replacements.h"
 #include "tests/check.h"
@@ -280,6 +282,34 @@ std::uint32_t test_a_broken_stream_and_a_snapshot() {
     return bank;
 }
 
+// The other player has the same bank under another handle. A bad message must change nothing.
+void check_shared_handles(std::uint32_t bank) {
+    std::vector<std::uint8_t> handles(4096);
+    const auto size = openrac_sound_handles_save(handles.data(), handles.size());
+
+    CHECK(size > 0 && size < handles.size());
+    CHECK(openrac_sound_handles_save(nullptr, handles.size()) == 0);
+    CHECK(openrac_sound_handles_load(nullptr, size) == -1);
+    CHECK(openrac_sound_handles_save(handles.data(), 1) == 0);
+    const auto first = openrac_stream_play(4, 0x400, 1, 0, 0);
+    const auto sound = openrac_sound_play(bank, 0, 0x400, -1, 0, 0);
+
+    openrac_sound_unload_bank(bank);
+    CHECK(openrac_sound_handles_load(handles.data(), size) == -1);
+    CHECK(openrac_stream_live(first));
+    const auto file = make_test_bank();
+    const auto other = openrac_sound_load_bank(file.data(), file.size());
+
+    CHECK(other != bank && other != 0);
+    CHECK(openrac_sound_handles_load(handles.data(), size - 1) == -1);
+    CHECK(openrac_sound_handles_load(handles.data(), size) == 0);
+    CHECK(!openrac_stream_live(first));
+    CHECK(openrac_sound_play(other, 0, 0x400, -1, 0, 0) == 0);
+    CHECK(openrac_sound_play(bank, 0, 0x400, -1, 0, 0) == sound);
+    CHECK(openrac_stream_play(4, 0x400, 1, 0, 0) == first);
+    openrac_stream_stop(first);
+}
+
 // Puts a loud stream at kLoudSector of `disc` and writes the sectors past `first_run` to
 // later.bin in `folder`.
 void write_loud_stream(
@@ -411,6 +441,34 @@ void check_the_stream_gain() {
     stop_and_wait(ducked);
 }
 
+// Checks Deadlocked's build of the library on the streams, with the pack's file (left 8000, right
+// -16000): the pan and the groups stopped.
+void check_the_2005_volumes() {
+    std::vector<std::int16_t> sides(200);
+
+    const std::uint32_t music = openrac_stream_play(kLoudSector, 0x400, 1, 0, 4);
+
+    // A pair ahead is as before, each file whole on its side.
+    openrac_sound_render(sides.data(), sides.size() / 2);
+    CHECK(sides[kLate] == 8000 && sides[kLate + 1] == -16000);
+    // Turned a quarter to the right: the left file ahead, the right one behind, 3 dB down each.
+    openrac_sound_set_params(music, 7, 0x400, 90, 0, 0);
+    openrac_sound_render(sides.data(), sides.size() / 2);
+    CHECK(std::abs(sides[kLate] + 5657) < 12 && std::abs(sides[kLate + 1] + 5657) < 12);
+    openrac_sound_set_params(music, 7, 0x400, -1, 0, 0);
+
+    // The groups of the mask end, the others go on.
+    openrac_sound_stop_groups(1u << 0);
+    CHECK(openrac_stream_live(music));
+    openrac_music_hold(1);
+    openrac_sound_stop_groups(1u << 1);
+    CHECK(openrac_stream_live(music));
+    openrac_music_hold(0);
+    openrac_sound_stop_groups(1u << 1);
+    CHECK(!openrac_stream_live(music));
+    stop_and_wait(music);
+}
+
 // Checks that the stereo WAV file in the mods folder plays in place of the stream, its own length
 // and each side its own, also read on its own thread.
 void check_the_stereo_file() {
@@ -507,6 +565,9 @@ void test_a_wav_file_replaces_a_stream(
     use_mods(mods_folder);
     check_the_stereo_file();
     check_a_long_head(wav, file, mods_folder);
+    std::ofstream(file, std::ios::binary) << wav;
+    use_mods(mods_folder);
+    check_the_2005_volumes();
 
     // A file that is no sound: the stream stays its own, at its own length.
     std::ofstream(file, std::ios::binary) << "not a wav";
@@ -740,10 +801,12 @@ int main() {
 
     const std::string files = disc_folder.string();
 
+    openrac::set_game_sound({.library = openrac::taunter::LibraryVersion::Third});
     openrac_game_disc_files = files.c_str();
     test_a_threaded_stream_answers_the_whole_track();
     const std::uint32_t bank = test_a_broken_stream_and_a_snapshot();
 
+    check_shared_handles(bank);
     test_a_wav_file_replaces_a_stream(disc, disc_folder, path, first_run);
     test_sounds_mixed_ahead(bank);
     test_a_streams_time_left_counts_unheard_frames();

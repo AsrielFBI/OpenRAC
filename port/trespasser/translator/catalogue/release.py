@@ -55,6 +55,11 @@ from translator.catalogue import derived as derived_mod  # noqa: E402
 # An address name: func_, FUN_ or D_, a release tag, a level, eight digits; a suffix after it stays. Also behind the
 # prefixes of rac1-decomp's VIA_BASE macro (include/via_base.h, OpenRAC's patch): VIA_BASE_D_0013F450.
 NAME = re.compile(r"(?:(?<![\w])|(?<=\bVIA_BASE_)|(?<=\bvia_))(func|FUN|D)_(?:(?!L\d\d_)([A-Z][A-Z0-9]{0,3})_)?(?:L(\d\d)_)?([0-9A-Fa-f]{8})(?![0-9A-Za-z])")
+# An address name in a file that is the release's already (rac4-decomp's src/pal/): one the primary has too for
+# something else is marked there, func_00406848__pal.
+OWN_NAME = re.compile(r"(?<!\w)((?:func|D|jtbl)_(?:L\d\d_)?[0-9A-F]{8})(__pal)?(?![0-9A-Za-z])")
+INCLUDE = re.compile(r'^([ \t]*#[ \t]*include[ \t]+)"([^"\n]+)"', re.M)
+FIRST_HEADERS = "port_first"  # Release.read_headers
 # A level's file: its level's number (src/levels/01_oozla/..., src/pal/levels/shared/L00_...), as
 # hostgen's program.py reads it.
 UNIT_LEVEL = re.compile(r"(?:^|/)(?:L|levels/)(\d\d)_")
@@ -62,6 +67,8 @@ UNIT_LEVEL = re.compile(r"(?:^|/)(?:L|levels/)(\d\d)_")
 SHORT = re.compile(r"(?<![\w])func_(80)?([0-9A-F]{6})(?![0-9A-Za-z_])")
 # Either, for a file with short names of its own.
 ANY = re.compile(r"(?<![\w])func_(?:80)?[0-9A-F]{6}(?![0-9A-Za-z_])|" + NAME.pattern)
+# rac4's: a datum too, with a name of the file's own after it (D_237000, D_30B358_text).
+SHORT_NAME = re.compile(r"(?<!\w)(func|D|jtbl)_([0-9A-F]{6})(?![0-9A-Za-z])")
 DEFINED = re.compile(r"^[A-Za-z_][\w \t\*]*?\b(func_(?:[A-Z][A-Z0-9]{0,3}_)?(?:L\d\d_)?[0-9A-F]{8})\s*\([^;{}]*\)\s*\{", re.M)
 # A definition under any name: an address name, or a readable one the names header gives it.
 DEFINED_ANY = re.compile(r"^[A-Za-z_][\w \t\*]*?\b([A-Za-z_]\w*)\s*\([^;{}]*\)\s*\{", re.M)
@@ -314,6 +321,14 @@ class Release:
         self.release_places: dict[str, dict[int, int]] = {}
         # The decompilation's readable names (names.h): readable name -> the primary's address name.
         self.readable: dict[str, str] = {}
+        # rac4: a level's files say a datum of its own by the address alone (D_00222D90), which each program
+        # has elsewhere: level -> names. And the folders whose files are the release's own C.
+        self.names_in: dict[str, dict[str, str]] = table.get("names_in", {})
+        self.own_trees: tuple[str, ...] = tuple(table.get("own", ()))
+        # Numbers of a file's C this release's program takes otherwise: file -> [[text, its replacement, how many]].
+        self.edits: dict[str, list] = table.get("edits", {})
+        # The primary's headers another text of which its files need here (read_headers): level -> paths under include/.
+        self.headers: dict[int | None, set[str]] = {}
         # The release's own tag (PAL, US2): its own data names are at its addresses already.
         self.own_tag: str | None = None
 
@@ -361,6 +376,11 @@ class Release:
         its definition, found by the function's name or a readable name the names header gives it;
         one for a function only the release has (func_<tag>_...) goes at the end."""
         from translator.csource import prep
+        for old, new, count in self.edits.get(unit, ()):
+            if text.count(old) != count:
+                raise ValueError(f"{unit}: the release changes {old!r} there {count} times, and it is there "
+                                 f"{text.count(old)} times")
+            text = text.replace(old, new)
         spans, tail = [], []
         own_readable = self._readable_of()
         for name in self.gone:
@@ -467,10 +487,57 @@ class Release:
         # can declare too with other types (func_002BEB90 and func_L01_002BEB90 in L01_002A7248.c).
         return f"func_L{level:02d}_{place:08X}{m.group(2) or '_local'}"
 
+    def read_headers(self, include: Path) -> None:
+        """The headers the primary's C reads in other names than the release's own C does: rac4's include/pal/ is
+        read by both (the release's as it is), and a header's bare names of level data (D_004A0640) are those of the
+        level of the file that includes it. A header that includes one of them is another too."""
+        texts = {path.relative_to(include).as_posix(): path.read_text(encoding="utf-8", errors="surrogateescape")
+                 for path in sorted(include.rglob("*")) if path.suffix in (".h", ".inc")}
+        plain = {name: self.text(text, f"include/{name}") for name, text in texts.items()}
+        headers: dict[int | None, set[str]] = {}
+        for level in (None, *map(int, self.names_in)):
+            found = {name for name, text in texts.items() if self.text(text, self.header(level, name)) != plain[name]}
+            while more := {name for name, text in texts.items() if name not in found
+                           and any(m[2] in found for m in INCLUDE.finditer(text))}:
+                found |= more
+            headers[level] = found
+        self.headers = headers
+
+    @staticmethod
+    def header(level: int | None, name: str) -> str:
+        """Where a header is for the primary's files of LEVEL (None: the executable's), from the top."""
+        return f"include/{FIRST_HEADERS}/{'main' if level is None else f'L{level:02d}_'}/{name}"
+
+    def _includes(self, text: str, unit: str) -> str:
+        """TEXT of one of the primary's files with its headers' own places (read_headers)."""
+        if not self.headers or unit.startswith("include/") and not unit.startswith(f"include/{FIRST_HEADERS}/"):
+            return text
+        home = UNIT_LEVEL.search(unit)
+        level = int(home[1]) if home and int(home[1]) in self.headers else None
+        return INCLUDE.sub(lambda m: f'{m[1]}"{self.header(level, m[2]).removeprefix("include/")}"'
+                           if m[2] in self.headers[level] else m[0], text)
+
     def text(self, text: str, unit: str | None = None) -> str:
         """A file's text in the release's names: every address name, in code, strings (assembler
         names) and comments alike, and the unit's own short names."""
+        out = self._text(text, unit)
+        if not self.own_trees or unit is None or unit.startswith(self.own_trees):
+            return out
+        home = UNIT_LEVEL.search(unit)
+        own = self.names_in.get(str(int(home.group(1))), {}) if home else {}
+
+        # Six digits stay six, so that a file's two declarations of one address stay two names.
+        def short(m: re.Match) -> str:
+            full = f"{m.group(1)}_00{m.group(2)}"
+            return (own.get(full) or self.names.get(full, full)).replace("_00", "_", 1)
+        return self._includes(SHORT_NAME.sub(short, out), unit)
+
+    def _text(self, text: str, unit: str | None = None) -> str:
         own = self.units.get(unit or "", {})
+        if self.own_trees and unit is not None and unit.startswith(self.own_trees):
+            return OWN_NAME.sub(lambda m: own.get(m.group(0)) or m.group(1), text)
+        if self.names_in and (home := UNIT_LEVEL.search(unit or "")):
+            own = {**self.names_in.get(str(int(home.group(1))), {}), **own}
         found = UNIT_LEVEL.search(unit or "") if self.level_local else None
         level = int(found.group(1)) if found else None
         exe_unit = level is None and unit is not None and UNIT_LEVEL.search(unit) is None
@@ -546,6 +613,8 @@ def configured(source: Path, config_dir: Path, cfg: dict) -> Release | None:
     if r.get("version") in RAC2_RELEASES:
         table.read_level_local(source, r["version"])
         table.own_tag = RAC2_RELEASES[r["version"]]["tag"]
+    if table.own_trees and (source / "include").is_dir():
+        table.read_headers(source / "include")
     if r.get("splice"):
         table.read_splices(source, r["splice"], RAC1_RELEASES.get(r["version"], {}).get("tag"))
     return table

@@ -425,7 +425,8 @@ std::optional<Item> enhanced_quality_item(Id id, std::uint8_t /*where*/) {
             it.on = set.reflection_probes && it.enabled;
             return it;
         case Id::ModernWater:
-            it.shown = enhanced_on();
+            // Deadlocked's levels have no modern water: the game's own is all there is.
+            it.shown = enhanced_on() && !std::string_view(openrac_game.id).starts_with("rac4-");
             it.on = set.modern_water;
             return it;
         case Id::ShadowQuality: {
@@ -758,6 +759,8 @@ std::optional<Item> controls_item(Id id, std::uint8_t /*where*/) {
         case Id::PlayersReset:
         case Id::PlayerOne:
         case Id::PlayerTwo:
+        case Id::PlayerThree:
+        case Id::PlayerFour:
         case Id::MenuOpen:
         case Id::ControlsReset: {
             // debug/menu_controls.cpp's.
@@ -1049,6 +1052,8 @@ ItemPart item_part(Id id) {
         case Id::PlayersReset:
         case Id::PlayerOne:
         case Id::PlayerTwo:
+        case Id::PlayerThree:
+        case Id::PlayerFour:
         case Id::MenuOpen:
         case Id::ControlsReset:
             return &controls_item;
@@ -1600,6 +1605,8 @@ std::optional<bool> controls_entry_act(Id id, int by) {
         case Id::PlayersReset:
         case Id::PlayerOne:
         case Id::PlayerTwo:
+        case Id::PlayerThree:
+        case Id::PlayerFour:
         case Id::MenuOpen:
         case Id::ControlsReset:
             controls_act(id, by);
@@ -1839,6 +1846,8 @@ ActPart act_part(Id id) {
         case Id::PlayersReset:
         case Id::PlayerOne:
         case Id::PlayerTwo:
+        case Id::PlayerThree:
+        case Id::PlayerFour:
         case Id::MenuOpen:
         case Id::ControlsReset:
         case Id::KeyboardMouse:

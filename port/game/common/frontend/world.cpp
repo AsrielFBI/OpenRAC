@@ -39,6 +39,7 @@
 #include "game/common/frontend/geometry.h"
 #include "game/common/frontend/image_uploads.h"
 #include "game/common/frontend/state.h"
+#include "game/common/frontend/tick_picture.h"
 #include "game/common/mods.h"
 #include "openrac/game_host.h"
 #include "openrac/guest.h"
@@ -70,9 +71,22 @@
 #include "taunter/formats/vag.h"
 #include "taunter/library/ui_sounds.h"
 
+#if defined(__GLIBC__)
+#include <malloc.h>
+#endif
+
 namespace openrac::frontend {
 
 namespace {
+
+// Gives what the last level's load and the level before it left free back to the system. glibc keeps
+// it: Deadlocked, going back and forth between two levels, held 1.4 GB it no longer used after five
+// changes. The other systems' allocators return it by themselves.
+void return_freed_memory() {
+#if defined(__GLIBC__)
+    malloc_trim(0);
+#endif
+}
 
 #include "special_acquisition.inc"
 
@@ -257,6 +271,7 @@ struct LevelSources {
     std::vector<std::filesystem::path> mod_roots;  // The loaded mods' folders for the level.
     std::filesystem::path original_texture_cache;
     void (*prepare_geometry)(scene::LevelData&) = nullptr;  // The profile's geometry step, or none.
+    bool glow_marks = false;  // The game's glow goes by its textures' alpha.
 };
 
 // Returns where level `wanted`'s files are read from.
@@ -272,8 +287,10 @@ LevelSources level_sources(int wanted) {
     }
 #endif
 
-    // The profile prepares the geometry only for the enhanced renderer.
-    if (renderer::enhanced_rendering_available()) {
+    sources.glow_marks = g->render.profile->marked_glow();
+
+    // The profile prepares the geometry for the enhanced renderer, or for all.
+    if (renderer::enhanced_rendering_available() || g->render.profile->prepares_every_renderer()) {
         sources.prepare_geometry = g->render.profile->level_geometry_preparer();
     }
 
@@ -340,7 +357,8 @@ bool read_level(int wanted, const LevelSources& sources, std::string& error) {
          sources.prepare_geometry,
          false,
          true,
-         sources.original_texture_cache}
+         sources.original_texture_cache,
+         sources.glow_marks}
     );
     crash::level_breadcrumb(read ? "level data ready" : "level data failed", wanted);
 
@@ -427,7 +445,8 @@ std::future<BackdropRead> start_backdrop_read(int number) {
         sources.prepare_geometry,
         false,
         true,
-        sources.original_texture_cache
+        sources.original_texture_cache,
+        sources.glow_marks
     };
     return std::async(
         std::launch::async,
@@ -469,7 +488,8 @@ void preload_level(int number) {
              sources.prepare_geometry,
              false,
              true,
-             sources.original_texture_cache}
+             sources.original_texture_cache,
+             sources.glow_marks}
         );
         return read;
     });
@@ -615,6 +635,8 @@ void use_level(int number) {
     loaded_backdrop = g->backdrop.drawing;
     loaded_generation = openrac_game_mods_generation;
     loaded_visuals = mods::visual_classes_generation();
+    // Even the same map has different models when switching between backdrop and play.
+    forget_level_ticks(g->kept, g->prepared_tick);
     g->loaded = wanted;
     g->prop_scene_ready = false;
     // One renderer for the whole run: a new level replaces the subsystem renderers, but its texture
@@ -958,6 +980,8 @@ void use_level(int number) {
             .count()
     );
 
+    return_freed_memory();
+
     // An Android system that closes the game leaves no report: the log says how close it was.
     renderer::pcsx2_pack::log_memory();
 
@@ -1096,10 +1120,10 @@ void forget_render_work(RenderReset reason) {
     // The worker owns the scene and texture pool until its last job finishes.
     g->render_worker.reset();
     g->pending_frame.reset();
-    g->prepared_tick.reset();
+    forget_level_ticks(g->kept, g->prepared_tick);
     g->images.reset(reason);
     g->water_impulses.clear();
-    g->kept = std::make_shared<Kept>();
+    pacing.split = {};
 
     // The temporal pass, when there is one, forgets the frames before the restore.
     if (g->render.temporal) {
@@ -1231,7 +1255,14 @@ void effect_quad(std::span<const std::uint8_t> ram, const openrac_game_quad& qua
 
     // No frontend state yet: nothing keeps the quad.
     if (g) {
+        const std::size_t before = g->effects.size();
+
         capture_quad(quad, lookup, g->effects, g->effect_images);
+
+        // A quad drawn in a player's view is that view's.
+        if (g->effects.size() > before) {
+            g->effects.back().view = g->recorder.open_view();
+        }
     }
 }
 

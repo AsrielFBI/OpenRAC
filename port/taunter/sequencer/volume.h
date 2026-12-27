@@ -47,4 +47,12 @@ std::array<float, 2> gains_of(
     const std::array<std::int16_t, 2>& sides, std::int32_t group
 ) noexcept;
 
+// The third library rounds after each multiplication, before placing the tone on the pan curve.
+std::array<std::int16_t, 2> separate_sides(
+    int asked, int own, int lfo, const Place& tone, bool mono
+) noexcept;
+
+// Constant-power pan of one recording.
+std::array<float, 2> pan_gains(int pan) noexcept;
+
 }  // namespace openrac::taunter

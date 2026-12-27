@@ -1,11 +1,12 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
  * Copyright (c) 2026 the OpenRAC contributors
  *
- * The OpenRAC TCP stream. Only connecting the socket waits. The game thread drives the TLS
+ * The OpenRAC TCP stream. DNS and the socket wait can run on a worker. The caller drives the TLS
  * handshake and application I/O from its normal pump, including partial writes under pressure. */
 #include "openrac/transport.h"
 
 #include <limits.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -26,6 +27,7 @@ typedef SOCKET socket_handle;
 #include <netdb.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
+#include <pthread.h>
 #include <sys/select.h>
 #include <sys/socket.h>
 #include <unistd.h>
@@ -56,14 +58,27 @@ struct openrac_ticket {
     mbedtls_ssl_session session;  /* Never serialized or written to disk. */
 };
 
+/* A pending dial owns the socket until it publishes the result or observes cancellation. */
+enum {
+    DIAL_IDLE,
+    DIAL_WAIT,
+    DIAL_DONE,
+    DIAL_DROPPED
+};
+
 /* Each connection owns the memory that mbedTLS may still reference on retry. */
 struct openrac_transport {
-    socket_handle fd;             /* Nonblocking for the whole session. */
-    int plain;                    /* Only by explicit endpoint configuration. */
-    int ready;                    /* No login data before authentication. */
-    int self_signed;              /* Pin after CertificateVerify and Finished. */
-    int64_t deadline;             /* Monotonic milliseconds. */
-    char endpoint[ENDPOINT_SIZE]; /* Normalized host and port, never resolved IP. */
+    socket_handle fd;               /* Nonblocking for the whole session. */
+    atomic_int dial_state;          /* Transfers the socket from the worker to the caller. */
+    char host[ENDPOINT_SIZE];       /* The worker owns the name during lookup. */
+    char port[ENDPOINT_SIZE];       /* Numeric service for the same lookup. */
+    char normalized[ENDPOINT_SIZE]; /* TLS server name. */
+    int timeout_ms;                 /* Per address, including when there is more than one. */
+    int plain;                      /* Only by explicit endpoint configuration. */
+    int ready;                      /* No login data before authentication. */
+    int self_signed;                /* Pin after CertificateVerify and Finished. */
+    int64_t deadline;               /* Monotonic milliseconds. */
+    char endpoint[ENDPOINT_SIZE];   /* Normalized host and port, never resolved IP. */
     char certificate[HASH_SIZE];
     char expected[HASH_SIZE], peer[HASH_SIZE];    /* SHA-256 of the leaf SubjectPublicKeyInfo. */
     const char* error;                            /* Static text for the player. */
@@ -395,7 +410,8 @@ static int official_host(const char* host) {
            || (n >= sizeof suffix && strcmp(host + n - (sizeof suffix - 1), suffix) == 0);
 }
 
-openrac_transport* openrac_transport_connect(
+/* Owns the endpoint and initializes a stream that can be closed at any point in the dial. */
+static openrac_transport* new_stream(
     const char* host,
     const char* port,
     int timeout_ms,
@@ -407,7 +423,8 @@ openrac_transport* openrac_transport_connect(
     const unsigned long number = strtoul(port, &end, 10);
 
     /* Only numeric ports can share the launcher's endpoint key. */
-    if (number == 0 || number > UINT16_MAX || *end || !normalize_host(normalized, host)) {
+    if (number == 0 || number > UINT16_MAX || *end || strlen(port) >= ENDPOINT_SIZE
+        || !normalize_host(normalized, host)) {
         return NULL;
     }
 
@@ -434,21 +451,121 @@ openrac_transport* openrac_transport_connect(
 
     stream->plain = !official && plain_server && strcmp(plain_server, stream->endpoint) == 0;
     stream->ticket = ticket;
-    stream->fd = dial(host, port, timeout_ms);
+    atomic_init(&stream->dial_state, DIAL_IDLE);
+    stream->fd = INVALID_FD;
+    stream->timeout_ms = timeout_ms;
+    strcpy(stream->host, host);
+    strcpy(stream->port, port);
+    strcpy(stream->normalized, normalized);
     mbedtls_ssl_init(&stream->ssl);
     mbedtls_ssl_config_init(&stream->config);
     mbedtls_x509_crt_init(&stream->roots);
 
-    /* TLS setup failure is terminal. Never reconnect in clear text. */
-    if (n <= 0 || (size_t)n >= sizeof stream->endpoint || stream->fd == INVALID_FD
-        || (!stream->plain && !setup_tls(stream, normalized, official))) {
+    /* A truncated endpoint must never be used for trust. */
+    if (n <= 0 || (size_t)n >= sizeof stream->endpoint) {
         openrac_transport_close(stream);
         return NULL;
     }
 
-    openrac_transport_forget(ticket);
-    stream->ready = stream->plain;
     return stream;
+}
+
+/* Start the handshake deadline only after the socket is connected. */
+static int connected(openrac_transport* stream) {
+    const char* host = stream->normalized;
+
+    /* TLS setup failure is terminal. Never reconnect in clear text. */
+    if (stream->fd == INVALID_FD
+        || (!stream->plain && !setup_tls(stream, host, official_host(host)))) {
+        return 0;
+    }
+
+    openrac_transport_forget(stream->ticket);
+    stream->ready = stream->plain;
+
+    return 1;
+}
+
+/* Wait for TCP on the calling thread, leaving TLS to the first read or write. */
+openrac_transport* openrac_transport_connect(
+    const char* host,
+    const char* port,
+    int timeout_ms,
+    const char* plain_server,
+    openrac_ticket** ticket
+) {
+    openrac_transport* stream = new_stream(host, port, timeout_ms, plain_server, ticket);
+
+    /* Callers already on their own worker can wait here. */
+    if (stream) {
+        stream->fd = dial(host, port, timeout_ms);
+
+        /* A failed connect leaves the ticket for another attempt. */
+        if (!connected(stream)) {
+            openrac_transport_close(stream);
+            return NULL;
+        }
+    }
+
+    return stream;
+}
+
+/* The worker touches only owned data. The last of the caller and worker closes a cancelled dial. */
+#ifdef _WIN32
+static DWORD WINAPI dial_worker(void* argument) {
+#else
+static void* dial_worker(void* argument) {
+#endif
+    openrac_transport* stream = argument;
+
+    stream->fd = dial(stream->host, stream->port, stream->timeout_ms);
+
+    /* The caller may already have left the menu and destroyed its ticket. */
+    if (atomic_exchange(&stream->dial_state, DIAL_DONE) == DIAL_DROPPED) {
+        openrac_transport_close(stream);
+    }
+
+    return 0;
+}
+
+/* Let the caller keep pumping frames while the worker looks up and connects the socket. */
+openrac_transport* openrac_transport_start(
+    const char* host,
+    const char* port,
+    int timeout_ms,
+    const char* plain_server,
+    openrac_ticket** ticket
+) {
+    openrac_transport* stream = new_stream(host, port, timeout_ms, plain_server, ticket);
+
+    /* Invalid endpoint or no memory for the stream. */
+    if (!stream) {
+        return NULL;
+    }
+
+    atomic_store(&stream->dial_state, DIAL_WAIT);
+#ifdef _WIN32
+    HANDLE thread = CreateThread(NULL, 0, dial_worker, stream, 0, NULL);
+
+    /* Ownership passes through dial_state, so no join is needed. */
+    if (thread) {
+        CloseHandle(thread);
+        return stream;
+    }
+#else
+    pthread_t thread;
+
+    /* The worker can finish after the caller cancels. */
+    if (pthread_create(&thread, NULL, dial_worker, stream) == 0) {
+        pthread_detach(thread);
+        return stream;
+    }
+#endif
+
+    atomic_store(&stream->dial_state, DIAL_IDLE);
+    openrac_transport_close(stream);
+
+    return NULL;
 }
 
 /* Both TLS directions can need the other socket direction while negotiating. */
@@ -466,6 +583,29 @@ static int handshake(openrac_transport* stream) {
     /* A trusted connection only needs to negotiate once. */
     if (stream->ready) {
         return 1;
+    }
+
+    const int state = atomic_load(&stream->dial_state);
+
+    /* Neither a lookup nor a TCP timeout may hold up this frame. */
+    if (state == DIAL_WAIT) {
+        return -1;
+    }
+
+    /* Only the caller sets up TLS and consumes the ticket. */
+    if (state == DIAL_DONE) {
+        atomic_store(&stream->dial_state, DIAL_IDLE);
+
+        /* No application data can be sent on a failed dial. */
+        if (!connected(stream)) {
+            stream->error = "No connection to the server.";
+            return 0;
+        }
+
+        /* Only an explicitly configured legacy server skips TLS. */
+        if (stream->plain) {
+            return 1;
+        }
     }
 
     /* Neither an incomplete record nor a silent socket extends the deadline. */
@@ -628,7 +768,13 @@ const char* openrac_transport_protocol(const openrac_transport* stream) {
     return stream->plain ? "legacy TCP" : mbedtls_ssl_get_version(&stream->ssl);
 }
 
+/* Drop the stream without joining a pending dial. */
 void openrac_transport_close(openrac_transport* stream) {
+    /* A worker still in DNS or connect will dispose of its own result. */
+    if (atomic_exchange(&stream->dial_state, DIAL_DROPPED) == DIAL_WAIT) {
+        return;
+    }
+
     /* A failed dial never had a socket. */
     if (stream->fd != INVALID_FD) {
         /* Closing must not block the game on a peer's response. */

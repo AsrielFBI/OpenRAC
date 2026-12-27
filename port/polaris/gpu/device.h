@@ -32,6 +32,9 @@ struct Limits {
 // Returns the limits of the open device.
 [[nodiscard]] Limits limits();
 
+// Whether an immediate draw can read the named buffer.
+[[nodiscard]] bool buffer_filled(unsigned name);
+
 // Makes limits() give `limits`, so that a test can try a smaller device; without any, the device's
 // again.
 void set_test_limits(const std::optional<Limits>& limits);

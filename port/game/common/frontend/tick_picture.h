@@ -14,8 +14,18 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
+#include <optional>
 
 namespace openrac::frontend {
+
+// Retires both sets of model indices when the game thread replaces the scene. A skipped capture
+// can leave a held picture to present before the new level supplies its first tick.
+template <class Snapshot, class Prepared>
+void forget_level_ticks(std::shared_ptr<Snapshot>& kept, std::optional<Prepared>& prepared) {
+    prepared.reset();
+    kept = std::make_shared<Snapshot>();
+}
 
 // The world layers a tick can draw (sky, terrain, ties, shrubs, mobys: Kept::draws' bits 0 to 4).
 inline constexpr std::uint32_t kWorldLayers = 0x1Fu;

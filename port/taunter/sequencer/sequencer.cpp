@@ -82,6 +82,13 @@ bool Sequencer::act(const Action& action, std::int64_t frame) noexcept {
         play(*started, frame);
     } else if (const auto* changed = std::get_if<SetSound>(&action)) {
         set(*changed);
+    } else if (const auto* heard = std::get_if<SetHeard>(&action)) {
+        if (Script* const script = m_scripts.find(heard->handle)) {
+            script->heard = heard->volume;
+            m_library.apply_volume(*script);
+        }
+    } else if (const auto* mode = std::get_if<SetMono>(&action)) {
+        m_library.set_mono(mode->mono);
     } else if (const auto* placed = std::get_if<PlaceSound>(&action)) {
         place(*placed);
     } else if (const auto* stopped = std::get_if<StopSound>(&action)) {
@@ -250,15 +257,24 @@ void Sequencer::pause(const PauseGroups& pause) noexcept {
     for (std::size_t n = 0; n < m_scripts.size(); ++n) {
         Script& script = m_scripts[n];
 
-        // It goes with the one that started it.
+        // The masks have 32 bits. A group past them wraps as in the library's own shift.
+        const std::uint32_t bit = 1u << (script.group & 31);
+
+        // A group stop releases each matching sound, including a child in its own group.
+        if ((pause.stop & bit) != 0) {
+            if (script.paused) {
+                m_library.resume(script);
+            }
+
+            m_library.finish(script);
+            continue;
+        }
+
+        // A child pauses and resumes with the one that started it.
         if (script.parent != 0) {
             continue;
         }
 
-        // The masks have 32 bits; a group past them wraps, as in the library's own shift.
-        const std::uint32_t bit = 1u << (script.group & 31);
-
-        // One that is paused is not paused again, and one that plays has nothing to go on with.
         if ((pause.pause & bit) != 0 && !script.paused) {
             this->pause(script, true);
         } else if ((pause.resume & bit) != 0 && script.paused) {

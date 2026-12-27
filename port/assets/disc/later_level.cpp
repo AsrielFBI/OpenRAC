@@ -57,7 +57,8 @@ u32 header_size(ByteView toc, s32 sector) {
 
 // Returns where the level table starts: the first entry whose first two pairs point at headers and
 // whose third does too or is empty.
-std::optional<std::size_t> level_table(ByteView toc) {
+// For Deadlocked's front end stop instead at the global header with the menu program.
+std::optional<std::size_t> level_table(ByteView toc, bool frontend = false) {
     // The largest global header; a larger first word is none.
     constexpr s32 kLargestHeader = 0x10000;
 
@@ -70,7 +71,7 @@ std::optional<std::size_t> level_table(ByteView toc) {
         // This is the table.
         if (header_size(toc, word(toc, at)) != 0 && header_size(toc, word(toc, at + kPair)) != 0
             && (third == 0 || header_size(toc, third) != 0)) {
-            return at;
+            return frontend ? std::nullopt : std::optional{at};
         }
 
         const s32 size = word(toc, at);
@@ -78,6 +79,10 @@ std::optional<std::size_t> level_table(ByteView toc) {
         // Not zeros behind the last header, and no header either.
         if (size != 0 && (size < 8 || size > kLargestHeader || size % 4 != 0)) {
             return std::nullopt;
+        }
+
+        if (frontend && size == 0x50 && at + 0x50 <= toc.size()) {
+            return at;
         }
 
         // Zeros go a word at a time.
@@ -101,7 +106,27 @@ std::vector<u8> read_later_toc(const IsoImage& iso) {
     return iso.read_bytes(u64{kTocSector} * kSectorSize, std::min(kTocLimit, size));
 }
 
-std::optional<LaterLevelPlace> find_later_level(ByteView toc, int level) {
+std::vector<u8> read_frontend_program(const IsoImage& iso, ByteView toc) {
+    const auto header = level_table(toc, true);
+
+    if (!header) {
+        return {};
+    }
+
+    // The file's first sector and the (sector, count) of its menu program.
+    const s32 file = word(toc, *header + kFile);
+    const s32 start = word(toc, *header + 0x20);
+    const s32 count = word(toc, *header + 0x24);
+
+    if (file < 0 || start < 0 || count <= 0) {
+        return {};
+    }
+
+    return iso
+        .read_sectors(static_cast<u32>(file) + static_cast<u32>(start), static_cast<u32>(count));
+}
+
+std::optional<LaterLevelPlace> find_later_level(ByteView toc, int level, bool deadlocked) {
     const std::optional<std::size_t> table = level_table(toc);
 
     // Not a later game's disc.
@@ -116,7 +141,7 @@ std::optional<LaterLevelPlace> find_later_level(ByteView toc, int level) {
         const s32 sector = word(toc, at);
 
         // The level's sound or scenes, or nothing.
-        if (header_size(toc, sector) != kLevelHeader) {
+        if (header_size(toc, sector) != (deadlocked ? 0xC68u : kLevelHeader)) {
             continue;
         }
 
@@ -128,6 +153,12 @@ std::optional<LaterLevelPlace> find_later_level(ByteView toc, int level) {
         }
 
         const auto file = static_cast<u32>(word(toc, header + kFile));
+
+        if (deadlocked) {
+            return LaterLevelPlace{
+                .data = file + static_cast<u32>(word(toc, header + 0x18)), .deadlocked = true
+            };
+        }
 
         return LaterLevelPlace{
             file + static_cast<u32>(word(toc, header + kData)),
@@ -143,7 +174,8 @@ std::vector<u8> read_later_part(
     const IsoImage& iso, const LaterLevelPlace& place, LaterLevelPart part
 ) {
     const u64 data = u64{place.data} * kSectorSize;
-    const std::vector<u8> slot = iso.read_bytes(data + static_cast<u64>(part) * kPair, kPair);
+    const u64 index = static_cast<u64>(part) + (place.deadlocked ? 1u : 0u);
+    const std::vector<u8> slot = iso.read_bytes(data + index * kPair, kPair);
     const s32 offset = word(slot, 0);
     const s32 size = word(slot, sizeof(s32));
 

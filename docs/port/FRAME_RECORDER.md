@@ -64,6 +64,7 @@ the window scales them to the target's pixels.
 | `openrac_frame_target_begin(id, w, h)` / `_end()` | draws into the off-screen panel `id` (a port id, never a GS block) until `_end` |
 | `openrac_frame_scissor(rect)` | cuts what follows to `rect` (NULL: the whole target) |
 | `openrac_frame_screen_effect(const openrac_screen_effect*)` | a native post pass over the target as drawn so far, with the game's values: `OPENRAC_SCREEN_GLOW` (the pixels whose alpha passes the threshold, tinted, blurred at a half, a quarter and an eighth of the target, added back) or `OPENRAC_SCREEN_SOFTEN` (the frame blurred and mixed back, by distance when it has a depth); [SCREEN_EFFECTS.md](SCREEN_EFFECTS.md) |
+| `openrac_frame_world_glow(strength)` | the glow of the open view's world, or without views of the frame's, added before its 2D: what it drew with an alpha above 0x80 ([SCREEN_EFFECTS.md](SCREEN_EFFECTS.md) 1.3) |
 | `openrac_frame_snapshot_world(id)` | keeps the last frame the window drew with its world in (the world alone, before its 2D) as picture `id`, following the world while one is drawn under a menu: the frame a menu read back as it opened |
 | `openrac_frame_water_surface(surface)` | the effect strips that follow draw the game's water surface `surface`, for the enhanced water; 0 ends it |
 | `openrac_frame_water_motion(const openrac_frame_water_motion_desc*)` | how that surface's textures move |
@@ -97,7 +98,7 @@ which follow one camera's history, are off while views are drawn. rac3's maps 50
 and 55 too) do this from their view layout (`host/mp_maps.c`).
 
 A frame between ticks moves each view's camera part way from the last tick's camera of the same view
-(`Kept::prev_views`), as it does the one camera of a full screen. The console's loop for two players
+(`Kept::split_motion`), as it does the one camera of a full screen. The console's loop for two players
 ran two ticks for each picture. The port runs one (`split_loop_tick`, `host/mp_maps.c`), so split
 screen is as smooth as one player's.
 
@@ -167,8 +168,8 @@ mobys. `EffectRenderer` draws it with the same state as a world quad
 (`OPENRAC_MATERIAL_MIPMAP` asks for a mip chain made from the image). 0 is returned (the caller draws
 the game's way) without a window, or for a count, material or image out of range.
 
-A frame may also come in commands alone, with no anchor and no list (Size Matters, whose profile says
-`world_in_commands`): its strips are taken in the order of their calls, and one recorded between
+A frame may also come in commands alone, with no anchor and no list (Size Matters and Deadlocked, whose
+profiles say `world_in_commands`): its strips are taken in the order of their calls, and one recorded between
 `openrac_frame_view_begin` and `openrac_frame_view_end` is drawn in that view only.
 `OPENRAC_STRIP_FOG_INVERSE` is fog by an offset and a slope over the depth, worked out at every pixel.
 `OPENRAC_STRIP_ALPHA_TEST` applies a textured strip's alpha test; without it every pixel is drawn, as the
@@ -338,7 +339,8 @@ The wrapped draw routines of each game (`rac*/host/ui2d.c`, `hud.c`) call the co
 ## 7. Where each game stands
 
 The 2D layer of rac1 (all four discs), rac2 and rac3 (both discs) is recorded: quads, text, HUD,
-fades, bars, pictures, panels and frame copies. rac4 has no 2D layer yet. While the
+fades, bars, pictures, panels and frame copies. rac4's 2D layer is recorded too, with no anchors: its
+host C sends no list, so the recording is drawn in call order (section 4). While the
 lists are written to a file (`OPENRAC_LIST_STREAM`) the games send their own packets and nothing is
 recorded, for the tests that run them through the PS2's own steps (`tools/interpreter`, [RENDER_ORACLE.md](RENDER_ORACLE.md)).
 

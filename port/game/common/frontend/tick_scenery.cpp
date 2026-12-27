@@ -51,7 +51,7 @@ std::optional<std::vector<host::ShrubDraw>> shrub_draws(
 
     const profiling::Zone trace("Shrub draws");
 
-    return g->render.profile->shrub_draws(ram, openrac_game_loaded_overlay());
+    return g->render.profile->shrub_draws(ram, openrac_game_loaded_level());
 }
 
 namespace {
@@ -177,7 +177,7 @@ std::optional<scene::GameScenery> scenery_matrices(
         return std::nullopt;
     }
 
-    auto sway = g->render.profile->scenery_sway(ram, openrac_game_loaded_overlay());
+    auto sway = g->render.profile->scenery_sway(ram, openrac_game_loaded_level());
 
     // A game that never moves its scenery gives the wind alone, when anything sways.
     if (words[0] == 0 && words[1] == 0) {
@@ -200,7 +200,9 @@ std::optional<scene::GameScenery> scenery_matrices(
         settings::get().draw_distance_scale(),
         {game_count(0, scene::Layer::Ties), game_count(1, scene::Layer::Shrubs)},
         g->render.profile->scenery_matrices_level(),
-        g->render.profile->tie_cap_after_records(),
+        {g->render.profile->tie_cap_after_records(),
+         g->render.profile->terrain_before_tie_records(),
+         g->render.profile->tie_class_table()},
         {g->render.level.tie_classes, g->render.profile->game_distance_ties()}
     );
 

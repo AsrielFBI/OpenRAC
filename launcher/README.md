@@ -13,10 +13,10 @@ Daxter. Nothing here emulates the console.
 It covers all six games: Ratchet & Clank (PAL and NTSC-U, and PAL v1.00 and
 Japan's disc, which it finds but cannot play yet), Going Commando, Up
 Your Arsenal, Deadlocked, Size Matters and Secret Agent Clank. Ratchet &
-Clank (PAL v2.00 and NTSC-U) and Going Commando (USA v1.01, USA v2.00 and
-Europe's) are playable today. The others can be browsed, and set
-up, built and checked where their projects support it. Each game's Play
-button says what is still missing.
+Clank (PAL v2.00 and NTSC-U), Going Commando (USA v1.01, USA v2.00 and
+Europe's), Up Your Arsenal and Deadlocked have playable ports. Each game's
+Play button says what is still missing in the launcher. You can browse the
+other games and set them up, build and check them where their projects support it.
 
 An installed launcher needs only your disc image. Its installer carries the
 game built for your system, the set-up and level tools, and a Python to run
@@ -84,9 +84,14 @@ the game you used last.
   `~/Library/Application Support/OpenRAC` on macOS, `$XDG_DATA_HOME/openrac`
   or `~/.local/share/openrac` on Linux. Each slot shows its planet, bolts and
   save time, with backups you can restore. Its folder is in Settings,
-  **Files**. **Edit** opens a slot in the save editor: planet, bolts, health
-  upgrades, weapons, gadgets, ammo, gold weapons, gold bolts, planets and
-  skill points. **Advanced save editing** adds every field and the raw bytes.
+  **Files**. **Edit** opens a slot in the save editor. The choices depend on
+  the game. Ratchet & Clank has gold weapons, gold bolts, gadgets and more.
+  Its **Advanced save editing** option adds every field and the raw bytes.
+  In [Deadlocked and Gladiator](docs/RAC4_SAVE_FORMAT.md) you can change
+  bolts, XP and max nanotech, Dread Points, medals, skins, mission wins,
+  skill points and game options. You can also get weapons, level up, fill
+  ammo and fit Alpha and Omega Mods. Campaign and Challenge Mode both work.
+  **Edit** beside a co-op save changes only that party's slot.
   The editor will not write while the game runs, backs up the card before
   every write, and offers Undo
   ([docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#the-save-editor)).
@@ -160,7 +165,7 @@ Settings, General, has a **Multiplayer server**: the address of the hub
 online play starts at, a host name or an IP address and a port,
 `hub.openrac.dev` and `7177` (the official OpenRAC hub) unless changed. The
 hub logs players in to their accounts and lists the game servers they pick
-from. In Up Your Arsenal you choose a game server and accept its rules in the
+from. In Up Your Arsenal and Deadlocked you choose a game server and accept its rules in the
 game itself. Anyone can host a hub (the
 [OpenRAC/Server](https://github.com/OpenRAC/Server) repository, "The hub" and
 "Self-hosting"); everyone playing together names the same one. **Reset to
@@ -180,7 +185,7 @@ For a legacy private server, set `OPENRAC_PLAIN_SERVER` to its exact lowercase
 A failed TLS connection never triggers a clear-text retry.
 
 Play gives it to every game as `OPENRAC_SERVER=host:port` (`[v6]:port` for
-an IPv6 address): Up Your Arsenal's online play and the
+an IPv6 address): the online play of Up Your Arsenal and Deadlocked and the
 [multiplayer mod](https://github.com/OpenRAC/openrac-mods/tree/master/multiplayer)
 (Ratchet & Clank and Going Commando co-op) read it. The mod's own **Server**
 setting, when set, still wins. It is kept in `launcher.json` as
@@ -276,7 +281,11 @@ programs too, the multiplayer game's included: get the levels ready and choose
 Up Your Arsenal and Deadlocked levels open in OpenRAC Editor. **Models and
 textures** works, but level edits are not packed back yet. Their packs wait
 in Your mods ([OpenRAC Editor's guide](https://git.openrac.dev/OpenRAC/openrac-editor/src/branch/main/docs/LEVEL_EDITOR.md)).
-Deadlocked is not playable yet.
+
+The Deadlocked port plays campaign levels and supports split-screen co-op.
+You can set up the NTSC-U disc (`SCUS_974.65`) or Europe's _Ratchet:
+Gladiator_ (`SCES_532.85`). The launcher still
+[holds back Play](docs/INTEGRATION.md#a-game-that-is-not-ready-yet) for these discs.
 
 ## Develop
 

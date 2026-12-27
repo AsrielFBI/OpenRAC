@@ -41,8 +41,9 @@ void merge(SetSound& first, const SetSound& later) {
 
 // Lets `later` go over `first`: the last word on each group counts.
 void merge(PauseGroups& first, const PauseGroups& later) {
-    first.pause = (first.pause & ~later.resume) | later.pause;
-    first.resume = (first.resume & ~later.pause) | later.resume;
+    first.stop |= later.stop;
+    first.pause = ((first.pause & ~later.resume) | later.pause) & ~first.stop;
+    first.resume = ((first.resume & ~later.pause) | later.resume) & ~first.stop;
 }
 
 // Lets `later` go over `first`. Returns the effect the mixer now never sees, or null.
@@ -68,6 +69,10 @@ std::uint32_t sound_of(const Action& action) {
     // A change names the sound it changes.
     if (const auto* set = std::get_if<SetSound>(&action)) {
         return set->handle;
+    }
+
+    if (const auto* heard = std::get_if<SetHeard>(&action)) {
+        return heard->handle;
     }
 
     // So does a place.
@@ -119,7 +124,7 @@ bool same_target(const Action& first, const Action& later) {
 
     // A second change, or a second stop, of the same sound.
     if (std::holds_alternative<SetSound>(first) || std::holds_alternative<StopSound>(first)
-        || std::holds_alternative<PlaceSound>(first)) {
+        || std::holds_alternative<SetHeard>(first) || std::holds_alternative<PlaceSound>(first)) {
         return sound_of(first) == sound_of(later);
     }
 
@@ -129,8 +134,9 @@ bool same_target(const Action& first, const Action& later) {
         return stream_of(first) == stream_of(later);
     }
 
-    return std::holds_alternative<SetReverb>(first) || std::holds_alternative<GlideReverb>(first)
-           || std::holds_alternative<HoldMusic>(first) || std::holds_alternative<SceneTick>(first);
+    return std::holds_alternative<SetMono>(first) || std::holds_alternative<SetReverb>(first)
+           || std::holds_alternative<GlideReverb>(first) || std::holds_alternative<HoldMusic>(first)
+           || std::holds_alternative<SceneTick>(first);
 }
 
 }  // namespace
@@ -316,7 +322,7 @@ void WaitingCommands::join_pauses() {
     drop([](const Action& a) {
         const auto* pause = std::get_if<PauseGroups>(&a);
 
-        return pause != nullptr && pause->pause == 0 && pause->resume == 0;
+        return pause != nullptr && pause->pause == 0 && pause->resume == 0 && pause->stop == 0;
     });
 }
 

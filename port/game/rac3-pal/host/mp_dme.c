@@ -10,6 +10,7 @@
  * Owns `dme`. The stand-ins below replace the game's DME functions (rac3-decomp src/mp_core/14*.c);
  * the net objects (DME's replicated state) are mp_netobj.c. */
 
+#include "../../common/lib/mp_text.h"
 #include "mp_bot.h"
 #include "mp_bot_link.h"
 #include "mp_hits.h"
@@ -17,7 +18,6 @@
 #include "mp_net_internal.h"
 #include "mp_playback.h"
 #include "mp_replay.h"
-#include "mp_text.h"
 #include "mp_validate.h"
 #include "mp_world.h"
 #include "openrac/game_host.h"
@@ -2298,10 +2298,10 @@ int mp_net_send_part(const uint8_t* packet, size_t length, int spare) {
 static int dme_relay(int flags, int dest, gaddr data, int len) {
     /* A packet goes only to a room on a live link, and only if it fits a relay frame. */
     int away = mp_resume_active() && room.in;
-    const int kept = len >= 2 && mp_replay_lasting(GREF(uint8_t, data + 1));
+    const int lasting = len >= 2 && mp_replay_lasting(GREF(uint8_t, data + 1));
 
     /* Meanwhile only what the others need later is kept for them (mp_replay.h). */
-    if (away && (!mp_resume_repeating() || !kept)) {
+    if (away && (!mp_resume_repeating() || !lasting)) {
         return 0;
     }
 
@@ -2377,7 +2377,7 @@ static int dme_relay(int flags, int dest, gaddr data, int len) {
 
     if (!away && !mp_net_srv_room((size_t)len + 8)) {
         /* A full queue ends the link. This packet waits for the resume like the ones after it. */
-        away = mp_resume_active() && mp_resume_repeating() && kept;
+        away = mp_resume_active() && mp_resume_repeating() && lasting;
 
         if (!away) {
             mp_net_drop(srv.session, RELAY_ROOM_PACKET, GREF(uint8_t, data + 1), "send-capacity");

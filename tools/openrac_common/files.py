@@ -25,6 +25,17 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 
+def link_folder(folder: Path, link: Path) -> None:
+    """Link a directory without requiring the symlink privilege on Windows.
+    A relative target is interpreted from the parent of the link.
+    """
+    if os.name == "nt":
+        import _winapi
+        _winapi.CreateJunction(str((link.parent / folder).resolve()), str(link.absolute()))
+    else:
+        link.symlink_to(folder, target_is_directory=True)
+
+
 def _move(operation, source: Path | str, dest: Path | str) -> None:
     """Retry Windows access/sharing/lock violations with a 2.06-second total wait budget.
 

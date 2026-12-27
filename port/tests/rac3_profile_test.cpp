@@ -372,9 +372,9 @@ void lights_from_each_programs_bank() {
     // clank_texture_load at 0x001D4BA0.
     {
         std::vector<std::uint8_t> ram(0x02000000, 0);
-        const scene::TextureVariants first{0, 0};
-        const scene::TextureVariants changed{7, 1};
-        const scene::TextureVariants none{-1, -1};
+        const scene::TextureVariants first{0, 0, -1};
+        const scene::TextureVariants changed{7, 1, -1};
+        const scene::TextureVariants none{-1, -1, -1};
 
         CHECK(profile.texture_variants(ram) == first);
         ram[0x0016C5B0] = 7;
@@ -494,6 +494,8 @@ void has_each_programs_sounds() {
 
 // Runs the tests in order; returns 1 when a check failed.
 int main() {
+    CHECK(openrac::host::game_profile("rac3-pal").interpolates_split_screen());
+    CHECK(openrac::host::game_profile("rac3-ntsc").interpolates_split_screen());
     has_each_programs_sounds();
     reads_each_programs_camera_and_view();
     reads_the_moby_table();

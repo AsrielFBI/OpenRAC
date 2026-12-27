@@ -69,7 +69,7 @@ uses the formats, the end of the mix (`mix/master.h`), the output and the menu's
 | `control/waiting_commands.h` | `WaitingCommands`: what a full lane keeps on the sender's side, bounded by what there is |
 | `control/loaded_bank.h` | `LoadedBank`: a bank as the game loaded it, its samples decoded |
 | `control/bank_loader.h` | `BankLoader`: loads banks from memory or the disc, with the packs' sounds; and says what recording is at a sector |
-| `control/snapshot.h` | the sound's part of a save state, written and read |
+| `control/snapshot.h` | the sound's part of a save state and the handles shared in Deadlocked co-op |
 | `control/lent_objects.h` | `LentObjects`, `ObjectSlot`: the big things the mixer uses, made and freed on the game thread |
 | `control/spsc_queue.h` | `SpscQueue`: the queue between two threads under both, which never waits |
 | `sequencer/sequencer.h` | `Sequencer`: does the commands about bank sounds, runs their scripts at 240 ticks a second, tells the voices what to play |
@@ -78,9 +78,9 @@ uses the formats, the end of the mix (`mix/master.h`), the output and the menu's
 | `sequencer/lfo.h` | `Lfo`: a script's slow waves |
 | `sequencer/library.h` | `Library`: what the scripts share (registers, random numbers, group volumes), and what a script does to its voices; `Family`, what it can do to other sounds, which the `Sequencer` does |
 | `sequencer/voices.h` | `Voices`, what a mixer's voices can be told, and `VoiceTable`, whose each one is |
-| `sequencer/duckers.h` | `Duckers`: the library's own ducking, which groups are how far down while another is heard |
+| `sequencer/duckers.h` | `Duckers`: the library's own ducking, four duckers, 60 steps a second, for sounds and recordings |
 | `sequencer/library_rules.h` | `LibraryRules`: how loud each version of the console's library plays recordings, movies and a sound in the middle |
-| `sequencer/volume.h`, `sequencer/random.h` | the library's arithmetic of volumes and pans; its random numbers |
+| `sequencer/volume.h`, `sequencer/random.h` | the library's volumes, pans and random numbers. Deadlocked squares the sound, tone and group volumes separately and keeps the requested volume linear |
 | `dsp/sample.h`, `dsp/envelope.h`, `dsp/voice.h` | `Sample`, a sound decoded whole; `Envelope`, a tone's loudness over time; `Voice`, which plays the one through the other |
 | `dsp/resampler.h` | `Resampler`: how a sample is read between its frames and at any speed: Clean (a sinc over 32 frames) and Original (the console's, `dsp/console_weights.h`) |
 | `dsp/stretch.h` | `Stretch`: a sound slower or faster at its own pitch: it repeats beats of a voice, or leaves some out |
@@ -104,6 +104,7 @@ uses the formats, the end of the mix (`mix/master.h`), the output and the menu's
 | `output/device.h` | `Device`: one playback device, by miniaudio, by SDL3 on iOS, or a test's; `FrameSource`, what it asks for frames |
 | `output/output_core.h`, `output/ring.h` | `OutputCore`: all the output does but its threads: the ring and its size, a device that is late, silent, lost or another, a timer while there is none |
 | `output/output.h` | `Output`: the same with its two threads, the mixer's and the one that opens devices |
+| `output/tick_feed.h` | `TickFeed`: sound that a game's ticks mixed, for a device with a clock of its own (co-op online) |
 | `output/clock.h` | `HeardClock`: which frame leaves the speaker now, from what a device says; `SmoothClock` under it |
 | `output/latency.h` | how each system is asked for a device's delay: `latency_windows.cpp`, `_apple`, `_linux`, `_android` |
 | `mix/float_mode.h` | `AudioFloatMode`: how the audio threads count, held by their owner |

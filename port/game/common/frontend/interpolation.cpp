@@ -262,6 +262,10 @@ std::chrono::steady_clock::duration slip() {
 
 // How far the scene is from the last tick's to the kept one's at that refresh.
 float alpha_at(std::chrono::steady_clock::time_point display) {
+    if (pacing.split.two_ticks()) {
+        return pacing.split.alpha(display);
+    }
+
     return tick_alpha(display, pacing.tick, pacing.period, lag_ticks());
 }
 
@@ -489,6 +493,7 @@ struct LastShown {
     int width = 0;
     int height = 0;
     bool enhanced_graphics = false;
+    std::uint64_t frame = 0;
 };
 
 // NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): the frame loop's free functions carry no state pointer (11.4)
@@ -564,13 +569,23 @@ void capture_frame(const FramePresentation& output) {
 
     // Kept for the frames this picture may stand.
     if (shots().every != 0) {
-        g_last_shown = {output.shown, output.width, output.height, output.enhanced_graphics};
+        g_last_shown = {
+            output.shown, output.width, output.height, output.enhanced_graphics, g_last_shown.frame
+        };
     }
 
     // A tick's first frame, or any frame when shots between ticks are on, from the first frame
     // wanted.
-    if ((first || shot_between) && shot_due(output.tick)) {
-        write_shot(g_last_shown, output.tick, between_index);
+    static std::optional<std::uint64_t> due;
+
+    // The frames between ticks go with their tick's first.
+    if (first) {
+        due = shots().stands_for(output.tick, g_last_shown.frame);
+        g_last_shown.frame = output.tick;
+    }
+
+    if ((first || shot_between) && due && shot_due(*due)) {
+        write_shot(g_last_shown, *due, between_index);
     }
 }
 
@@ -582,6 +597,7 @@ void shoot_kept(std::uint64_t frame) {
         return;
     }
 
+    g_last_shown.frame = frame;
     write_shot(g_last_shown, frame, 0);
 }
 
@@ -1254,10 +1270,8 @@ bool finish_render() try {
 
 void draw_kept(bool first, bool held) try {
     // OPENRAC_NO_RENDER: the game ticks, but no frame is built, drawn or presented.
-    static const bool no_render = env::flag(env::Var::NoRender);
-
-    // With OPENRAC_NO_RENDER set, nothing is drawn.
-    if (no_render) {
+    // With `shots` only the frames up to a shot are.
+    if (!picture_wanted(g->index)) {
         return;
     }
 
@@ -1361,6 +1375,11 @@ bool interpolating() {
         return false;
     }
 
+    // Even at exactly 60 Hz the middle blank splits a 30 Hz picture into two samples.
+    if (pacing.split.two_ticks()) {
+        return true;
+    }
+
     // The player's vsync, not the swap's: the swap itself follows this answer (wanted_swap).
     const double rate = frame_pacing::limit(
         requested_cap(s),
@@ -1382,7 +1401,9 @@ bool wants_between() {
     // A skipped capture keeps the last complete picture for pause, but cannot interpolate a new tick.
     // Without a camera, only for a game whose menus are 2D alone (profile.h): there is nothing to
     // move between the ticks, and the frames are the tick's picture shown at the player's rate.
-    return interpolating() && g->kept->frame + 1 == g->index && g->kept->has_state
+    const unsigned age = pacing.split.continuing() ? 2u : 1u;
+
+    return interpolating() && g->kept->frame + age == g->index && g->kept->has_state
            && (g->kept->has_camera || g->render.profile->frames_between_without_camera());
 }
 

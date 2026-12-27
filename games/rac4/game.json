@@ -6,20 +6,27 @@
   "titles": {
     "pal": "Ratchet: Gladiator"
   },
+  "unready": "Deadlocked's PC port does not start yet. Setup and packs work; Play comes with the port.",
   "decomp": {
     "dir": "games/rac4/decomp",
     "name": "rac4-decomp",
     "repo": "https://git.openrac.dev/OpenRAC/rac4-decomp",
     "branch": "main",
     "license": "MIT (GPL libgcc, newlib libm)",
-    "commit": "4a7372f50e345023672172c7e08a8cfba0f3170c",
-    "date": "2026-11-08",
-    "imported": "2026-11-08"
+    "commit": "edeadfc0501c3dcebb85f47b45071e6ea7ea41cd",
+    "date": "2026-12-26",
+    "imported": "2026-12-26"
   },
   "versions": {
     "ntsc": {
       "dir": "games/rac4/decomp",
       "region": "NTSC-U (North America)",
+      "ship": [
+        "windows",
+        "linux",
+        "macos",
+        "android"
+      ],
       "serial": "SCUS_974.65",
       "bytematch": "OpenRAC/rac4-decomp",
       "disc": {
@@ -61,9 +68,9 @@
         "repo": "https://git.openrac.dev/OpenRAC/rac4-decomp",
         "branch": "main",
         "license": "MIT (GPL libgcc, newlib libm)",
-        "commit": "4a7372f50e345023672172c7e08a8cfba0f3170c",
-        "date": "2026-11-08",
-        "imported": "2026-11-08"
+        "commit": "edeadfc0501c3dcebb85f47b45071e6ea7ea41cd",
+        "date": "2026-12-26",
+        "imported": "2026-12-26"
       },
       "build": {
         "host": "macOS or Linux through Docker (rac1/pal's linux/386 image with Wine); SN ProDG toolchain you supply",
@@ -97,6 +104,12 @@
     "pal": {
       "dir": "games/rac4/decomp",
       "region": "PAL (Europe)",
+      "ship": [
+        "windows",
+        "linux",
+        "macos",
+        "android"
+      ],
       "serial": "SCES_532.85",
       "bytematch": "OpenRAC/rac4-decomp",
       "disc": {
@@ -138,9 +151,9 @@
         "repo": "https://git.openrac.dev/OpenRAC/rac4-decomp",
         "branch": "main",
         "license": "MIT (GPL libgcc, newlib libm)",
-        "commit": "4a7372f50e345023672172c7e08a8cfba0f3170c",
-        "date": "2026-11-08",
-        "imported": "2026-11-08"
+        "commit": "edeadfc0501c3dcebb85f47b45071e6ea7ea41cd",
+        "date": "2026-12-26",
+        "imported": "2026-12-26"
       },
       "build": {
         "host": "macOS or Linux through Docker (rac1/pal's linux/386 image with Wine); SN ProDG toolchain you supply",

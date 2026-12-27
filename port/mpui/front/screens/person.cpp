@@ -294,6 +294,7 @@ void draw_head(Front& front, Area area, const openrac_front_person& person) {
 
     Area line = area;
     front.ui().ping(line.cut_right(44.0f), person.ping);
+    line.cut_right(look().row_mark);
     draw_card_icons(front, line.cut_left(36.0f), person, false);
     line.cut_left(2.0f);
     std::string facts = describe_card(person);
@@ -350,6 +351,11 @@ void draw_right(Front& front, Area area, const openrac_front_person& person) {
         );
 
         for (const Power& power : kPowers) {
+            // The server grants the host this power even in a free-for-all.
+            if (power.bit == OPENRAC_FRONT_POWER_TEAM && front.state().match.team_play == 0) {
+                continue;
+            }
+
             if ((person.powers & static_cast<std::uint32_t>(power.bit)) == 0) {
                 continue;
             }
@@ -409,7 +415,15 @@ void draw_right(Front& front, Area area, const openrac_front_person& person) {
         fact(say("Losses"), count_text(state.losses));
         return;
     }
-    if (person.games <= 0) {
+
+    // A result knows who played, even when there is no shared record.
+    if (person.games < 0) {
+        fact(say("No history available"), "");
+        return;
+    }
+
+    // Only a known zero means the players have never met.
+    if (person.games == 0) {
         // Half of the sentence would say the opposite.
         if (area.h < 34.0f) {
             return;

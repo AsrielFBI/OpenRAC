@@ -256,7 +256,9 @@ void main() {
             if (gs_colour) {
                 // Keep the GS's byte truncation between sampling, modulation and fog.
                 // Allow a small tolerance for sampler precision at integer texel values.
-                c.rgb = trunc(trunc(c.rgb) * trunc(t.rgb + 0.05) / 128.0);
+                // Dividing the interpolated colour by w can land just below an
+                // integer. Use the same allowance as the vertex alpha below.
+                c.rgb = trunc(trunc(c.rgb + 0.01) * trunc(t.rgb + 0.05) / 128.0);
             } else
 #endif
             {

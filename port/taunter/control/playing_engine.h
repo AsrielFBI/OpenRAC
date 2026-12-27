@@ -59,6 +59,9 @@ public:
     bool playing(std::uint32_t sound) override;
     void stop(std::uint32_t sound) override;
     void stop_all() override;
+    void stop_groups(std::uint32_t mask) override;
+    void set_heard(std::uint32_t sound, std::int32_t volume) override;
+    void set_mono(bool mono) override;
     void set_group_volume(std::int32_t group, std::int32_t volume) override;
     void pause_groups(std::uint32_t mask) override;
     void continue_groups(std::uint32_t mask) override;
@@ -139,6 +142,8 @@ public:
 
     bool save_snapshot(std::span<std::uint8_t> output) override;
     bool load_snapshot(std::span<const std::uint8_t> input) override;
+    std::size_t save_handles(std::span<std::uint8_t> output) override;
+    bool load_handles(std::span<const std::uint8_t> input) override;
 
 protected:
     // The mixer thread's part: the next frames of everything, into `out` and `around` (Renderer::render). The tests put

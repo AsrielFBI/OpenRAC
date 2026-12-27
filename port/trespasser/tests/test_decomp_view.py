@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (c) 2026 the OpenRAC contributors
 """Check the decompilations' address view with python3 -m unittest discover -s port/trespasser/tests."""
+import contextlib
+import io
 import json
 import subprocess
 import sys
@@ -15,6 +17,7 @@ sys.path.insert(0, str(next(p for p in Path(__file__).resolve().parents if p.nam
 from translator.mips import asmext
 from translator.csource import ctype
 from translator.csource import decomp_view
+from translator.csource import rac4_view
 from translator import hostgen
 from translator.catalogue import release
 from translator.catalogue.program import Function, Program, Signature
@@ -164,6 +167,269 @@ for path, text in {
                 before = hostgen.inputs_digest(self.source, self.game, cfg, [])
                 self.write(rel, "changed")
                 self.assertNotEqual(hostgen.inputs_digest(self.source, self.game, cfg, []), before)
+
+
+class DeadlockedView(unittest.TestCase):
+    """rac4-decomp's frontbin is level 99 of the view, beside its level programs."""
+
+    def test_movement_coordinates_convert_to_signed_words_before_packing(self):
+        text = "\n".join(f"packet.{a} = vec_{a}(hero->position) * 64.0f + 0.5f;" for a in "xyz")
+        for path in ("src/overlays/shared/L00_006E8DC8.c", "src/pal/overlays/shared/L00_006EC988.c"):
+            changed = rac4_view.corrected(path, text)
+            for a in "xyz":
+                self.assertIn(f"packet.{a} = (s32)(vec_{a}(hero->position) * 64.0f + 0.5f);", changed)
+        self.assertEqual(rac4_view.corrected("src/game/other.c", text), text)
+
+    def test_a_vector_passed_on_stays_one(self):
+        given = {
+            "L00_005E85D0.c": ("extern void func_L00_005E8490(s32 a0, s32 a1, s32 a2, s32 a3, u128 v);\n"
+                               "void func_L00_005E85D0(s32 a0, s32 a1, s32 a2, s32 a3)\n"
+                               "    func_L00_005E8490(a0, a1, a2, a3, record);\n",
+                               ("void func_L00_005E85D0(s32 a0, s32 a1, s32 a2, u128 a3, f32 amount)",
+                                "s32 a2, u128 a3, u128 v, f32 amount);", "(a0, a1, a2, a3, record, amount);")),
+            "L01_00468F08.c": ('#include "common.h"\n\nextern void func_L00_0061E448(f32, f32);\n'
+                               "void func_L01_00468F08(f32 yaw) {\n    func_L00_0061E448(0.16666667f, yaw);\n}\n",
+                               ("void func_L01_00468F08(void *moby, u128 goal, f32 yaw)",
+                                "func_L01_005AB208(moby, goal, 0.16666667f, yaw);", "typedef int u128"))}
+        for name, (text, parts) in given.items():
+            changed = rac4_view.corrected("src/overlays/shared/" + name, text)
+            for part in parts:
+                self.assertIn(part, changed)
+
+    def test_frontbin_is_level_99(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp)
+            files = {
+                "src/overlays/l01_dreadzone_station/L01_004C9000.c": "void func_004C9000(void) {}\n",
+                "src/overlays/shared/L00_00500000.c": "void func_L00_00500000(void) {}\n",
+                "src/frontbin/FB_00437C30.c": "void func_FB_00437C30(void) {}\n",
+                "config/us/functions.tsv": "# name\nfunc_00401000\tmain\t0x10\tab\t0\t2\t00:00501000,01:00511000\n"
+                                           "func_L00_00500000\tshared\t0x20\tcd\t0\t1\t00:00500000\n",
+                "config/us/frontend_pairs.tsv": "func_FB_00400D80\tfunc_00401000\nfunc_FB_00402000\tfunc_00402280\n",
+                "config/us/inventory.tsv": "main\t.text\t0x401000\t0x10\tfunction\nmain\t.text\t0x402280\t0x18\tfunction\n"
+                                           "frontbin\t.text\t0x400D80\t0x10\tfunction\n"
+                                           "frontbin\t.text\t0x402000\t0x18\tfunction\n"
+                                           "frontbin\t.text\t0x437C30\t0x30\tfunction\n",
+            }
+            for rel, text in files.items():
+                path = source / rel
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(text)
+            self.assertTrue(rac4_view.is_rac4(source))
+            self.assertEqual(rac4_view.paths(source), {
+                "src/overlays/l01_dreadzone_station/L01_004C9000.c": "src/levels/01_dreadzone_station/L01_004C9000.c",
+                "src/overlays/shared/L00_00500000.c": "src/levels/shared/L00_00500000.c",
+                "src/frontbin/FB_00437C30.c": "src/levels/99_front_end/L99_00437C30.c"})
+            rows = {line.split("\t")[0]: line.split("\t")[-1]
+                    for line in rac4_view.catalogue(source).splitlines() if not line.startswith("#")}
+            self.assertEqual(rows, {"func_00401000": "99:00400D80,00:00501000,01:00511000",
+                                    "func_L00_00500000": "00:00500000",
+                                    "func_00402280": "99:00402000",
+                                    "func_L99_00437C30": "99:00437C30"})
+            self.assertEqual(rac4_view.executable(source).splitlines()[0], "func_00401000\t0x00401000\t0x10")
+
+
+    def test_a_checkout_with_names_gives_the_view_of_its_addresses(self):
+        """rac4_view.by_address: the paths and names the port's tables have, whatever the decompilation calls them now."""
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(rac4_view, "KEPT", Path(tmp) / "kept"):
+            source = Path(tmp) / "pin"
+            named = {
+                "src/overlays/shared/hud/hud_draw.c": '#include "names/shared.h"\nvoid hud_draw(void) {}\n',
+                "src/overlays/l01_dreadzone_station/boss.c": "void func_L01_004C9000(void) {}\n",
+                "src/frontbin/frontend_run.c": '#include "names/frontbin.h"\nvoid frontend_run(void) { hud_draw(); }\n',
+                "src/game/added_since.c": "void func_00300000(void) {}\n",
+                "include/names/shared.h": "#define hud_draw func_L00_00500000\n",
+                "include/bytematch_names.h": "#define func_L00_00500000 hud_draw\n",
+                "config/names.tsv": "func_L00_00500000\thud_draw\nfunc_FB_00437C30\tfrontend_run\n",
+                "config/file_names.tsv": "key\told_path\tnew_path\n"
+                    "func_L00_00500000\tsrc/overlays/shared/L00_00500000.c\tsrc/overlays/shared/hud/hud_draw.c\n"
+                    "func_L01_004C9000\tsrc/overlays/l01_dreadzone_station/L01_004C9000.c\tsrc/overlays/l01_dreadzone_station/boss.c\n"
+                    "func_FB_00437C30\tsrc/frontbin/FB_00437C30.c\tsrc/frontbin/frontend_run.c\n"
+                    "func_00100000\tsrc/core/00100000.c\tsrc/core/gone.c\n",
+                "config/us/map.tsv": "func_L00_00500000\tsrc/overlays/shared/hud/hud_draw.c\tmatch\n",
+                "config/us/frontend_pairs.tsv": "", "config/us/functions.tsv": "", "config/us/inventory.tsv": "",
+                "baserom/disc.bin": "disc",
+                # As the decompilation's own tool: the files as they are named now, their code by address.
+                "tools/names.py": """import sys
+from pathlib import Path
+assert sys.argv[1] == "--address-view"
+top, out = Path(__file__).resolve().parents[1], Path(sys.argv[2])
+for path in (top / "src").rglob("*.c"):
+    copy = out / path.relative_to(top)
+    copy.parent.mkdir(parents=True, exist_ok=True)
+    lines = [line for line in path.read_text().splitlines() if "names/" not in line]
+    copy.write_text("\\n".join(lines).replace("hud_draw", "func_L00_00500000").replace("frontend_run", "func_FB_00437C30"))
+""",
+            }
+            for rel, text in named.items():
+                path = source / rel
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(text)
+            source = source.resolve()
+            paths = {
+                "src/overlays/shared/hud/hud_draw.c": "src/levels/shared/L00_00500000.c",
+                "src/overlays/l01_dreadzone_station/boss.c": "src/levels/01_dreadzone_station/L01_004C9000.c",
+                "src/frontbin/frontend_run.c": "src/levels/99_front_end/L99_00437C30.c"}
+            self.assertEqual(decomp_view.address_paths(source), paths)
+            self.assertEqual(rac4_view.spelled_now(source, "src/levels/99_front_end/L99_00437C30.c", "func_L99_00437C30"),
+                             (source / "src/frontbin/frontend_run.c", "frontend_run"))
+            with rac4_view.by_address(source) as plain:
+                self.assertFalse(rac4_view.has_names(plain))
+                with rac4_view.by_address(plain) as again:
+                    self.assertEqual(again, plain)
+                self.assertEqual((plain / "config/us/map.tsv").read_text(),
+                                 "func_L00_00500000\tsrc/overlays/shared/L00_00500000.c\tmatch\n")
+                self.assertFalse((plain / "include/names").exists() or (plain / "include/bytematch_names.h").exists())
+                self.assertEqual((plain / "baserom/disc.bin").read_text(), "disc")
+                self.assertTrue((plain / "src/game/added_since.c").is_file())
+            with decomp_view.address_view(source, "rac4") as view:
+                made = {path.relative_to(view).as_posix() for path in (view / "src").rglob("*.c")}
+                self.assertEqual(made, {*paths.values(), "src/game/added_since.c"})
+                self.assertIn("void func_L99_00437C30(void) { func_L00_00500000(); }",
+                              (view / "src/levels/99_front_end/L99_00437C30.c").read_text())
+            self.assertIn("hud_draw", (source / "src/overlays/shared/hud/hud_draw.c").read_text())
+            # Written once; again when a file has changed, and the names of that moment are the ones read.
+            with rac4_view.by_address(source) as again:
+                self.assertEqual(again, plain)
+            (source / "config/names.tsv").write_text("func_FB_00437C30\tfrontend_main_loop\n")
+            with rac4_view.by_address(source) as again:
+                self.assertNotEqual(again, plain)
+            self.assertEqual(rac4_view.spelled_now(source, "src/levels/99_front_end/L99_00437C30.c", "func_L99_00437C30")[1],
+                             "frontend_main_loop")
+
+    def test_a_checkout_with_windows_line_ends_loses_its_names_too(self):
+        """Git for Windows writes CRLF, where the decompilation's tool finds no header of names."""
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(rac4_view, "KEPT", Path(tmp) / "kept"):
+            source = (Path(tmp) / "pin").resolve()
+            for rel, text in {
+                    "src/game/hero_run.c": '#include "names/game.h"\nvoid hero_run(void) {}\n',
+                    "src/overlays/shared/L00_00500000.c": "void func_L00_00500000(void) {}\n",
+                    "include/names/game.h": "#define hero_run func_00300000\n",
+                    "config/names.tsv": "func_00300000\thero_run\n",
+                    "config/file_names.tsv": "key\told_path\tnew_path\n"
+                        "func_00300000\tsrc/game/00300000.c\tsrc/game/hero_run.c\n",
+                    "config/us/map.tsv": "func_00300000\tsrc/game/hero_run.c\tmatch\n",
+                    "config/us/frontend_pairs.tsv": "", "config/us/functions.tsv": "", "config/us/inventory.tsv": "",
+                    # As the decompilation's own: a line of its headers ends with LF.
+                    "tools/layout.py": "HEADER = r'(?m)^#include \"names/[a-z]+[.]h\"\\n'\n",
+                    "tools/names.py": """import re, sys
+from pathlib import Path
+import layout
+top, out = Path(__file__).resolve().parents[1], Path(sys.argv[2])
+for path in (top / "src").rglob("*.c"):
+    text, found = re.subn(layout.HEADER, "", path.read_bytes().decode())
+    copy = out / path.relative_to(top)
+    copy.parent.mkdir(parents=True, exist_ok=True)
+    copy.write_bytes((text.replace("hero_run", "func_00300000") if found else text).encode())
+"""}.items():
+                (source / rel).parent.mkdir(parents=True, exist_ok=True)
+                (source / rel).write_bytes(text.replace("\n", "\r\n").encode())
+            with rac4_view.by_address(source) as plain:
+                self.assertEqual((plain / "src/game/00300000.c").read_bytes(), b"void func_00300000(void) {}\n")
+                self.assertEqual((plain / "config/us/map.tsv").read_bytes(), b"func_00300000\tsrc/game/00300000.c\tmatch\n")
+            self.assertIn(b"\r\n", (source / "src/game/hero_run.c").read_bytes())
+
+    def test_a_library_function_is_one_function_by_either_name(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source, folder = Path(tmp, "source"), Path(tmp, "view")
+            for path, text in {
+                    "config/us/inventory.tsv": "main\ttext\t0x001359A8\t0xE4\tfunc\nmain\ttext\t0x00135960\t0x1C\tfunc\n",
+                    "config/us/functions.tsv": "", "config/us/frontend_pairs.tsv": "",
+                    "config/libm.tsv": "sf_floor.o\tfloorf\t0x001359A8\t0xE4\nsf_fabs.o\tfabsf\t0x00135960\t0x1C\n",
+                    "src/libm/sf_fabs.c": "float fabsf(float x) { return x; }\n",
+                    "src/core/00132EB0.c": "/* cflags: -O2 -fno-builtin */\nfloat f(float x) { return fabsf(x); }\n",
+                    "src/game/00457000.c": "/* cflags: -O2 */\nfloat g(float x) { return fabsf(x); }\n"}.items():
+                (source / path).parent.mkdir(parents=True, exist_ok=True)
+                (source / path).write_text(text)
+            rac4_view.export(source, folder)
+            # A macro for hostgen's "aliases"; abs.s is an instruction but where the flags say it is not.
+            self.assertEqual((folder / rac4_view.ALIASES).read_text(), "#define floorf func_001359A8\n")
+            self.assertIn("func_00135960(float x)", (folder / "src/libm/sf_fabs.c").read_text())
+            self.assertIn("return func_00135960(x)", (folder / "src/core/00132EB0.c").read_text())
+            # Without its own name the compiler does not know it: declared, or its result would be an int.
+            self.assertIn("*/\nextern float func_00135960(float);\nfloat f(", (folder / "src/core/00132EB0.c").read_text())
+            self.assertFalse((folder / "src/game/00457000.c").exists())
+
+
+    def test_a_global_named_by_pals_address_is_the_us_discs(self):
+        given = "u16 D_0021EC9C__pal = 0;\nchar *p = D_00222190__pal;\n"
+        self.assertEqual(rac4_view.us_data("src/game/a.c", given), "u16 D_0021F35C = 0;\nchar *p = D_00222090;\n")
+        self.assertEqual(rac4_view.us_data("src/pal/game/a.c", given), given)
+
+    def test_the_timers_ticks_are_whole(self):
+        given = ("extern s32 func_0012E370(void);\nextern long func_0012FEB0(s32, long);\nvoid f(s32 a) {\n    s32 t;\n"
+                 "    t = func_0012E370();\n    g = (s32)func_0012FEB0(t, 0x24000);\n}\n")
+        self.assertEqual(rac4_view.whole_ticks(given), given.replace("s32 func_0012E370", "s64 func_0012E370")
+                         .replace("(s32, long)", "(s64, long)").replace("s32 t;", "s64 t;"))
+        self.assertEqual(rac4_view.whole_ticks("long func_0012FEB0(s32, long);"), "long func_0012FEB0(s32, long);")
+
+    def test_code_called_by_a_globals_name_is_the_function(self):
+        given = ("extern void D_001294F0(void *);\nextern int D_00194E30(void);\nvoid f(void) {\n"
+                 "    D_001294F0(0);\n    g(&D_00194E30);\n    D_00200000(1);\n}\n")
+        self.assertEqual(rac4_view.called_data(given, {(-1, 0x1294F0), (-1, 0x194E30)}),
+                         given.replace("D_001294F0", "func_001294F0"))
+
+    def test_a_function_past_a_remnant_has_its_own_name(self):
+        # Level 0's func_L00_00608F70 is what the linker left of a dropped function; the callback is behind it.
+        code = {(0, 0x608F78), (0, 0x6091A8), (-1, 0x4C1FA8), (0, 0x672068)}
+        given = ("extern void func_L00_00608F70();\nextern void func_L00_006091A8();\n"
+                 "p[0] = (void *)((char *)func_L00_00608F70 + 8);\np[1] = (void *)func_L00_006091A8;\n")
+        made = rac4_view.past_remnants(given, code)
+        self.assertIn("extern void func_L00_00608F78();\n", made)
+        self.assertIn("p[0] = (void *)((char *)func_L00_00608F78 + 0);\np[1] = (void *)func_L00_006091A8;", made)
+        self.assertIn("(u32)&func_004C1FA8 + 0)", rac4_view.past_remnants("((u32)&func_004C1FA0 + 8)", code))
+        self.assertIn("((u32)(&func_004C1FA8)) + 0;", rac4_view.past_remnants("((u32)(&func_004C1FA0)) + 8;", code))
+        self.assertIn("((u32) (&func_004C1FA8)) + 0;", rac4_view.past_remnants("((u32) (&func_004C1FA0)) + 8;", code))
+        # Inside a function, and past one with no function there.
+        for same in ("(u8 *)func_L00_00672068 + 0x148", "(u8 *)func_L00_00608F70 + 4", "func_L01_00608F70 + 8"):
+            self.assertEqual(rac4_view.past_remnants(same, code), same)
+
+    def test_clear_with_unused_result_keeps_its_copy_lookup(self):
+        call = "((s32 (*)(void *, s32, s32))func_00403308)(out, 0, 0x14);"
+        self.assertEqual(rac4_view.corrected("src/game/0040C7D8.c", call), "func_00403308(out, 0, 0x14);")
+
+    def test_ammo_precision_and_amount_are_both_int_arguments(self):
+        given = ("extern void func_0011D920(void *dst, void *fmt, s32 v, s64 v2);\n"
+                 "void func_004A89A0(s32 player, s64 ammo) { func_0011D920(dst, fmt, width, ammo); }")
+        self.assertEqual(rac4_view.corrected("src/game/004A89A0.c", given), given.replace("s64", "s32"))
+        self.assertEqual(rac4_view.corrected("src/game/other.c", given), given)
+
+    def test_loading_screen_gets_the_map_name_on_each_switch_exit(self):
+        given = ("extern void func_0045E038(s32);\n"
+                 "void func_0054D5E0(s32 arg0) {\n"
+                 "    switch (arg0) {\n"
+                 "    case 1: func_0045E038(0x123); return;\n"
+                 "    case 2: func_0045E038(0x456); return;\n"
+                 "    }\n"
+                 "    func_0045E038(-1);\n}")
+        text = rac4_view.corrected("src/game/0054D5E0.c", given)
+        self.assertIn("const char *func_0054D5E0(", text)
+        self.assertIn("extern const char *func_0045E038(", text)
+        for number in ("0x123", "0x456", "-1"):
+            self.assertIn(f"return func_0045E038({number});", text)
+        self.assertNotIn("return;", text)
+
+    def test_net_dispatch_passes_back_negative_results_on_both_paths(self):
+        given = ("extern void func_01E9C358(void);\nextern void func_01E9C3F0(void);\n"
+                 "void func_01E9C460(s32 a0, s32 a1, s32 a2, s32 a3, s32 a4, s32 a5) {\n"
+                 "    if (a5 & 2) {\n        func_01E9C358();\n        return;\n    }\n"
+                 "    func_01E9C3F0();\n}")
+        text = rac4_view.corrected("src/net/01E9C460.c", given)
+        self.assertIn("s32 func_01E9C460(", text)
+        self.assertIn("return func_01E9C358(a0, a1, a2, a3, a4);", text)
+        self.assertIn("return func_01E9C3F0(a0, a1, a2, a3, a4, 0);", text)
+        self.assertNotIn("return;", text)
+        self.assertNotIn("extern void", text)
+
+    def test_a_listed_fault_is_corrected_and_a_mended_one_stops_the_run(self):
+        path, said = "src/game/0046FD40.c", io.StringIO()
+        listed = {path: (("vu0_load_pair(set->fA0, 0)", "vu0_load_pair(set->fA0, 10000.0f)"),)}
+        with contextlib.redirect_stderr(said), mock.patch.dict(rac4_view.CORRECTED, listed):
+            self.assertEqual(rac4_view.corrected("src/a.c", "vu0_load_pair(set->fA0, 0)"), "vu0_load_pair(set->fA0, 0)")
+            self.assertEqual(rac4_view.corrected(path, "a = vu0_load_pair(set->fA0, 0);"), "a = vu0_load_pair(set->fA0, 10000.0f);")
+            self.assertEqual(said.getvalue(), "")
+            with self.assertRaisesRegex(SystemExit, "can go"):
+                rac4_view.corrected(path, "mended")
 
 
 class InterfaceNames(unittest.TestCase):

@@ -393,6 +393,7 @@ add_library(openrac_renderer STATIC
   polaris/features/effects/effect_state.cpp
   polaris/features/effects/effects.cpp
   polaris/features/effects/effects_colour.cpp polaris/features/effects/effects_draw.cpp
+  polaris/features/effects/effects_glow.cpp
   polaris/core/framebuffer.cpp
   polaris/enhanced/renderer/agx.cpp
   polaris/enhanced/renderer/bloom.cpp
@@ -459,8 +460,10 @@ openrac_embed_shaders(openrac_renderer renderer openrac::renderer
   "${CMAKE_CURRENT_SOURCE_DIR}/polaris/shaders/shadow.frag"
   "${CMAKE_CURRENT_SOURCE_DIR}/polaris/shaders/haze.vert"
   "${CMAKE_CURRENT_SOURCE_DIR}/polaris/shaders/haze.frag"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/shaders/effect_glow.frag"
   "${CMAKE_CURRENT_SOURCE_DIR}/polaris/shaders/screen_effect.vert"
   "${CMAKE_CURRENT_SOURCE_DIR}/polaris/shaders/screen_effect.frag"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/shaders/atmosphere.frag"
 )
 target_link_libraries(openrac_renderer PUBLIC openrac_common openrac_gpu openrac_sharp_cells
                       PRIVATE openrac_renderer_graph)
@@ -605,6 +608,7 @@ add_library(openrac_scene_renderer STATIC
   polaris/features/scene/level_renderer.cpp polaris/features/scene/level_upload.cpp
   polaris/features/scene/level_release.cpp polaris/features/scene/level_colour_inputs.cpp
   polaris/features/scene/level_layer_cull.cpp polaris/features/scene/level_layer_draw.cpp
+  polaris/features/scene/glow_marks.cpp
   polaris/features/scene/level_group_draw.cpp
   polaris/features/scene/level_transparency.cpp
   polaris/features/scene/object_preview.cpp
@@ -631,6 +635,7 @@ openrac_embed_shaders(openrac_scene_renderer scene openrac::scene
   "${CMAKE_CURRENT_SOURCE_DIR}/polaris/shaders/viewer/mesh.frag"
   "${CMAKE_CURRENT_SOURCE_DIR}/polaris/shaders/viewer/mesh_depth.vert"
   "${CMAKE_CURRENT_SOURCE_DIR}/polaris/shaders/viewer/mesh_depth.frag"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/shaders/viewer/glow_marks.frag"
   "${CMAKE_CURRENT_SOURCE_DIR}/polaris/shaders/viewer/terrain_morph.glsl"
   "${CMAKE_CURRENT_SOURCE_DIR}/polaris/shaders/viewer/hero_shadow.frag"
   "${CMAKE_CURRENT_SOURCE_DIR}/polaris/shaders/viewer/shadow_depth.vert"
@@ -856,16 +861,19 @@ add_library(openrac_game_moby_proc STATIC
 target_include_directories(openrac_game_moby_proc PRIVATE runtime/include)
 target_link_libraries(openrac_game_moby_proc PUBLIC openrac_scene_renderer)
 openrac_warnings(openrac_game_moby_proc)
-# Each game's draw_distance.tsv and Going Commando's draw_distance_ties.tsv, as text in draw_distance_lists.h.
+# Each game's draw_distance.tsv and Going Commando's draw_distance_ties.tsv, and Deadlocked's
+# draw_distance_places.tsv, as text in draw_distance_lists.h.
 set(draw_distance_rac1 "${CMAKE_CURRENT_SOURCE_DIR}/game/rac1/draw_distance.tsv")
 set(draw_distance_rac2 "${CMAKE_CURRENT_SOURCE_DIR}/game/rac2/draw_distance.tsv")
 set(draw_distance_rac2_ties "${CMAKE_CURRENT_SOURCE_DIR}/game/rac2/draw_distance_ties.tsv")
+set(draw_distance_rac4_places "${CMAKE_CURRENT_SOURCE_DIR}/game/rac4-ntsc/draw_distance_places.tsv")
+file(READ "${draw_distance_rac4_places}" draw_distance_rac4_places_text)
 file(READ "${draw_distance_rac1}" draw_distance_rac1_text)
 file(READ "${draw_distance_rac2}" draw_distance_rac2_text)
 file(READ "${draw_distance_rac2_ties}" draw_distance_rac2_ties_text)
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${draw_distance_rac1}" "${draw_distance_rac2}" "${draw_distance_rac2_ties}")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${draw_distance_rac1}" "${draw_distance_rac2}" "${draw_distance_rac2_ties}" "${draw_distance_rac4_places}")
 file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/generated/draw_distance_lists.h"
-  CONTENT "#pragma once\nnamespace openrac::host { inline constexpr char kRac1DrawDistanceList[] = R\"tsv(${draw_distance_rac1_text})tsv\"; inline constexpr char kRac2DrawDistanceList[] = R\"tsv(${draw_distance_rac2_text})tsv\"; inline constexpr char kRac2DrawDistanceTies[] = R\"tsv(${draw_distance_rac2_ties_text})tsv\"; }\n" @ONLY)
+  CONTENT "#pragma once\nnamespace openrac::host { inline constexpr char kRac1DrawDistanceList[] = R\"tsv(${draw_distance_rac1_text})tsv\"; inline constexpr char kRac2DrawDistanceList[] = R\"tsv(${draw_distance_rac2_text})tsv\"; inline constexpr char kRac2DrawDistanceTies[] = R\"tsv(${draw_distance_rac2_ties_text})tsv\"; inline constexpr char kRac4DrawDistancePlaces[] = R\"tsv(${draw_distance_rac4_places_text})tsv\"; }\n" @ONLY)
 # What the effects on the sound are told of the world (game/common/sound_world.h).
 openrac_add_test(sound_world SOURCES tests/sound_world_test.cpp LIBS openrac_game_moby_proc)
 openrac_add_test(draw_distance_list INCLUDES "${CMAKE_CURRENT_BINARY_DIR}/generated"
@@ -910,6 +918,12 @@ openrac_add_test(keyboard_mouse_rac3
                          game/common/key_prompts.cpp platform/gyro.cpp
                  INCLUDES . ../sdk/include game/common/include runtime/include
                  LIBS openrac_sharp_cells)
+# Deadlocked's keyboard and mouse (game/rac4/keyboard_mouse), loaded as a built-in mod.
+openrac_add_test(keyboard_mouse_rac4
+                 SOURCES tests/keyboard_mouse_rac4_test.cpp game/rac4/keyboard_mouse/keyboard_mouse.cpp
+                         game/common/key_prompts.cpp platform/gyro.cpp
+                 INCLUDES . ../sdk/include game/common/include runtime/include
+                 LIBS openrac_sharp_cells)
 # Up Your Arsenal's key icons (game/rac3/keyboard_mouse/key_icons.hpp) on made-up fonts.
 openrac_add_test(key_icons_rac3 SOURCES tests/key_icons_rac3_test.cpp game/common/key_prompts.cpp
                                 INCLUDES . ../sdk/include LIBS openrac_sharp_cells)
@@ -936,6 +950,16 @@ openrac_warnings(openrac_game_rac3_pal_profile)
 openrac_add_test(rac3_profile LIBS openrac_game_rac3_pal_profile)
 openrac_add_test(rac3_profile_state LIBS openrac_game_rac3_pal_profile)
 add_library(openrac_game_rac3_profile ALIAS openrac_game_rac3_pal_profile)
+
+# Deadlocked's profile (game/rac4-ntsc/profile.cpp), which openrac-rac4-ntsc compiles itself, as a
+# library for its test.
+add_library(openrac_game_rac4_ntsc_profile STATIC game/rac4-ntsc/profile.cpp)
+target_include_directories(openrac_game_rac4_ntsc_profile PRIVATE runtime/include
+  "${CMAKE_CURRENT_BINARY_DIR}/generated")
+target_link_libraries(openrac_game_rac4_ntsc_profile PUBLIC openrac_scene_renderer openrac_game_moby_proc)
+openrac_warnings(openrac_game_rac4_ntsc_profile)
+openrac_add_test(rac4_profile INCLUDES runtime/include LIBS openrac_game_rac4_ntsc_profile)
+openrac_add_test(moby_built_joints LIBS openrac_scene)
 
 # Tests are registered through openrac_add_test (cmake/Tests.cmake), which makes the program
 # <subject>_test and the ctest test <subject>; a program that runs under more names gets them with
@@ -1127,6 +1151,9 @@ openrac_add_test(effects_dump SOURCES tests/effects_dump_test.cpp
                  game/common/frontend/effects_dump.cpp INCLUDES . LIBS openrac_renderer)
 openrac_add_test(frontend_pacing SOURCES tests/frontend_pacing_test.cpp
                  game/common/frontend/pacing.cpp INCLUDES .)
+openrac_add_test(split_motion SOURCES tests/split_motion_test.cpp
+                 game/common/frontend/split_motion.cpp game/common/frontend/geometry.cpp
+                 polaris/core/frame/frame_record.cpp INCLUDES .)
 openrac_add_test(frame_limiter SOURCES tests/frame_limiter_test.cpp
                  game/common/frontend/pacing.cpp INCLUDES .)
 openrac_add_test(frontend_latch_fade SOURCES tests/frontend_latch_fade_test.cpp
@@ -1185,6 +1212,10 @@ set_tests_properties(texture_blocks_gl_rgba8 PROPERTIES SKIP_RETURN_CODE 77 ENVI
 openrac_add_test(renderer_math INCLUDES .)
 
 openrac_add_test(ui_painter LIBS openrac_renderer)
+# Deadlocked's HUD laid out in every shape of window: each group keeps together, in its place.
+openrac_add_test(rac4_hud_layout
+  SOURCES tests/rac4_hud_layout_test.cpp game/rac4-ntsc/host/hud.c ui/ui.cpp
+  INCLUDES . runtime/include game/common/include LIBS openrac_renderer)
 openrac_add_test(effect_rules LIBS openrac_renderer)
 # The 2D painter's draws pinned; "env" pins what OPENRAC_SHOW_MISSING changes.
 openrac_add_test(ui_painter_pin LIBS openrac_renderer)

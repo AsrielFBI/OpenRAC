@@ -70,6 +70,10 @@ _TARGET_TYPES = {"__size_t": "unsigned int", "__ptrdiff_t": "int"}
 _CLANG_ALIASES = re.compile(r"\b(?:__size_t|__ptrdiff_t)\b")
 
 
+# Set for hostgen.json "vu0_state": "program" (hostgen.py): asm_strings reads continued macros.
+SHARED_VU0 = "-DOPENRAC_VU0_STATE_PROGRAM"
+
+
 def base_flags(includes: list[Path], defines: list[str]) -> list[str]:
     """The Clang flags that read the decompilation's C as the PS2 build does, with its includes and
     defines."""
@@ -187,6 +191,15 @@ def fix_from_diagnostics(text: str, stderr: str, rel: str) -> tuple[str, list[st
         msg = d["msg"]
         line = int(d["line"]) - 1
         col = int(d["col"]) - 1
+        m = re.match(r"unsupported inline asm: input with type '[^']*'(?: \(aka 'float'\))? matching output with type '[^']*'(?: \(aka '(\w+)'\))?", msg)
+        if m and "'float'" in msg:
+            # A float in the general register of an integer output (`"=r"(r) : "0"(x)`): its word.
+            tie = next((t for t in re.finditer(r'("\d+"\s*\()(\w+)\)', lines[line]) if t.start(1) <= col < t.end()), None)
+            if tie is not None:
+                kind = "openrac_ti" if m.group(1) == "__int128" else "int"
+                lines[line] = (lines[line][:tie.end(1)] + f"({kind})(*(int *)&({tie.group(2)})))" + lines[line][tie.end():])
+                fixes.append(f"line {line + 1}: the word of the float {tie.group(2)} in an integer register")
+                continue
         m = re.match(r"redeclaration of '(\w+)' with a different type", msg)
         # an extern of a variable: plain, of an anonymous struct ({...}), or with attributes
         if m and re.match(r"^\s*extern\b(?:[^;{}]|\{[^{}]*\})*;\s*$", lines[line]) \
@@ -623,7 +636,50 @@ def _asm_constraints(raw: str, at: int) -> dict | None:
     return {"out": lists[0], "in": lists[1]}
 
 
-def asm_strings(text: str, ast: dict, rel: str, root: Path | None = None) -> None:
+def _macro_filled(raw: str, at: int, use: str, use_at: int) -> str | None:
+    """The asm statement at `at` in raw, inside a macro's definition, with the arguments of the macro's use at
+    `use_at` in `use` in the place of its parameters where they spell instructions: `"vaddx." axis " %0, %0, %1x"`,
+    `"$vf" #row "x"` (rac4-decomp's WRAP and vu0_quat_row_by). None: the use is not that macro's own (a macro
+    in a macro), or an argument that is wanted spells no text."""
+    joined = re.sub(r"\\(?=\r?\n)", " ", raw)
+    start = raw.rfind("#define", 0, at)
+    m = re.compile(r"#define\s+(\w+)\(([^)]*)\)").match(raw, start) if start >= 0 else None
+    if m is None or "\n" in re.sub(r"\\\r?\n", "", raw[start:at]):
+        return None
+    call = re.compile(rf"{m[1]}\s*\(").match(use, use_at)
+    if call is None:
+        return None
+    args, depth, part, k = [], 1, "", call.end()
+    while k < len(use) and depth:
+        s = re.compile(r'"(?:[^"\\]|\\.)*"').match(use, k)
+        if s is not None:
+            part, k = part + s[0], s.end()
+            continue
+        depth += {"(": 1, ")": -1}.get(use[k], 0)
+        if use[k] == "," and depth == 1:
+            args.append(part.strip())
+            part = ""
+        elif depth:
+            part += use[k]
+        k += 1
+    args.append(part.strip())
+    given = dict(zip((name.strip() for name in m[2].split(",")), args))
+    text = re.compile(r'(?P<head>\b(?:__asm__|__asm|asm)\b(?:\s*(?:__volatile__|volatile|goto))*\s*\()'
+                      r'(?P<words>(?:\s*"(?:[^"\\]|\\.)*"|\s*#\s*\w+|\s*[A-Za-z_]\w*)+)(?=\s*[:)])').match(joined, at)
+    if text is None:
+        return None
+    words = []
+    for w in re.findall(r'"(?:[^"\\]|\\.)*"|#\s*\w+|\w+', text["words"]):
+        if w[0] != '"':
+            arg = given.get(w.lstrip("# "))
+            if arg is None or not (w[0] == "#" or re.fullmatch(r'\s*"(?:[^"\\]|\\.)*"\s*', arg)):
+                return None
+            w = f'"{arg}"' if w[0] == "#" else arg
+        words.append(w)
+    return text["head"] + " ".join(words) + joined[text.end():]
+
+
+def asm_strings(text: str, ast: dict, rel: str, root: Path | None = None, continued: bool = False) -> None:
     """Gives each asm statement of the unit its instructions ("asmString"), which Clang's JSON
     leaves out: lower.py tells an ordering barrier (sync) from code it cannot run (rac1-decomp's
     VU0 asm statements, FastVecCross's projection in src/game/drawquad.c), which would otherwise
@@ -631,8 +687,10 @@ def asm_strings(text: str, ast: dict, rel: str, root: Path | None = None) -> Non
     that only hands a value to an output (kputchar's `__asm__("" : "=r"(p) : "0"(0x1000F180))` in
     src/core/00119D88.c, which hides the address from the optimizer). A statement spelled in a
     header or through a macro is read where it is spelled (the NTSC decomp's MOBY_CALL_UPDATE,
-    include/moby_update.h), given ROOT, the directory Clang ran in; one whose instructions are not
-    plain string literals (a macro's argument) keeps none, and lower.py reports it."""
+    include/moby_update.h), given ROOT, the directory Clang ran in, with the arguments of its use that spell
+    instructions (_macro_filled); one whose instructions are still not plain string literals keeps none, and
+    lower.py reports it. CONTINUED: a
+    macro's literals and operands also go on over its backslashed line ends (hostgen.json "vu0_state")."""
     files = {rel: text.encode("utf-8", errors="surrogateescape").decode("latin-1")}  # offsets count bytes
 
     def source(name: str) -> str | None:
@@ -645,6 +703,8 @@ def asm_strings(text: str, ast: dict, rel: str, root: Path | None = None) -> Non
                 files[key] = None
         return files[key]
 
+    joined: dict[str, str] = {}
+
     def walk(node: dict):
         if node.get("kind") == "GCCAsmStmt" and "asmString" not in node and node.get("_file"):
             begin = (node.get("range") or {}).get("begin") or {}
@@ -653,7 +713,16 @@ def asm_strings(text: str, ast: dict, rel: str, root: Path | None = None) -> Non
             else:
                 name, at = node["_file"], begin.get("offset")
             raw = source(name) if at is not None and (root is not None or name.endswith(rel)) else None
+            if raw is not None and continued:
+                if name not in joined:  # spaces of the same length: offsets stay
+                    joined[name] = re.sub(r"\\(?=\r?\n)", " ", raw)
+                raw = joined[name]
             found = _asm_literal(raw, at) if raw is not None else None
+            if found is None and raw is not None and "spellingLoc" in begin and "expansionLoc" in begin:
+                use = source(node["_file"])
+                filled = _macro_filled(source(name), at, use, begin["expansionLoc"].get("offset", 0)) if use else None
+                if filled is not None and (found := _asm_literal(filled, 0)) is not None:
+                    raw, at = filled, 0
             if found is not None:
                 node["asmString"] = found
                 cons = _asm_constraints(raw, at)
@@ -712,14 +781,14 @@ def name_vla_lengths(text: str, ast: dict, rel: str) -> tuple[str, list[str]]:
     return raw.decode("utf-8", errors="surrogateescape"), done
 
 
-def finish(root: Path, rel: str, ast: dict, fixes: list[str] | None = None) -> Unit | None:
+def finish(root: Path, rel: str, ast: dict, fixes: list[str] | None = None, continued: bool = False) -> Unit | None:
     """The unit of a tree just read from JSON. None when its file was changed (a variable-length
-    array's length, name_vla_lengths, added to FIXES) and has to be read again."""
+    array's length, name_vla_lengths, added to FIXES) and has to be read again. CONTINUED: asm_strings."""
     path = root / rel
     fixes = [] if fixes is None else fixes
     annotate(ast)
     text = path.read_text(encoding="utf-8", errors="surrogateescape")
-    asm_strings(text, ast, rel, root)
+    asm_strings(text, ast, rel, root, continued=continued)
     named, more = name_vla_lengths(text, ast, rel)
     if more:
         _write(path, named)
@@ -736,7 +805,7 @@ def parse_unit(clang: str, root: Path, rel: str, flags: list[str], attempts: int
         # nearly half of hostgen's Clang time.
         check = run(clang, Path(rel), root, flags, json_out=True)
         if check.returncode == 0:
-            unit = finish(root, rel, json.loads(check.stdout), fixes)
+            unit = finish(root, rel, json.loads(check.stdout), fixes, SHARED_VU0 in flags)
             if unit is None:
                 continue
             return unit, ""
@@ -821,12 +890,20 @@ def annotate(ast: dict) -> None:
         # inside larger types (a function's, a pointer's). They are the target's,
         # mipsel's: written as such, rather than leaking into the generated host C.
         typ = node.get("type", {})
-        if typ.get("qualType") in ("__size_t", "__ptrdiff_t") and "desugaredQualType" in typ:
+        if "desugaredQualType" in typ and (typ.get("qualType") in ("__size_t", "__ptrdiff_t")
+                                           or "typeof" in typ.get("qualType", "")):
             typ["qualType"] = typ["desugaredQualType"]
         for key in ("qualType", "desugaredQualType"):
             text = typ.get(key)
             if text and "__" in text:
                 typ[key] = _CLANG_ALIASES.sub(lambda m: _TARGET_TYPES[m.group(0)], text)
+        # A function declared by a typedef of its type (`UiObjectFlagCallback func_00508C90;`) has
+        # that name as its type, at its definition too: the type itself, as the readers expect it.
+        ref = node.get("referencedDecl") or {}
+        if "FunctionDecl" in (node.get("kind"), ref.get("kind")):
+            for t in (typ, ref.get("type") or {}):
+                if "desugaredQualType" in t and "(" not in t.get("qualType", "(") and "(" in t["desugaredQualType"]:
+                    t["qualType"] = t["desugaredQualType"]
         # Newer Clang puts ownership on the RecordType/EnumType itself instead
         # of an enclosing ElaboratedType. Keep the representation the readers
         # use for typedefs of anonymous records and enums.

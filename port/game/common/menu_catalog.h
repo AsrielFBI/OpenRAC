@@ -148,6 +148,8 @@ enum class Id : std::uint8_t {
     PlayersReset,
     PlayerOne,
     PlayerTwo,
+    PlayerThree,
+    PlayerFour,
     MenuOpen,
     KeyboardMouse,
     Shortcuts,

@@ -481,7 +481,7 @@ void openrac_guest_set_level_programs(void (*load)(int level));
  * the two disagree. */
 void openrac_guest_set_level_range(gaddr low, gaddr high);
 /* Hands over one piece of level `level`'s program: `size` bytes of `bytes`, loaded at `base`.
- * The runtime keeps a copy. */
+ * The runtime keeps a copy; the same piece handed over again changes nothing. */
 void openrac_guest_add_level_program(int level, gaddr base, const uint8_t* bytes, uint32_t size);
 /* Asks for level `level`'s program once, if it has none yet. Returns 1 when it has the program,
  * 0 when not. */
@@ -552,6 +552,9 @@ extern OPENRAC_GUEST_GLOBAL gaddr openrac_guest_last_entry;
  * its entry when the flag is set, then clears it. */
 extern OPENRAC_GUEST_GLOBAL uint64_t openrac_guest_hi_args[4];
 extern OPENRAC_GUEST_GLOBAL int openrac_guest_hi_pending;
+/* The upper half of a quadword result ($v0) of a call through a code address, set by the callee's
+ * thunk (hostgen.json "quad_registers"): Deadlocked's C gives and takes vectors by value. */
+extern OPENRAC_GUEST_GLOBAL uint64_t openrac_guest_hi_result;
 /* The host function the last call through a code address went to. */
 extern OPENRAC_GUEST_GLOBAL openrac_host_fn openrac_guest_last_fn;
 

@@ -107,6 +107,7 @@ struct SetStreamVolume {
     std::uint32_t stream = 0;  // The stream.
     std::uint32_t slot = 0;    // Its place.
     std::int32_t volume = 0;   // 0x400 is the recording's own.
+    std::int32_t pan = 0;      // Degrees from the middle.
 };
 
 // Pauses a stream, or lets it go on. Its group's pause is kept apart.
@@ -132,6 +133,7 @@ struct SetDucker {
 struct PauseGroups {
     std::uint32_t pause = 0;   // The groups to pause.
     std::uint32_t resume = 0;  // The groups to let go on.
+    std::uint32_t stop = 0;    // Stop takes precedence. Recordings receive individual stops.
 };
 
 // Sets the reverb. A new type, or a new length of its lines, is a new effect; the old one goes back
@@ -174,6 +176,17 @@ struct LockStream {
 // Lets every locked stream play at its own tempo again.
 struct UnlockStreams {};
 
+// The local listener's volume in online co-op. Negative restores the game's volume.
+struct SetHeard {
+    std::uint32_t handle = 0;
+    std::int32_t volume = -1;
+};
+
+// The third library's playback mode.
+struct SetMono {
+    bool mono = false;
+};
+
 // What a command does.
 using Action = std::variant<
     PutBank,
@@ -195,6 +208,8 @@ using Action = std::variant<
     UnlockStreams,
     PlaceSound,
     SetDucker,
+    SetHeard,
+    SetMono,
     Reset>;
 
 // One command. Copied through the lane, so it is plain data and small.

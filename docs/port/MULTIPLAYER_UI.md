@@ -33,9 +33,12 @@ the online work. Its own screens, the lobby's rules and the calls we make into i
 | What a value on a screen comes from | `port/game/rac3-pal/host/mp_front_state.c` |
 | What happens when the player chooses something | `port/game/rac3-pal/host/mp_front_drive.c` |
 | The options of a new game | `port/game/rac3-pal/host/mp_front_create.c` |
-| The online settings | `port/game/rac3-pal/host/mp_front_settings.c` |
-| The filters of FIND GAME and the host's rules | `port/game/rac3-pal/host/mp_filters.c` |
-| The made-up server the demo shows | `port/game/rac3-pal/host/mp_front_demo.c` |
+| The online settings | `port/game/common/lib/mp_front_settings.c` |
+| The filters of FIND GAME and the host's rules | `port/game/rac3-pal/host/mp_filters.c`; the filters' rows `port/game/common/lib/mp_filter_rows.c` |
+| The made-up server the demo shows | `port/game/common/lib/mp_front_demo.c` |
+| Friends, clans and invitations as rows | `port/game/common/lib/mp_front_people.c` |
+| The pad, keyboard, mouse and touch | `port/game/common/lib/mp_front_input.c` |
+| Deadlocked's values, commands and new game | `port/game/rac4-ntsc/host/mp_front_state.c`, `_drive.c`, `_create.c` |
 
 The screens, all in `port/mpui/front/screens/`:
 
@@ -209,7 +212,7 @@ The screen needs no change: it draws whatever is listed. Rules that depend on th
 
 ### A new filter, or a rule the host sets
 
-Both are rows of one table in `mp_filters.c` and `mp_filters.h`: `mp_filter_name()`,
+Both are rows of one table in `common/lib/mp_filter_rows.c`, for both games: `mp_filter_name()`,
 `mp_filter_value()` and `mp_filter_choice()` (with its default) with `host` 0 for the filters of
 FIND GAME and 1 for the host's rules. A row shows up at once in the filters, in CREATE GAME
 (PLAYERS), in ONLINE SETTINGS and in the port's Multiplayer tab, and is saved.
@@ -461,11 +464,11 @@ All in `port/game/rac3-pal/host/`; the NTSC-U version builds the same files.
 | `mp_front_create.c` | the game being made, and hosting it |
 | `mp_front_local.c` | local play: its room, its players, its commands |
 | `mp_front_records.c` | the player's record and the rankings |
-| `mp_front_settings.c` | the online settings |
+| `mp_front_settings.c` (common/lib) | the online settings |
 | `mp_front_drive.c` | the commands, the messages, the waits |
 | `mp_pause_hud.c` | the pause menu's way to the multiplayer settings |
 | `mp_loading.c` | a match's LOADING screen, over the game's sliding picture |
-| `mp_front_demo.c` | the made-up server |
+| `mp_front_demo.c` (common/lib) | the made-up server |
 | `mp_ui.c` | where the lobby calls the above; with `mp_ui_*.c`, the game's own screens ([MULTIPLAYER_LOBBY.md](MULTIPLAYER_LOBBY.md#1-what-the-port-adds)) |
 
 **When a command runs.** The lobby's calls are safe only in its own update, when no screen of its is
@@ -643,16 +646,50 @@ from the same one.
 
 ## 10. Another game
 
-`port/mpui/front` knows no game. Another one, such as Deadlocked, needs:
+`port/mpui/front` knows no game. Two use it: Up Your Arsenal and Deadlocked. Another one needs:
 
 1. an `openrac_front_host` (`openrac/mp_front.h`): its glyphs and kerning, its fonts' pages, its
    pictures, its menu shapes; then `openrac_front_install()`;
-2. a call to `openrac_front_frame()` from its 2D pass, with the input;
-3. code that fills `openrac_front_state`, and code that carries the commands out.
+2. a call to `openrac_front_frame()` from its 2D pass, with the input (`mp_front_input.c`);
+3. code that fills `openrac_front_state`, and code that carries the commands out;
+4. a look: a row of `front/look.h`, with its colours, its frame, how it draws a box, and the widest
+   picture it fills. Up Your Arsenal's is in `chrome.cpp`, Deadlocked's in `look_deadlocked.cpp`.
 
 What a game does not have stays empty: a list with no rows shows its `empty` text, and `social` 0
-turns friends and clans off. The colours and measures of `theme.h` are Up Your Arsenal's, and the
-shape numbers in `chrome.cpp` are its disc's; both have to become the game's choice first.
+turns friends and clans off. `modes` lists the game's modes, one tab of FIND GAME each; with NULL
+they are Up Your Arsenal's three. Up to `OPENRAC_FRONT_TEAMS` (10) teams have a name and a colour.
+
+**Deadlocked** opens the menus in place of page 14 of its main menu: `mp_front.c` wraps
+`mp_menu_change_page`, keeps the page manager still meanwhile and lets the game draw its own
+background. The disc gives the fonts, the maps' photos, the names of maps, modes and skins, and the
+weapon icons. There is no hidden lobby behind it: `mp_front_drive.c` calls the port's own client
+(`mp_client.h`, `mp_match.h`).
+
+**Pictures of every page without the game.** `mpui_shots` draws the made-up server's pages with a
+small software renderer and Deadlocked's own fonts and pictures, read from your disc:
+
+```
+cmake --build build --target mpui_shots
+python3 extractor/extract.py pictures DISC.iso assets/rac4-pictures
+python3 port/tools/mpui_shots/pack.py DISC.iso assets/rac4-pictures PACK
+python3 port/tools/mpui_shots/sheet.py build/mpui_shots PACK OUT --widths 43,169,219 --language 1
+```
+
+`--only staging-full,results-teams` draws just those, `--touch` as a phone shows them. A name that ends
+in `-full`, `-alone` or `-teams` has 24 players: in two teams, without teams, in all ten.
+
+**Against a server on this computer**, still without the game. `rac4_mp_front_live_test` drives the same
+screens over the real client, one process for each console:
+
+```
+python3 port/tests/rac4_mp_front_live.py build/rac4_mp_front_live_test openrac-server.jar --only hub,staff
+```
+
+It starts the server itself (Python needs `cryptography`) and runs the hub's list and sign-in, a
+locked server, chat rooms, a room of 24, the staff's actions, and the ranking after a match.
+
+**A list with 24 rows** closes its rows up before it scrolls, but never under 25 units on a touch
+screen. STAGING, LOADING and GAME OVER do this.
 
 ## 11. Not done yet
 

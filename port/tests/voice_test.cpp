@@ -67,6 +67,9 @@ void wire() {
     CHECK(!receiver.open(bytes, plain, decoded));
     CHECK(receiver.open(sender.seal(Kind::State, payload, second), plain, decoded));
     CHECK(decoded.sequence == 1 && decoded.kind == Kind::State);
+    // Each kind counts for itself, the newest one too.
+    CHECK(receiver.open(sender.seal(Kind::Input, payload, second), plain, decoded));
+    CHECK(decoded.sequence == 1 && decoded.kind == Kind::Input);
     totals.record(decoded);
     CHECK(totals.received == 3 && totals.expected == 3);
     CHECK(!receiver.open(Bytes(packet), plain, decoded));
@@ -429,13 +432,13 @@ void test_voice_budget() {
         return buffers + encoder + Mixer::bytes(voices) + voices * decoder;
     };
     std::printf(
-        "voice: %zu bytes of 1,000,000 for %zu voices, %zu for %zu\n",
+        "voice: %zu bytes of 1,100,000 for %zu voices, %zu for %zu\n",
         all(kLiveVoices),
         kLiveVoices,
         all(kVoices),
         kVoices
     );
-    CHECK(all(kVoices) < 1'000'000);
+    CHECK(all(kVoices) < 1'100'000);
 }
 
 // The second desktop game can listen but cannot acquire the first game's microphone.

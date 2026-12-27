@@ -208,7 +208,9 @@ void sounds_by_their_pan() {
 
     for (const std::int32_t pan : {0, 30, 90, 150, 200, 270}) {
         CHECK(sound_of(LibraryVersion::First, pan) == sound_of(LibraryVersion::Unknown, pan));
-        CHECK(sound_of(LibraryVersion::Second, pan) == sound_of(LibraryVersion::Third, pan));
+        const double third = power(sound_of(LibraryVersion::Third, 90));
+
+        CHECK(std::abs(power(sound_of(LibraryVersion::Third, pan)) / third - 1.0) < kNear);
 
         // The same on both sides together, wherever it is.
         const double side = power(sound_of(LibraryVersion::Second, 90));

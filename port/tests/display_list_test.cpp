@@ -161,13 +161,94 @@ void test_strips_of_a_frame_without_a_list() {
     CHECK(decoded.world_at == SIZE_MAX && decoded.splices.empty());
 }
 
+// A frame handed over in commands alone (Deadlocked's): its strips are drawn, a liquid's before the
+// mobys, though no list has a place for them; the world's place stays as the list has it.
+void test_strips_without_a_list() {
+    openrac::renderer::FrameRecording r;
+    openrac::frontend::DecodedDisplayList decoded;
+
+    // A plain strip of three corners, then the same as a liquid.
+    for (const bool liquid : {false, true}) {
+        openrac::renderer::StripRecord strip;
+
+        strip.first = static_cast<std::uint32_t>(r.strip_vertices.size());
+        strip.count = 3;
+        strip.untextured = true;
+        strip.liquid = liquid;
+        r.strip_vertices.resize(r.strip_vertices.size() + 3);
+        r.strips.push_back(strip);
+    }
+
+    // The world, then each strip.
+    for (const std::uint32_t n : {0u, 1u, 2u}) {
+        openrac::renderer::FrameCommand c;
+
+        c.op = n == 0 ? openrac::renderer::FrameOp::World : openrac::renderer::FrameOp::Strip;
+        c.index = n == 0 ? 0 : n - 1;
+        r.commands.push_back(c);
+    }
+
+    openrac::frontend::take_recorded_strips(r, decoded);
+
+    CHECK(decoded.strips.size() == 2);
+    CHECK(decoded.strip_vertices.size() == 6);
+    CHECK(!decoded.strips[0].before_mobys && decoded.strips[1].before_mobys);
+    CHECK(decoded.strips[1].first == 3);
+    CHECK(decoded.world_at == SIZE_MAX && decoded.splices.empty());
+}
+
+// Each view of a split screen has a world of its own: a strip between it and its mobys is drawn
+// before them, in the second view as in the first, and one after them is not.
+void test_early_strips_of_each_view() {
+    using openrac::renderer::FrameOp;
+
+    openrac::renderer::FrameRecording r;
+    openrac::renderer::StripRecord strip;
+
+    strip.count = 3;
+    strip.untextured = true;
+    r.strip_vertices.resize(3);
+    r.strips = {strip};
+
+    // Both views alike.
+    for (const std::uint32_t view : {0u, 1u}) {
+        // The view's world, a strip, its mobys, a strip.
+        for (const FrameOp op :
+             {FrameOp::ViewBegin,
+              FrameOp::World,
+              FrameOp::Strip,
+              FrameOp::WorldMobys,
+              FrameOp::Strip,
+              FrameOp::ViewEnd}) {
+            openrac::renderer::FrameCommand c;
+
+            c.op = op;
+            c.index = op == FrameOp::ViewBegin ? view : 0;
+            r.commands.push_back(c);
+        }
+    }
+
+    openrac::frontend::DecodedDisplayList decoded;
+
+    openrac::frontend::take_recorded_strips(r, decoded);
+    CHECK(decoded.strips.size() == 4);
+
+    // Two of each view, in call order.
+    for (std::size_t i = 0; i < decoded.strips.size(); ++i) {
+        CHECK(decoded.strips[i].view == i / 2 + 1);
+        CHECK(decoded.strips[i].before_mobys == (i % 2 == 0));
+    }
+}
+
 }  // namespace
 
 // Runs the tests in order.
 int main() {
     test_a_sent_list_outlives_its_buffer();
     test_two_views_in_one_buffer();
+    test_strips_without_a_list();
     test_strips_of_a_frame_without_a_list();
+    test_early_strips_of_each_view();
 
     return openrac::test::result();
 }

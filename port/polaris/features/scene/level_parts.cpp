@@ -404,6 +404,7 @@ void read_gravity_centre(const fs::path& dir, LevelData& out) {
 void read_environment_transitions(const fs::path& dir, LevelData& out, std::string_view version) {
     const auto* disc = assets::find_version(out.game + "/" + std::string(version));
 
+    // Deadlocked has none (assets/world/gameplay.cpp).
     if (!disc || disc->game == assets::Game::Rac4) {
         return;
     }
@@ -700,6 +701,11 @@ void read_tie_relight(LevelLoad& load, int id, const json::Value& r) {
     // The position of each light slot.
     for (const json::Value& n : r["slot_positions"].items()) {
         relight.positions.push_back(static_cast<std::int16_t>(n.number(0)));
+    }
+
+    // The brightness of each light slot, in Deadlocked's classes that have one.
+    for (const json::Value& n : r["slot_brightness"].items()) {
+        relight.brightness.push_back(static_cast<std::uint8_t>(n.number(0)));
     }
 
     relight.scale = static_cast<float>(r["scale"].number(1.0));

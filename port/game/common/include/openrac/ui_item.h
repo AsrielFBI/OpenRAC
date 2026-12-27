@@ -22,6 +22,9 @@ extern "C" {
  * bits as 32-bit pixels and 4 bits as 16-bit ones), with which an 8 bit image has its palette so too. */
 #define OPENRAC_UI_SWIZZLED_PALETTE 1u
 #define OPENRAC_UI_SWIZZLED_PIXELS 2u
+/* Beside it: a 4 bit image was sent as 16-bit pixels with its sides as they are (Deadlocked), not with
+ * the two exchanged (Size Matters). */
+#define OPENRAC_UI_SWIZZLED_UPRIGHT 4u
 
 /* An image of the 2D layer in game memory: `pixels` and `palette` are game addresses (palette 0
  * for 32-bit pixels), `bits` 4, 8 or 32 per pixel in rows top first (4: the low nibble first), the
@@ -57,6 +60,15 @@ typedef struct openrac_game_ui_image {
 #define OPENRAC_UI_VIEW 128u
 /* The quad's colour times its alpha is added to the target, rather than mixed with it (light). */
 #define OPENRAC_UI_ADD 256u
+/* A stencil for the quads after it: the quad's shape alone is kept (its texels with any alpha, or
+ * all of a flat one), nothing of it is seen. The target's depth holds the shapes, until its next
+ * clear (openrac_frame_clear). */
+#define OPENRAC_UI_SHAPE 1024u
+/* Drawn only where no such shape is. */
+#define OPENRAC_UI_OUTSIDE 512u
+/* Its placement is one element whatever its items overlap: every item of it goes `side` pixels
+ * across, below 0 to the left (openrac_ui_place_whole). */
+#define OPENRAC_UI_WHOLE 2048u
 
 /* A quad of the 2D layer: four corners in strip order (0-1-2, 1-2-3) in the game's screen pixels,
  * from the top left of the screen the game draws its 2D in (`screen_width` x `screen_height`: 512 x

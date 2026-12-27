@@ -8,6 +8,7 @@
 #pragma once
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <span>
@@ -37,6 +38,13 @@ UiPixels decode_ui_image(
     const openrac_game_ui_image& image,
     std::span<const std::uint8_t> pixels,
     std::span<const std::uint8_t> palette
+);
+
+// Returns the texels of an 8-bit image whose pixels are in the order of the console's chip (`width` by
+// `height`, a byte a texel in `pixels`; OPENRAC_UI_SWIZZLED_PIXELS) in rows. Deadlocked's particle
+// textures are stored so (GameProfile::particles_tiled).
+std::vector<std::uint8_t> untiled_texels(
+    std::span<const std::uint8_t> pixels, std::size_t width, std::size_t height
 );
 
 // What an image's content hashes to: its description's shape, its pixels and its palette.

@@ -9,6 +9,8 @@
 #include <cmath>
 #include <utility>
 
+#include "taunter/sequencer/volume.h"
+
 namespace openrac::taunter {
 namespace {
 
@@ -353,14 +355,32 @@ void StreamVoice::add_loud(
         m_volume.go_to(volume, kGainRamp);
     }
 
+    // A mono ring already gives us the same sample on both sides. A pair starts hard left and right.
+    std::array<float, 2> left{1.0f, 0.0f};
+    std::array<float, 2> right{0.0f, 1.0f};
+
+    if (loudness.place) {
+        if (front().track->ring().channels() == 2) {
+            if (loudness.mono) {
+                left = right = {1.0f, 1.0f};
+            } else if (loudness.pan != 0) {
+                left = pan_gains(loudness.pan + 270);
+                right = pan_gains(loudness.pan + 90);
+            }
+        } else if (loudness.one_voice && !loudness.mono) {
+            left = pan_gains(loudness.pan);
+            right = {};
+        }
+    }
+
     // Frame by frame.
     for (std::size_t n = 0; n < out.size(); n += 2) {
         const double eased =
             loudness.eased_from + loudness.eased_by * static_cast<double>(loudness.at + at + n / 2);
         const float level = m_volume.next() * static_cast<float>(eased) * m_fade.next();
 
-        out[n] += frames[n] * level;
-        out[n + 1] += frames[n + 1] * level;
+        out[n] += (frames[n] * left[0] + frames[n + 1] * right[0]) * level;
+        out[n + 1] += (frames[n] * left[1] + frames[n + 1] * right[1]) * level;
     }
 }
 

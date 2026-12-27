@@ -17,6 +17,7 @@
 
 #include "common/env.h"
 #include "common/log.h"
+#include "taunter/control/snapshot.h"
 #include "taunter/mix/float_mode.h"
 
 namespace openrac::taunter {
@@ -123,6 +124,25 @@ void EngineSounds::stop(std::uint32_t sound) {
 void EngineSounds::stop_all() {
     if (m_calls.on_game_thread()) {
         m_registry.stop_all();
+    }
+}
+
+void EngineSounds::stop_groups(std::uint32_t mask) {
+    if (m_calls.on_game_thread()) {
+        m_registry.send(PauseGroups{.stop = mask});
+        m_recordings.stop_groups(mask);
+    }
+}
+
+void EngineSounds::set_heard(std::uint32_t sound, std::int32_t volume) {
+    if (m_calls.counted() && m_registry.playing(sound)) {
+        m_registry.send(SetHeard{sound, volume});
+    }
+}
+
+void EngineSounds::set_mono(bool mono) {
+    if (m_calls.on_game_thread()) {
+        m_registry.send(SetMono{mono});
     }
 }
 
@@ -384,6 +404,37 @@ bool PlayingEngine::load_snapshot(std::span<const std::uint8_t> input) {
 
     // Those that play are cut, held music included.
     m_recordings.start_afresh();
+
+    return true;
+}
+
+std::size_t PlayingEngine::save_handles(std::span<std::uint8_t> output) {
+    if (!m_calls.on_game_thread()) {
+        return 0;
+    }
+
+    return write_handles(m_registry.snapshot(), m_recordings.next_handle(), output);
+}
+
+bool PlayingEngine::load_handles(std::span<const std::uint8_t> input) {
+    if (!m_calls.on_game_thread()) {
+        return false;
+    }
+
+    std::uint32_t next = 0;
+    const auto snapshot = read_handles(input, m_registry.snapshot(), next);
+
+    const auto load = [this](std::span<const std::uint8_t> file) {
+        return m_loader.load(file);
+    };
+
+    // Validate every bank before changing either the sounds or the recordings.
+    if (!snapshot || !m_registry.restore(*snapshot, load)) {
+        return false;
+    }
+
+    m_recordings.start_afresh();
+    m_recordings.set_next_handle(next);
 
     return true;
 }

@@ -8,12 +8,12 @@
  * screens, reads it through the rac3_mp_net_* accessors of mp_net.c. Leaves out what the party
  * lists to the game's lobby (mp_lobby.c) and the objects the room shares (mp_netobj.c). */
 
+#include "../../common/lib/mp_text.h"
 #include "mp_chat_feed.h"
 #include "mp_custom_map.h"
 #include "mp_late.h"
 #include "mp_net_internal.h"
 #include "mp_replay.h"
-#include "mp_text.h"
 #include "openrac/game_host.h"
 
 struct net_room_state room;
@@ -124,7 +124,7 @@ int32_t mp_net_member_game_id(const member* m) {
 /* Close the generation on every exit, including exits with no further DME updates. */
 static void party_end(int error) {
     mp_replay_forget();
-    mp_chat_end_feed();
+    mp_talk_end_feed();
     openrac_online.voice.game_muted = 0;
     memset(&pending, 0, sizeof pending);
     memset(&slots, 0, sizeof slots);

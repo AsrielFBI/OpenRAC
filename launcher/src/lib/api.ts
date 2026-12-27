@@ -96,6 +96,9 @@ import type { Rac2WriteResult } from "./generated/Rac2WriteResult";
 import type { Rac3SaveFields } from "./generated/Rac3SaveFields";
 import type { Rac3SaveView } from "./generated/Rac3SaveView";
 import type { Rac3WriteResult } from "./generated/Rac3WriteResult";
+import type { Rac4SaveFields } from "./generated/Rac4SaveFields";
+import type { Rac4SaveView } from "./generated/Rac4SaveView";
+import type { Rac4WriteResult } from "./generated/Rac4WriteResult";
 import type { RawPatch } from "./generated/RawPatch";
 import type { RemoteInstalled } from "./generated/RemoteInstalled";
 import type { RemoteMod } from "./generated/RemoteMod";
@@ -283,6 +286,8 @@ export type { Rac2SaveFields, Rac2SaveView, Rac2WriteResult };
 
 export type { Rac3SaveFields, Rac3SaveView, Rac3WriteResult };
 
+export type { Rac4SaveFields, Rac4SaveView, Rac4WriteResult };
+
 export type { ModSaveData, ModSaveField };
 
 export type { Rac2ExtraFields, Rac2ExtraView, Rac2ExtraWriteResult };
@@ -433,6 +438,8 @@ export interface SocialPerson {
     platform: number;
     input: number;
     label: string;
+    /** "rac3" or "rac4"; empty from before Deadlocked. */
+    game?: string;
   } | null;
 }
 
@@ -699,6 +706,23 @@ export const api = {
   /** Writes the Up Your Arsenal editor's fields, with write_save's guards and backup. */
   writeSaveRac3: (serial: string, slot: number, fingerprint: string, fields: Rac3SaveFields) =>
     call<Rac3WriteResult>("write_save_rac3", { serial, slot, fingerprint, fields }),
+  /** A Deadlocked campaign or party slot. Undo touches just that slot. */
+  readSaveRac4: (serial: string, slot: number, party: boolean) =>
+    call<Rac4SaveView>("read_save_rac4", { serial, slot, party }),
+  writeSaveRac4: (
+    serial: string,
+    slot: number,
+    party: boolean,
+    fingerprint: string,
+    fields: Rac4SaveFields,
+  ) => call<Rac4WriteResult>("write_save_rac4", { serial, slot, party, fingerprint, fields }),
+  undoSaveRac4: (
+    serial: string,
+    slot: number,
+    party: boolean,
+    fingerprint: string,
+    backup: string,
+  ) => call<null>("undo_save_rac4", { serial, slot, party, fingerprint, backup }),
   /** What the mods that are on keep beside a Going Commando save (core/src/mod_save_data.rs). */
   readModSaveDataRac2: (serial: string, slot: number) =>
     call<ModSaveData[]>("read_mod_save_data_rac2", { serial, slot }),

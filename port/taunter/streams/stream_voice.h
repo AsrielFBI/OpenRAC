@@ -29,6 +29,10 @@ struct StreamLoudness {
     double eased_from = 1.0;  // The port's gain on its group at the block's first frame.
     double eased_by = 0.0;    // How much that changes a frame.
     std::size_t at = 0;       // Which frame of the block these begin with.
+    int pan = 0;              // The turn of a pair, or the pan of a mono recording.
+    bool place = false;       // The third library positions each voice.
+    bool mono = false;        // Both sides whole.
+    bool one_voice = false;   // A mono recording on one voice takes the pan.
 };
 
 // At what tempo a stream plays over some frames, and how.

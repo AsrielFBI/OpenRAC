@@ -139,6 +139,41 @@ int openrac_sound_snapshot_load(const void* input, size_t size) {
     });
 }
 
+size_t openrac_sound_handles_save(void* output, size_t capacity) {
+    if (output == nullptr) {
+        return 0;
+    }
+
+    return call("openrac_sound_handles_save", std::size_t{0}, [&] {
+        return engine().save_handles({static_cast<std::uint8_t*>(output), capacity});
+    });
+}
+
+int openrac_sound_handles_load(const void* input, size_t size) {
+    if (input == nullptr) {
+        return -1;
+    }
+
+    return call("openrac_sound_handles_load", -1, [&] {
+        return engine().load_handles({static_cast<const std::uint8_t*>(input), size}) ? 0 : -1;
+    });
+}
+
+void openrac_sound_heard(uint32_t sound, int32_t volume) {
+    call("openrac_sound_heard", [&] { engine().sounds().set_heard(sound, volume); });
+}
+
+void openrac_sound_set_playback_mode(int32_t mode) {
+    // The first two libraries leave both tones and recordings as they are.
+    if (asked().game.library == openrac::taunter::LibraryVersion::Third) {
+        call("openrac_sound_set_playback_mode", [&] { engine().sounds().set_mono(mode == 1); });
+    }
+}
+
+void openrac_sound_stop_groups(uint32_t mask) {
+    call("openrac_sound_stop_groups", [&] { engine().sounds().stop_groups(mask); });
+}
+
 uint32_t openrac_sound_play(
     uint32_t bank, int32_t sound, int32_t volume, int32_t pan, int32_t pitch_mod, int32_t pitch_bend
 ) {

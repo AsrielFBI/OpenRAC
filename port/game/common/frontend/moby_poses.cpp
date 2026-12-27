@@ -24,6 +24,7 @@
 #include "game/common/frontend/moby_reader.h"
 #include "game/common/frontend/view_mobys.h"
 #include "game/common/moby_proc.h"
+#include "openrac/game_host.h"
 #include "polaris/features/scene/moby_pose.h"
 #include "polaris/features/scene/visual_frame.h"
 
@@ -68,7 +69,9 @@ MobyReader::MobyReader(
       m_state(state),
       m_texture_mobys(texture_mobys),
       m_pass(pass),
-      m_animate_sleeping(!settings::get().original_active_distance),
+      m_animate_sleeping(
+          !settings::get().original_active_distance && !g->render.profile->moby_built_joints()
+      ),
       m_replacements(mods::moby_visuals()),
       m_view_states(g->view_states),
       m_free_camera(debug_overlay::free_camera_drawn()),
@@ -249,6 +252,11 @@ void MobyReader::sort_own_cameras() {
                 : own_camera_layer(
                       camera.tan_half_fov_x, zoom, m_frame_focal[0] > 0.0f, m_pass.under_menu
                   );
+
+        // A model over the menu's finished 2D is drawn at its place there.
+        if (camera.model_window) {
+            layer = OwnCameraLayer::Screen;
+        }
 
         // A moby first drawn this tick, which the list (a tick behind) does not show yet: not
         // in the world this frame. Its layer is known from the next list. Placed in the world,
@@ -476,14 +484,22 @@ void MobyReader::fade_by_distance(DrawnMoby& d) {
 // The freecam flies away from the game's camera, whose depth and sides it is not: a moby behind
 // Ratchet is in its view. Kept by its draw distance from the game's camera in any direction, the
 // window's own view of the freecam culls the rest. A class in the game's draw distance exceptions
-// (port/game/<game>/draw_distance.tsv) keeps the game's own draw distance at every Draw distance.
+// (port/game/<game>/draw_distance.tsv) keeps the game's own draw distance at every Draw distance, and
+// so does a moby the game keeps in store away from the world.
 std::optional<std::uint8_t> MobyReader::fade_from(
     const DrawnMoby& d, const host::GameState& seen, std::optional<host::GameState>& kept
 ) const {
     const host::GameState* view = &seen;
 
-    // A class that keeps the game's draw distance is tested at scale 1.
-    if (seen.moby_view && g->render.profile->keeps_game_draw_distance(d.moby.class_id)) {
+    const auto& at = d.moby.matrix;
+    const auto& profile = *g->render.profile;
+
+    // A class or a place that keeps the game's draw distance is tested at scale 1.
+    if (seen.moby_view
+        && (profile.keeps_game_draw_distance(d.moby.class_id)
+            || profile.keeps_game_draw_distance_at(
+                openrac_game_loaded_level(), {at[12], at[13], at[14]}
+            ))) {
         // The copy at the game's draw distance is made once a tick.
         if (!kept) {
             kept = seen;
@@ -581,6 +597,16 @@ void MobyReader::pose_replacement(DrawnMoby& d) {
         const auto& pose = model.preview_poses[g->index % model.preview_poses.size()];
 
         add_palette(d.instance, pose);
+    } else if (d.mod_model == nullptr && d.replacement == nullptr && model.joints == 0) {
+        // A frame made for a 4:3 picture, its sides moved out to a wider one's.
+        const auto parts =
+            g->render.profile->parts_in_wide_picture(d.moby.class_id, openrac_game_picture_wider());
+
+        if (!parts.empty()) {
+            add_palette(d.instance, parts);
+            d.joints = static_cast<int>(parts.size());
+            d.replacement_pose = true;  // not the game's (queue_pose)
+        }
     }
 }
 

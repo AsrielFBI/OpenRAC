@@ -177,7 +177,7 @@ unsigned int openrac_lib___fixunsdfsi(double d) {
     return (unsigned int)d;
 }
 
-/* __truncdfsf2: a double to a float, rounded to nearest. */
+/* __truncdfsf2: a double to a float in the host's rounding mode. */
 float openrac_lib___truncdfsf2(double d) {
     return openrac_ps2_dtof(d);
 }

@@ -36,6 +36,7 @@
 #include "taunter/control/later_log.h"
 #include "taunter/control/lent_objects.h"
 #include "taunter/control/loaded_bank.h"
+#include "taunter/control/snapshot.h"
 
 namespace openrac::taunter {
 
@@ -105,6 +106,14 @@ public:
     void set_unheard(UnheardFrames unheard, void* user);
     // Once a tick: reads the events, frees what the mixer is done with, and sends what waits.
     void tick();
+
+    // The bank files stay valid while their banks are loaded. Restore makes new banks before
+    // releasing any that the snapshot may refer to.
+    [[nodiscard]] Snapshot snapshot() const;
+    bool restore(
+        const Snapshot& saved,
+        const std::function<std::unique_ptr<LoadedBank>(std::span<const std::uint8_t>)>& make_bank
+    );
 
     // Writes the banks, the handles and the volumes to `output` (snapshot.h). Returns false when they
     // do not fit.

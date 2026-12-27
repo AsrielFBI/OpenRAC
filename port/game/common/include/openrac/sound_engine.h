@@ -56,6 +56,10 @@ void openrac_sound_set_ducker(
 void openrac_sound_stop(uint32_t sound);
 void openrac_sound_stop_all(void);
 void openrac_sound_set_master_volume(int32_t group, int32_t volume);
+/* Deadlocked's snd_SetPlaybackMode. Mode 1 plays both sides in mono. */
+void openrac_sound_set_playback_mode(int32_t mode);
+/* Ends the sounds and streams of the groups in `mask` (command 0x61). */
+void openrac_sound_stop_groups(uint32_t mask);
 void openrac_sound_pause_groups(uint32_t mask);
 void openrac_sound_continue_groups(uint32_t mask);
 /* A gain of the port's own on the streams of volume group `group` (0 to 1; a mod's scene ducking
@@ -198,6 +202,18 @@ void openrac_sound_stop_readers(void);
 size_t openrac_sound_snapshot_size(void);
 int openrac_sound_snapshot_save(void* output, size_t capacity);
 int openrac_sound_snapshot_load(const void* input, size_t size);
+
+/* Two programs that play one game in step (rac4's campaign online) must give the game the same answers
+ * about its sounds. `save` writes the handles in use and the next ones, with a checksum of each loaded
+ * bank; `load` gives this program's own banks those handles. Both programs load it, the one that saved it
+ * too: it stops every sound and stream. `save` returns the size, 0 when `capacity` is too small (4 KB
+ * hold the banks of any level); `load` -1, with nothing changed, when a bank is not loaded here. */
+size_t openrac_sound_handles_save(void* output, size_t capacity);
+int openrac_sound_handles_load(const void* input, size_t size);
+
+/* How loud a playing sound is heard here (0 to 1024), whatever volume the game gives it: a co-op game
+ * online has one simulation, but each player hears it from his own hero. -1: as the game says. */
+void openrac_sound_heard(uint32_t sound, int32_t volume);
 
 #ifdef __cplusplus
 }

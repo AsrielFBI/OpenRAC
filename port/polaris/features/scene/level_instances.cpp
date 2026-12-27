@@ -258,10 +258,23 @@ bool LevelScene::same_palette(
     );
 }
 
-// Returns the key build_groups groups `instance` by: its class model, its blend and whether it
-// is a gameplay subject and casts the hero's shadow.
+// Returns whether matrix `m` mirrors what it places: its axes' triple product is negative.
+bool LevelScene::mirrors(const Mat4& m) {
+    const Vec3 x{m[0], m[1], m[2]};
+    const Vec3 y{m[4], m[5], m[6]};
+    const Vec3 z{m[8], m[9], m[10]};
+
+    return renderer::dot(x, renderer::cross(y, z)) < 0.0f;
+}
+
+// Returns the key build_groups groups `instance` by: its class model, its blend, whether it
+// is a gameplay subject and casts the hero's shadow, and which of its faces are left out.
 std::uint32_t LevelScene::group_key(const Instance& instance) {
-    return instance.model << 6 | (instance.floats_on_water ? 32u : 0u)
+    // A front-only instance's other bit: its matrix mirrors, which turns its faces round.
+    const std::uint32_t sides =
+        instance.front_only ? (mirrors(instance.matrix) ? 128u | 64u : 64u) : 0u;
+
+    return instance.model << 8 | sides | (instance.floats_on_water ? 32u : 0u)
            | (instance.gameplay_essential ? 16u : 0u)
            | (static_cast<std::uint32_t>(instance.blend & 7) << 1)
            | (instance.hero_shadow_caster ? 1u : 0u);
@@ -560,12 +573,15 @@ void LevelScene::build_groups(Layer layer, const std::vector<Instance>& instance
     // Each list becomes a group: a kept vertex array of the same model, or a new one.
     for (std::size_t i = 0; i < used; ++i) {
         const auto& list = m_grouping[i];
-        DrawGroup g = take_group(layer, list.key >> 6);
+        DrawGroup g = take_group(layer, list.key >> 8);
 
         g.blend = static_cast<int>((list.key >> 1) & 7);
         g.hero_shadow_caster = (list.key & 1) != 0;
         g.gameplay_essential = (list.key & 16) != 0;
         g.floats_on_water = (list.key & 32) != 0;
+        g.cull = (list.key & 64) == 0    ? renderer::gpu::Cull::None
+                 : (list.key & 128) != 0 ? renderer::gpu::Cull::Front
+                                         : renderer::gpu::Cull::Back;
         fill_group(
             g, list.instances, live ? renderer::gpu::Usage::Stream : renderer::gpu::Usage::Static
         );
@@ -710,7 +726,7 @@ void LevelScene::set_variants(const TextureVariants& numbers) {
     // Each texture the game swaps.
     for (std::size_t i = 0; i < m_swaps.size(); ++i) {
         const TextureSwap& swap = m_swaps[i];
-        const int number = numbers[i];
+        const int number = numbers[swap_kind(i)];
 
         // A level without the texture, or a picture it does not have, keeps the one bound.
         if (swap.image < 0 || number < 0

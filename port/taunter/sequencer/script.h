@@ -64,6 +64,7 @@ struct Script {
     std::uint32_t to_run = 0;   // The grains of the option still to run, while picking.
     std::uint32_t to_skip = 0;  // The grains of the other options after it.
 
+    std::int32_t heard = -1;                 // A local volume override. The game's stays in asked.
     Settings asked;                          // What the game, and the pitch grains, ask for.
     Settings waves;                          // What the waves add.
     Settings now;                            // What comes of both: what its voices play at.

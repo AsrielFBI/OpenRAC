@@ -67,6 +67,7 @@ struct Memory {
     int game_mode = -1;           // The game list's tab, -1 for every mode.
     int command = 0;              // The online menu's command last under the selection.
     std::string command_page;     // The same when it opens a page of the server's: its id.
+    std::uint64_t seat = 0;       // The player last under the selection in a game's room.
     std::uint64_t shown_map = 0;  // The game whose map was asked for last.
     std::uint32_t rules = 0;      // The rules on show, how far they were, and since when.
     int rules_state = -1;
@@ -84,6 +85,8 @@ public:
 
     // Opens `screen` over the online menu.
     void open(int screen);
+    // The first screen of the menus, until reset().
+    void begin_at(int screen);
 
     int screen() const {
         return m_screens.empty()               ? OPENRAC_FRONT_CLOSED
@@ -165,6 +168,7 @@ public:
     }
 
 private:
+    int home() const;
     // The screens from this one on are the server's pages, by index.
     static constexpr int kFirstPage = OPENRAC_FRONT_SCREENS;
 
@@ -201,8 +205,10 @@ private:
     std::vector<Popup> m_popups;
     std::deque<openrac_front_command> m_commands;
     Memory m_memory;
+    Frame m_places;  // Of the screen drawn last.
     ServerPages m_pages;
     int m_stage = OPENRAC_FRONT_STAGE_NONE;
+    int m_home = OPENRAC_FRONT_ONLINE;  // The first screen, where this game has it (home()).
     std::uint32_t m_answered = 0;  // The last notice and invitation answered: neither shows again.
     std::uint32_t m_answered_invitation = 0;
     std::uint32_t m_answered_rules = 0;

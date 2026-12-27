@@ -88,6 +88,9 @@ public:
 
     [[nodiscard]] virtual unsigned make_buffer() = 0;
 
+    // Immediate backends check the allocation before recording a draw.
+    [[nodiscard]] virtual bool buffer_filled(unsigned name) const { return name != 0; }
+
     // Makes `buffer` hold `size` bytes: those at `bytes`, or for null what the GPU writes later.
     virtual void write_buffer(
         unsigned buffer, const std::byte* bytes, std::size_t size, Usage usage

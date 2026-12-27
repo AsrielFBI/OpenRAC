@@ -49,6 +49,20 @@ int openrac_game_run(void);
  * hostgen.json says the game provides it ("overlay_hook", in host/). */
 int openrac_game_loaded_overlay(void);
 
+/* The level the loaded program plays: what the world, the mobys, the menus and the mods go by. NULL,
+ * or an answer below 0, for the overlay's own number. Deadlocked's multiplayer maps share one. */
+extern int (*openrac_game_program_level)(void);
+
+static inline int openrac_game_loaded_level(void) {
+    const int overlay = openrac_game_loaded_overlay();
+
+    const int level = overlay != OPENRAC_OVERLAY_EXE && openrac_game_program_level != NULL
+                          ? openrac_game_program_level()
+                          : -1;
+
+    return level >= 0 ? level : overlay;
+}
+
 /* Sets the level program back to `overlay` when a warm save-state is restored (mods.cpp). The game
  * with "overlay_hook" provides it beside openrac_game_loaded_overlay; otherwise it is generated as
  * doing nothing. */
@@ -299,6 +313,7 @@ struct openrac_match_hud {
     /* Live scoreboard, published only by the map's drawing callback. */
     uint32_t score_tick;
     int score_pages, score_step, page_turn;
+    int separate_pages, second_turn; /* A second view may turn its own board independently. */
     int voice, talk, held, waiting;
     int pressed;         /* Any talk control (key, pad button or finger) is down. */
     int permission;      /* 1 requests microphone help, 2 already shown for this denial. */
@@ -363,6 +378,10 @@ struct openrac_online_session {
     /* Secure UDP setup, bind, state echo, state support and running bits, in that order. */
     unsigned (*network)(uint64_t* received, uint64_t* expected);
     size_t (*state_receive)(uint8_t* body, size_t capacity, unsigned* dropped);
+    /* The pads of a campaign online. Returns 0 while UDP may not work: the message then has to go over
+     * TCP, though it may have gone out. A received one has its sender's session in front. */
+    int (*input_send)(const uint8_t* body, size_t size);
+    size_t (*input_receive)(uint8_t* body, size_t capacity);
 
     /* A negotiated game server supplies the available actions for each current session.
      * `trusted`: host for trusted players only (the server checks scores; none go on the wire). */
@@ -432,6 +451,14 @@ const char* openrac_game_quick_phrase(int id, const char* text);
  * the renderer has, pump input, keep the frame rate. Returns the field the
  * console would report (0 or 1, alternating). */
 int openrac_game_vsync(void);
+
+/* Nonzero: from here on each tick mixes its own sound, and the player's device plays that. What the game
+ * asks the sound engine is then answered alike in every game played in step (rac4's campaign online),
+ * whatever the devices are. A sound is heard some 40 ms later. */
+void openrac_game_sound_by_ticks(int on);
+/* Set the next field of ticked audio and return the previous one. A negative field
+ * suspends the mix while a waiting game repeats its picture. */
+int64_t openrac_game_swap_audio_field(int64_t field);
 
 /* Called by the window's frame loop with the frame number, after each vertical blank, when a game
  * installs it (rac1: the direct start into a level, boot.c). */
@@ -584,7 +611,7 @@ typedef struct openrac_front_end {
      * Returns the count written; zero or NULL means no readable shadow rig this frame. */
     unsigned (*hero_shadow_casters)(gaddr* addresses, unsigned capacity);
     /* A word: the game's language (rac1: 0 English, 2 French, 3 German, 4 Spanish, 5 Italian), for
-     * the port's own texts in its menus (options_menu.cpp); 0 for none. */
+     * the port's own texts in its menus (options_menu.cpp); 0: openrac_game_language's. */
     gaddr language;
     /* The mods' pages of the game's own menus (mod_ui.cpp, interface 1.7): the title's main menu
      * page, the Options page (whose frames a first-level page has), the memory card's prompt
@@ -1429,6 +1456,8 @@ int openrac_game_mobys_drawn(gaddr first, int count);
  * coordinates a place in it. */
 #define OPENRAC_QUAD_IMAGE 1u
 #define OPENRAC_QUAD_FRAME_COPY 2u
+/* `fog` and `fog_colour` are filled in, as an openrac_frame_strip's with OPENRAC_STRIP_FOG. */
+#define OPENRAC_QUAD_FOG 4u
 
 /* A quad the game draws in the world (lib/world_quad.h): its corners in world space (x, y, z, w),
  * the strip 0 1 2, 1 2 3; RGBA bytes and texture coordinates (parts of the image across and down)
@@ -1458,6 +1487,8 @@ typedef struct openrac_game_quad {
     /* The moby whose draw callback drew the quad, for hiding the quad with it (photo mode); 0:
      * parent says it, or nothing does. Unlike parent it never moves the quad. */
     uint32_t owner;
+    float fog[4];
+    uint32_t fog_colour;
 } openrac_game_quad;
 
 /* Draws `quad` with the frame's other world quads, in call order. Its image is read now and kept
@@ -1637,6 +1668,13 @@ int openrac_game_play_movie_over(
     void (*overlay)(const uint8_t* rgba, int width, int height, int blanks)
 );
 
+/* As openrac_game_play_movie, keeping its 4:3 picture and closing fade. The player records the
+ * picture, then calls `captions` to draw over it. The count follows the sound as in
+ * openrac_game_play_movie_over, and is zero when the last frame is repeated during the fade. */
+int openrac_game_play_movie_captioned(
+    uint32_t lsn, uint32_t bytes, int channel, int start_skips, void (*captions)(int blanks)
+);
+
 /* The buttons of a pad, in the console's bit order (active low, as the pad
  * library reports them) and its analog values; false if none is connected. */
 /* Ratchet & Clank's blend snapshot: moby `moby`'s current pose (its keys A and B and the blend
@@ -1679,20 +1717,20 @@ int openrac_game_pad(int port, uint16_t* buttons, uint8_t analog[4]);
  * pad library replacements each time the game reads the pad; the window plays them. */
 void openrac_game_set_motors(int port, int small_motor, int large_motor);
 
-/* How many players share the screen now: 1 (as at the start) or 2; any other count is held to
- * those. A game with split screen says it each frame, or when it changes: the same count again
- * costs nothing. Say 2 from the moment the second player joins until they leave, through menus and
+/* How many players share the screen now: 1 (as at the start) or 2, up to 4 in a game with four pad
+ * ports (GameProfile::pad_ports); any other count is held to those. A game with split screen says it each frame, or when it changes: the same count again
+ * costs nothing. Say it from the moment the second player joins until they leave, through menus and
  * loading too, and 1 before leaving for a program that does not say it.
  *
- * While it is 2 each player keeps what they play with: no controller changes ports, one that
+ * While it is 2 or more each player keeps what they play with: no controller changes ports, one that
  * leaves comes back to its player, and with the default settings the keyboard is player 2's while
  * they have no controller (docs/port/CONTROLS.md, section 5). */
 void openrac_game_local_players(int count);
 
-/* What `port`'s player (0 or 1) plays with now, for the game's menus: 0 nothing, 1 a controller, 2
+/* What `port`'s player (0 the first) plays with now, for the game's menus: 0 nothing, 1 a controller, 2
  * the keyboard, 3 the touch screen. The controller's name goes to `name`, UTF-8, cut to `size`
  * bytes with its end, and an empty text for the others; `name` may be null. 0 without a window.
- * Player 2's keyboard counts only while openrac_game_local_players has said 2, unless the player
+ * Player 2's keyboard counts only while openrac_game_local_players has said 2 or more, unless the player
  * chose it. */
 int openrac_game_player_input(int port, char* name, int size);
 
