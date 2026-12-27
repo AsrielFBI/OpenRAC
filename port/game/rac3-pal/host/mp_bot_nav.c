@@ -5,7 +5,7 @@
  * node for each floor found in it. From a node the eight cells around are tried: a ray down finds
  * the floor there, and level rays at the body's height say whether the way is open. A floor a
  * little higher is walked to, a higher one is jumped to, a lower one is dropped to, which is a way
- * in one direction only.
+ * in one direction only. A wall for magneboots, which every hero wears, is walked up.
  *
  * A way is found with A*. A node where bots died or stuck costs more, so the next way goes around
  * it: lava and pits need no list of the map's own. */
@@ -53,6 +53,15 @@
 #define GAP_UP 1.0f
 #define GAP_DOWN 4.0f
 
+/* The highest wall for magneboots that a way goes up, and the steps in which it is felt. */
+#define CLIMB_UP 28.0f
+#define CLIMB_FEEL 0.5f
+/* How straight the way has to go up a steep one: the cosine of the angle beside it. */
+#define CLIMB_STRAIGHT 0.9f
+/* A floor steeper than this throws the hero off, its normal's height (seen in game code:
+ * hero_l39_ground_probe_mp). */
+#define STEEP 0.643f
+
 /* The rays of one tick: many in the first seconds of a map, few after them. */
 #define RAYS_AT_FIRST 500
 #define RAYS_LATER 150
@@ -66,7 +75,7 @@
 /* Fewer nodes than this are a ledge, not a map. */
 #define KEPT_LEAST 1000
 /* The kept file's mark: another number for another struct node or other rules of what a way is. */
-#define KEPT_VERSION 0x4E415602u
+#define KEPT_VERSION 0x4E415603u
 
 /* What a jump, a drop and a bad place add to the way's length, in units. */
 #define JUMP_COST 3.0f
@@ -87,6 +96,7 @@
 /* What a floor can be that takes a life (seen in game code: hero_surface_update_mp), and level 39's
  * height under which a fall does (seen in game code: collision_load). */
 #define MATERIAL_WATER 0
+#define MATERIAL_MAGNET 2 /* what magneboots hold on to */
 #define MATERIAL_LAVA 11
 #define MATERIAL_MUD 13
 #define DEATH_HEIGHT RAC3_LADDR(39, 0x0024BC30u)
@@ -99,9 +109,17 @@ struct node {
     int32_t below;          /* The next node of the same cell, NO_NODE for the last. */
     int32_t to[NEIGHBOURS]; /* The node each way leads to, NO_NODE for none. */
     uint8_t jump;           /* A bit for each way that needs a jump. */
+    uint8_t climb;          /* A bit for each way up a wall for magneboots. */
+    uint8_t magnet;         /* 1 for a floor that magneboots hold on to: nobody jumps there. */
     uint8_t bad;            /* How often a bot came to grief here, BAD_MOST at most. */
     uint8_t link;           /* The pad here, its number in nav.links plus 1, or 0. */
     uint8_t watched;        /* How many turrets reach this place. */
+};
+
+/* What the floor is that was found last. */
+struct footing {
+    int magnet; /* Magneboots hold on to it. */
+    int steep;  /* Without them the hero slides off. */
 };
 
 static const int8_t sides[NEIGHBOURS][2] =
@@ -113,9 +131,10 @@ static struct {
     struct node* nodes;
     int32_t* cells; /* The first node of each cell. */
     int count;
-    int next;       /* The first node whose ways are untried: they are tried in the order found. */
-    int ticks;      /* Since the map was loaded. */
-    int rays;       /* Left in this tick. */
+    int next;  /* The first node whose ways are untried: they are tried in the order found. */
+    int ticks; /* Since the map was loaded. */
+    int rays;  /* Left in this tick. */
+    struct footing footing;
     uint32_t taste; /* The seed of the likes. */
     uint64_t mark;  /* The map's mark, 0 before it is known. */
     int kept;       /* The nodes of the graph that was last read or kept. */
@@ -206,6 +225,11 @@ static int floor_under(float x, float y, float from, float to, float* z) {
         return 0;
     }
 
+    float normal[3];
+
+    mp_ray_normal(normal);
+    nav.footing.magnet = mp_ray_material() == MATERIAL_MAGNET;
+    nav.footing.steep = fabsf(normal[2]) < STEEP;
     *z = hit[2];
 
     return 1;
@@ -295,8 +319,8 @@ static void node_place(int n, float out[3]) {
     out[2] = nav.nodes[n].z;
 }
 
-/* Returns the node of the floor at height `z` in a cell, made when it is new. NO_NODE when the
- * graph is full. */
+/* Returns the node of the floor at height `z` in a cell, which is the one found last, made when it
+ * is new. NO_NODE when the graph is full. */
 static int node_at(int x, int y, float z) {
     int32_t* cell = cell_at(x, y);
 
@@ -323,6 +347,7 @@ static int node_at(int x, int y, float z) {
     memset(made, 0, sizeof *made);
     memset(made->to, 0xFF, sizeof made->to); /* NO_NODE each way. */
     made->z = z;
+    made->magnet = (uint8_t)nav.footing.magnet;
     made->x = (int16_t)x;
     made->y = (int16_t)y;
     made->below = *cell;
@@ -344,6 +369,12 @@ static void link_nodes(int n, int side, int x, int y, float z, int jump) {
                && nav.nodes[to].to[back[side]] == NO_NODE) {
         nav.nodes[to].to[back[side]] = n;
     }
+}
+
+/* Returns 1 when the floor found last is a wall for magneboots, which a jump does not get on to. Rock
+ * as steep mostly has a foothold beside the cell's middle. */
+static int magnet_wall(void) {
+    return nav.footing.steep && nav.footing.magnet;
 }
 
 /* Looks for a floor beyond a gap: the side has none, but a jump from the edge reaches one. */
@@ -368,12 +399,94 @@ static void try_gap(int n, int side) {
         }
 
         /* A floor on the other side makes the gap a jump. */
-        if (floor_under(over[0], over[1], over[2], here[2] - GAP_DOWN, &z)
-            && z - here[2] <= GAP_UP) {
+        if (floor_under(over[0], over[1], over[2], here[2] - GAP_DOWN, &z) && z - here[2] <= GAP_UP
+            && !magnet_wall()) {
             link_nodes(n, side, x, y, z, 1);
             return;
         }
     }
+}
+
+/* What a level ray toward a wall says of it. */
+enum feel {
+    FEEL_OPEN,  /* Nothing is there. */
+    FEEL_BLOCK, /* Something that nobody walks up. */
+    FEEL_MAGNET /* A wall for magneboots, straight ahead, or a slope of the same. */
+};
+
+/* Feels for a wall between `from` and `to` at the height `z`. */
+static enum feel feel_wall(const float from[3], const float to[3], float z) {
+    const float a[3] = {from[0], from[1], z}, b[3] = {to[0], to[1], z};
+    float hit[3], normal[3];
+
+    /* What is outside the map holds nobody. */
+    if (!in_world(a) || !in_world(b)) {
+        return FEEL_BLOCK;
+    }
+
+    nav.rays--;
+
+    /* The ray goes over the wall. */
+    if (!mp_ray_cast(a, b, 0, hit)) {
+        return FEEL_OPEN;
+    }
+
+    /* The boots do not hold on to this. */
+    if (mp_ray_material() != MATERIAL_MAGNET) {
+        return FEEL_BLOCK;
+    }
+
+    mp_ray_normal(normal);
+
+    const float x = b[0] - a[0], y = b[1] - a[1];
+    const float straight = CLIMB_STRAIGHT * hypotf(normal[0], normal[1]) * hypotf(x, y);
+
+    /* A slope is walked in any direction. */
+    return fabsf(normal[2]) >= STEEP || fabsf(normal[0] * x + normal[1] * y) > straight
+               ? FEEL_MAGNET
+               : FEEL_BLOCK;
+}
+
+/* Looks for a wall for magneboots on the side `side` of node `n`, and for the floor at its top.
+ * Returns 1 when the way goes up there. */
+static int try_climb(int n, int side) {
+    const int x = nav.nodes[n].x + sides[side][0], y = nav.nodes[n].y + sides[side][1];
+    float here[3], z;
+
+    node_place(n, here);
+
+    const float there[3] = {((float)x + 0.5f) * CELL_SIDE, ((float)y + 0.5f) * CELL_SIDE, here[2]};
+    float up = here[2] + CLIMB_FEEL;
+
+    /* Most sides have no such wall, which its foot tells. */
+    if (feel_wall(here, there, up) != FEEL_MAGNET) {
+        return 0;
+    }
+
+    /* The boots hold only where the wall goes on, all the way up. */
+    for (up += CLIMB_FEEL; up < here[2] + CLIMB_UP; up += CLIMB_FEEL) {
+        const enum feel feel = feel_wall(here, there, up);
+
+        /* Here they would let go. */
+        if (feel == FEEL_BLOCK) {
+            return 0;
+        }
+
+        /* The ray went over the top. */
+        if (feel == FEEL_OPEN) {
+            break;
+        }
+    }
+
+    /* The top is right under that ray. */
+    if (!floor_under(there[0], there[1], up, up - 2 * CLIMB_FEEL, &z)) {
+        return 0;
+    }
+
+    link_nodes(n, side, x, y, z, 0);
+    nav.nodes[n].climb |= (uint8_t)(1u << side);
+
+    return 1;
 }
 
 /* Tries the way from node `n` to the side `side`. */
@@ -417,11 +530,16 @@ static void try_side(int n, int side) {
         }
     }
 
+    /* A wall for magneboots is walked up, and nobody who stands on such a floor can jump. */
+    if (try_climb(n, side) || nav.nodes[n].magnet) {
+        return;
+    }
+
     const float above[3] = {here[0], here[1], here[2] + JUMP_UP};
 
     /* Then a jump: up first, which a ceiling stops, and over. */
     if (floor_under(middle_x, middle_y, here[2] + JUMP_UP + KNEE_HEIGHT, here[2], &there[2])
-        && there[2] - here[2] <= JUMP_UP && open_at(here, above, KNEE_HEIGHT)) {
+        && there[2] - here[2] <= JUMP_UP && !magnet_wall() && open_at(here, above, KNEE_HEIGHT)) {
         const float over[3] = {middle_x, middle_y, above[2]};
 
         /* What blocks the knees but not the head can be jumped on. */
@@ -881,7 +999,9 @@ static void step_to(const struct node* before, int n, struct mp_nav_point* out) 
     for (int side = 0; side < NEIGHBOURS; side++) {
         /* This side leads there. */
         if (before->to[side] == n) {
-            out->step = before->jump & (1u << side) ? MP_NAV_JUMP : MP_NAV_WALK;
+            out->step = before->jump & (1u << side)    ? MP_NAV_JUMP
+                        : before->climb & (1u << side) ? MP_NAV_CLIMB
+                                                       : MP_NAV_WALK;
             return;
         }
     }

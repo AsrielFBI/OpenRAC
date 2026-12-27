@@ -131,6 +131,8 @@
 #define JUMP_REACH 7.0f
 /* The way has to end this near to its place. */
 #define WAY_MISSES 5.0f
+/* A place this much higher than the end of the way is on top of a wall. */
+#define OVER_WALL 3.2f
 
 /* A bot that moved less than this in the time is stuck. */
 #define STUCK_TICKS 40
@@ -185,8 +187,12 @@ static struct {
     float circle_at[3];
     unsigned circle_since;
 
-    unsigned boots_at;        /* No boots before this tick. */
-    int lost;                 /* No floor leads to the place. */
+    unsigned boots_at; /* No boots before this tick. */
+    int lost;          /* No floor leads to the place. */
+    int nowhere;       /* The last search found no step that leads nearer to it. */
+    gaddr flag_left;   /* A flag that no way led to, left alone for a while. */
+    unsigned flag_left_until;
+    unsigned radar_again;     /* No walk to a foe on the radar before this tick. */
     gaddr given_up[GIVEN_UP]; /* The last things it went for, or could not reach. */
     unsigned given_next;
     gaddr extended; /* The thing that got more time. */
@@ -420,7 +426,7 @@ static void watch_feet(void) {
 
     go.stuck_since = mind.tick;
     go.stuck++;
-    mind.jump = 1;
+    mind.jump = !mind.climb && !mind.held_fast;
 
     /* The jump did not help: this place is no way. */
     if (go.stuck >= 2 && go.at < go.length) {
@@ -506,6 +512,7 @@ static void follow_way(const float place[3]) {
     if (old && mind.tick - go.made > 12) {
         offer_pads();
         go.length = mp_nav_way(mind.at, place, go.way);
+        go.nowhere = mp_nav_grown() && go.length == 0;
         go.at = 0;
         go.made = mind.tick;
         memcpy(go.to, place, sizeof go.to);
@@ -553,6 +560,14 @@ int mind_walk(const float place[3], float near_enough) {
 
     follow_way(place);
 
+    /* The place is on top of a wall that has no way up: whoever runs on only runs into the wall. */
+    if (go.nowhere && go.at >= go.length && place[2] - mind.at[2] > OVER_WALL) {
+        go.lost = 1;
+        go.stuck_since = mind.tick;
+        go.circle_since = mind.tick;
+        return 0;
+    }
+
     const float* next = go.at < go.length ? go.way[go.at].at : place;
     const float x = next[0] - mind.at[0], y = next[1] - mind.at[1];
     const float length = fmaxf(0.01f, hypotf(x, y));
@@ -574,6 +589,9 @@ int mind_walk(const float place[3], float near_enough) {
         mind.jump = 1;
         mind.leap = 1;
     }
+
+    /* Magneboots walk up a wall by themselves, as long as the stick points at it. */
+    mind.climb = go.at < go.length && go.way[go.at].step == MP_NAV_CLIMB;
 
     use_boots();
     watch_feet();
@@ -876,6 +894,11 @@ int mind_spawn_node(void) {
     return best;
 }
 
+/* Returns 1 for a flag that no way led to a moment ago. */
+static int flag_left(gaddr flag) {
+    return flag == go.flag_left && mind.tick < go.flag_left_until;
+}
+
 /* Capture the flag: carry, bring back, steal, or stay with the own flag. */
 static int think_flags(void) {
     const gaddr own = go.flags[mind.team == 1], other = go.flags[mind.team != 1];
@@ -901,7 +924,7 @@ static int think_flags(void) {
 
     /* The own flag lies on the way: whoever is near brings it back; one in a hand is chased. The
      * map screen shows both. */
-    if (mind_distance(home, lies) > 2.0f && (mind.daring < 0.7f || thief < 0)
+    if (mind_distance(home, lies) > 2.0f && !flag_left(own) && (mind.daring < 0.7f || thief < 0)
         && friends_there(lies) < 2 * FRIEND_COST) {
         mind_read_place(variables(other) + FLAG_HOME, place);
 
@@ -928,6 +951,11 @@ static int think_flags(void) {
     /* A node on the way is worth a stop. */
     if (!mind_commits() && think_node(place)) {
         return 1;
+    }
+
+    /* It lies where no way leads. */
+    if (flag_left(other)) {
+        return 0;
     }
 
     set_task(TASK_FETCH, other, place, 1, 3);
@@ -1173,7 +1201,7 @@ static void think(void) {
     float place[3];
 
     /* A player looks at the radar and goes where the foes are. */
-    if (mind_chance() < RADAR_CHANCE && radar(place)) {
+    if (mind.tick >= go.radar_again && mind_chance() < RADAR_CHANCE && radar(place)) {
         set_task(TASK_ROAM, 0, place, 5, 10);
         return;
     }
@@ -1396,11 +1424,23 @@ static void drop_errand(void) {
     }
 }
 
+/* Gives up a flag or a foe that no way leads to, or the next thought would choose it again. */
+static void leave_unreached(void) {
+    /* A flag can be carried on, and a foe walks. */
+    if (mind.task == TASK_ROAM) {
+        go.radar_again = mind.tick + mind_ticks(8, 16);
+    } else if (mind.object == go.flags[0] || mind.object == go.flags[1]) {
+        go.flag_left = mind.object;
+        go.flag_left_until = mind.tick + mind_ticks(8, 16);
+    }
+}
+
 void mind_goal(void) {
     const int due = (mind.tick + 7u * (unsigned)mp_bot_number()) % THINK_EVERY == 0;
 
     /* A thing or a random place out of reach is not worth a second try. */
     if (go.lost && (mind.task == TASK_FETCH || mind.task == TASK_ROAM)) {
+        leave_unreached();
         go.lost = 0;
         mind.task_until = 0;
     }

@@ -3,7 +3,8 @@
  *
  * The bots' graph on a small map of the test's own: a floor cut by a wall and a lava pit, and a
  * plateau that only a jump pad leads to. A way goes around what is in it, the pad opens the
- * plateau, and a kept graph is there at once in the next match. */
+ * plateau, and a kept graph is there at once in the next match. Next to it stand a tower with walls
+ * for magneboots, which a way walks up, one of rock, and a low ledge for magneboots. */
 #undef NDEBUG
 #include <assert.h>
 #include <math.h>
@@ -24,9 +25,12 @@
 #define MEMORY 0x02000000u
 #define MAP 40
 #define MATERIAL_ROCK 1
+#define MATERIAL_MAGNET 2
 #define MATERIAL_LAVA 11
 #define FLOOR 100.0f
 #define PLATEAU 130.0f
+#define TOWER (FLOOR + 10)
+#define LEDGE (FLOOR + 2.5f)
 
 /* The step of a ray on its way through the map. */
 #define RAY_STEP 0.05f
@@ -46,6 +50,10 @@ static const struct {
     {529, 500, 531, 550, FLOOR + 10, MATERIAL_ROCK}, /* the wall, open at its far end */
     {540, 500, 550, 550, FLOOR - 1, MATERIAL_LAVA},  /* the pit */
     {600, 500, 620, 520, PLATEAU, MATERIAL_ROCK},    /* the plateau */
+    {640, 500, 700, 520, FLOOR, MATERIAL_ROCK},      /* the towers' floor */
+    {650, 505, 656, 515, TOWER, MATERIAL_MAGNET},    /* the tower for magneboots */
+    {665, 505, 671, 515, TOWER, MATERIAL_ROCK},      /* the tower of rock */
+    {680, 505, 686, 515, LEDGE, MATERIAL_MAGNET},    /* the ledge for magneboots */
 };
 
 static const float left_of_wall[3] = {510, 505, FLOOR};
@@ -54,6 +62,7 @@ static const float on_plateau[3] = {610, 510, PLATEAU};
 static const float pad_place[3] = {505, 555, FLOOR};
 
 static int last_material;
+static float last_normal[3];
 static uint64_t map_mark = 1;
 static uint8_t* kept;
 static size_t kept_size;
@@ -97,6 +106,11 @@ int mp_ray_cast(const float from[3], const float to[3], int skip, float hit[3]) 
             hit[1] = from[1] + part * y;
             hit[2] = z != 0 ? height : from[2];
 
+            /* A level ray meets a wall, whose face looks back along the longer axis. */
+            last_normal[0] = z == 0 && fabsf(x) >= fabsf(y) ? -copysignf(1, x) : 0;
+            last_normal[1] = z == 0 && fabsf(x) < fabsf(y) ? -copysignf(1, y) : 0;
+            last_normal[2] = z != 0;
+
             return 1;
         }
     }
@@ -106,6 +120,10 @@ int mp_ray_cast(const float from[3], const float to[3], int skip, float hit[3]) 
 
 int mp_ray_material(void) {
     return last_material;
+}
+
+void mp_ray_normal(float out[3]) {
+    memcpy(out, last_normal, sizeof last_normal);
 }
 
 uint64_t mp_ray_map_mark(void) {
@@ -326,6 +344,46 @@ static void test_watch(void) {
     assert(nearest_to(turret.at) == before);
 }
 
+/* Returns where the way from the towers' floor to `to` ends, and counts its climbs and jumps. */
+static float way_up(const float to[3], int* climbs, int* jumps) {
+    static const float foot[3] = {645, 510, FLOOR};
+
+    struct mp_nav_point way[MP_NAV_POINTS];
+
+    /* The towers have no way to the rest of the map. */
+    mp_nav_grow(foot);
+    grow();
+
+    const int length = mp_nav_way(foot, to, way);
+
+    assert(length > 0 && length < MP_NAV_POINTS);
+    *climbs = 0;
+    *jumps = 0;
+
+    /* Each step of the way. */
+    for (int i = 0; i < length; i++) {
+        *climbs += way[i].step == MP_NAV_CLIMB;
+        *jumps += way[i].step == MP_NAV_JUMP;
+    }
+
+    return way[length - 1].at[2];
+}
+
+/* A wall for magneboots is walked up, never jumped up. Rock as high is no way. */
+static void test_climb(void) {
+    static const float on_magnet[3] = {653, 510, TOWER}, on_rock[3] = {668, 510, TOWER};
+    static const float on_ledge[3] = {683, 510, LEDGE};
+
+    int climbs, jumps;
+
+    assert(way_up(on_magnet, &climbs, &jumps) == TOWER);
+    assert(climbs == 1 && jumps == 0);
+    assert(way_up(on_rock, &climbs, &jumps) == FLOOR);
+    assert(climbs == 0 && jumps == 0);
+    assert(way_up(on_ledge, &climbs, &jumps) == LEDGE);
+    assert(climbs == 1 && jumps == 0);
+}
+
 int main(void) {
     openrac_guest_base = calloc(1, MEMORY);
     assert(openrac_guest_base != NULL);
@@ -335,6 +393,7 @@ int main(void) {
     test_kept();
     test_taste();
     test_watch();
+    test_climb();
 
     mp_nav_reset();
     free(kept);

@@ -3,7 +3,8 @@
  *
  * A bot at the wheels of two Siege nodes, on guest memory with a small stand-in for the wheels. It
  * takes a node whose wheel turns, however slowly, and lets go of one that does not. Then one whose
- * way leads through a teleporter: it goes through once, whatever the tick it comes at. */
+ * way leads through a teleporter: it goes through once, whatever the tick it comes at. And one on
+ * top of a wall that no way goes up: it does not run into the wall, and takes the other node. */
 #undef NDEBUG
 #include <assert.h>
 #include <math.h>
@@ -76,6 +77,15 @@ static struct {
     int trips; /* How often it went through. */
     int now, before;
 } trip;
+
+/* The wall under the first node, where it is in the way. */
+#define WALL_X 6.0f
+#define WALL_HEIGHT 20.0f
+
+static struct {
+    int on;
+    int pushes; /* The ticks the bot ran into it. */
+} wall;
 
 /* The mobys: the nodes first, then their wheels. */
 static gaddr moby_of(int index) {
@@ -211,6 +221,11 @@ int mp_nav_way(const float from[3], const float to[3], struct mp_nav_point* out)
 
     memset(out, 0, 2 * sizeof *out);
 
+    /* The way ends at the foot of the wall, where the bot stands. */
+    if (wall.on && to[2] > from[2] + 1) {
+        return 0;
+    }
+
     if (trip.on && upstairs(from)) {
         memcpy(out[length].at, ends[1], sizeof out->at);
         memcpy(out[length].pad, ends[0], sizeof out->pad);
@@ -298,6 +313,12 @@ static void tick(void) {
     if (!holds) {
         mind.at[0] += mind.move[0] * WALK;
         mind.at[1] += mind.move[1] * WALK;
+
+        /* It stops the hero, but the ground beside it leads past. */
+        if (wall.on && mind.goal[2] > mind.at[2] + 1 && mind.at[0] > WALL_X) {
+            mind.at[0] = WALL_X;
+            wall.pushes++;
+        }
     }
 }
 
@@ -470,6 +491,27 @@ static void check_teleporter(unsigned start) {
     trip.on = 0;
 }
 
+/* A node on top of a wall that no way goes up is given up at once. */
+static void check_wall(void) {
+    const float height = WALL_HEIGHT;
+
+    begin(1);
+    wall.on = 1;
+    wall.pushes = 0;
+    mind.at[0] = WALL_X;
+
+    /* The node and its wheel. */
+    for (int moby = 0; moby < 2 * NODES; moby += NODES) {
+        GREF(float, moby_of(moby) + MOBY_POSITION + 8) = height;
+    }
+
+    play(SECONDS(30));
+    assert(wall.pushes < PRESS_TICKS);
+    assert(wheels[0].grabs == 0);
+    assert(*owner_of(1) == 1);
+    wall.on = 0;
+}
+
 int main(void) {
     openrac_guest_base = calloc(1, MEMORY);
     assert(openrac_guest_base != NULL);
@@ -484,6 +526,7 @@ int main(void) {
     check_no_capture();
     check_turned_back();
     check_flees();
+    check_wall();
 
     for (unsigned start = 0; start < PRESS_TICKS; start++) {
         check_teleporter(SECONDS(10) + start);

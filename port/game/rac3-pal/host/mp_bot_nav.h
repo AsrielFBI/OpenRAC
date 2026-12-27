@@ -13,6 +13,7 @@
 enum mp_nav_step {
     MP_NAV_WALK,
     MP_NAV_JUMP,
+    MP_NAV_CLIMB,   /* A walk straight up a wall for magneboots, where nobody can jump. */
     MP_NAV_LEAP,    /* A jump on a jump pad, which throws the player far. */
     MP_NAV_TELEPORT /* A press on a teleporter. */
 };

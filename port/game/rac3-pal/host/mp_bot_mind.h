@@ -169,9 +169,11 @@ struct mind {
     /* What the pad does this tick. */
     float move[2]; /* The way on the ground, its length 0 to 1. */
     int jump, fire, wrench, crouch;
-    int leap;   /* The jump is a step of the way, over a gap or up a ledge. */
-    int charge; /* 1 to start the Charge Boots. */
-    int use;    /* 1 to press the button that uses a thing. */
+    int leap;      /* The jump is a step of the way, over a gap or up a ledge. */
+    int climb;     /* The way goes up a wall for magneboots, where a jump leads nowhere. */
+    int held_fast; /* Magneboots hold the hero to a wall now. */
+    int charge;    /* 1 to start the Charge Boots. */
+    int use;       /* 1 to press the button that uses a thing. */
 };
 
 /* The one bot of this game. */

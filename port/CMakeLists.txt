@@ -989,6 +989,10 @@ endif()
 openrac_add_c_test(rac3_mp_playback NO_STRICT_ALIASING MATH
   SOURCES tests/rac3_mp_playback_test.c game/rac3-pal/host/mp_timeline.c
   INCLUDES tests/rac3_host game/rac3-pal/host game/common/include runtime/include)
+# A bot's view on level ground and on magneboot walls.
+openrac_add_c_test(rac3_mp_bot_aim NO_STRICT_ALIASING MATH
+  SOURCES tests/rac3_mp_bot_aim_test.c game/rac3-pal/host/mp_bot_aim.c
+  INCLUDES tests/rac3_host game/rac3-pal/host game/common/include runtime/include)
 # The bots' ways over a small map of the test's own.
 openrac_add_c_test(rac3_mp_bot_nav NO_STRICT_ALIASING MATH
   SOURCES tests/rac3_mp_bot_nav_test.c game/rac3-pal/host/mp_bot_nav.c

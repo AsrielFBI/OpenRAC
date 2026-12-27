@@ -29,6 +29,7 @@
 
 /* A hero's fields (seen in game code: hero_update_state). */
 #define HERO_POSITION 0xA0u
+#define HERO_MAGNET 0x2D8u /* 16 bits, 1 while magneboots hold the hero to the floor */
 #define HERO_HELD 0x478u
 #define HERO_LOCAL 0x1A14u
 #define HERO_TEAM 0x2548u
@@ -373,8 +374,8 @@ static void keep_off_edges(void) {
         brain.leaps = 0;
     }
 
-    /* Nothing to turn, or nothing to fear. */
-    if ((x == 0 && y == 0) || brain.leaps) {
+    /* Nothing to turn, or nothing to fear: magneboots hold on to a wall. */
+    if ((x == 0 && y == 0) || brain.leaps || mind.climb || mind.held_fast) {
         brain.turn = 0;
         return;
     }
@@ -514,6 +515,8 @@ static void play_tick(int map, uint16_t* buttons, uint8_t analog[4]) {
     mind.move[1] = 0;
     mind.jump = 0;
     mind.leap = 0;
+    mind.climb = 0;
+    mind.held_fast = GREF(int16_t, mind.hero + HERO_MAGNET) == 1;
     mind.use = 0;
     mind.fire = 0;
     mind.wrench = 0;
