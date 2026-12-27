@@ -246,7 +246,7 @@ std::size_t snapshot_size() {
 }
 
 // Returns the number a snapshot of this build is kept under (openrac_api.savestate_format): another
-// for each version and size; 0 where the game has none.
+// for each game, disc, version and size. Returns 0 where the game has none.
 std::uint32_t snapshot_format() {
     const std::uint64_t size = snapshot_size();
 
@@ -255,7 +255,20 @@ std::uint32_t snapshot_format() {
         return 0;
     }
 
-    const std::uint64_t mixed = (size * 0x100000001B3ull) ^ kSnapshotVersion;
+    constexpr std::uint64_t kPrime = 0x100000001B3ull;  // FNV-1a multiplier.
+    std::uint64_t mixed = (size * kPrime) ^ kSnapshotVersion;
+    const std::string_view ids[] = {g_host->game, g_host->version};
+
+    // Mix the same identities the loader compares, separated by a zero byte. The build may vary.
+    for (std::string_view id : ids) {
+        // Treat each byte as unsigned on every host.
+        for (char byte : id) {
+            mixed = (mixed ^ static_cast<unsigned char>(byte)) * kPrime;
+        }
+
+        mixed *= kPrime;
+    }
+
     const auto format = static_cast<std::uint32_t>(mixed ^ (mixed >> 32));
 
     return format != 0 ? format : 1;
@@ -1010,6 +1023,7 @@ void tell_setting_changes() {
             return loaded.get() == mod;
         });
         const auto& declared = mod->manifest.settings;
+
         const auto s = std::find_if(declared.begin(), declared.end(), [&](const Setting& d) {
             return d.key == key;
         });

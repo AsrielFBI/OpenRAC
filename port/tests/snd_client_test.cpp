@@ -6,7 +6,9 @@
 // The values are made up; each check follows from the order the pump is documented to keep
 // (openrac/game_lib.h).
 
+#include <algorithm>
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <vector>
 
@@ -190,6 +192,46 @@ void test_a_savestate_keeps_the_requests() {
     openrac_snd_client_reset();
 }
 
+// A bad count, group index or flag must leave a pending callback alone.
+void test_bad_request_snapshot_keeps_the_callback() {
+    begin();
+    const std::size_t size = openrac_snd_snapshot(nullptr, nullptr);
+    std::vector<int> state(size / sizeof(int));
+    const std::int32_t zero = 0;
+
+    // Each request sends a different group. Before the last four words only its count is set.
+    for (int group = 0; group < 2; ++group) {
+        openrac_snd_request(nullptr, &zero, 1, 0, 0);
+        CHECK(openrac_snd_snapshot(state.data(), nullptr) == size);
+        const auto count = std::find(state.begin(), state.end() - 4, 1);
+
+        CHECK(count != state.end() - 4);
+        *count = 256;
+        CHECK(openrac_snd_snapshot_valid(state.data()));
+        *count = 257;
+        CHECK(!openrac_snd_snapshot_valid(state.data()));
+        *count = -1;
+        CHECK(openrac_snd_snapshot(nullptr, state.data()) == 0);
+    }
+
+    std::fill(state.begin(), state.end(), 0);
+    openrac_snd_request(nullptr, nullptr, 0, kCallback, kArgument);
+
+    // The last four words are filling, answers_out, the disc callback and its pending flag.
+    for (unsigned offset : {4u, 3u, 1u}) {
+        int& field = state[state.size() - offset];
+
+        field = 2;
+        CHECK(!openrac_snd_snapshot_valid(state.data()));
+        field = -1;
+        CHECK(openrac_snd_snapshot(nullptr, state.data()) == 0);
+        field = 0;
+    }
+
+    CHECK(openrac_lib_snd_Pump() == 0);
+    CHECK(g_events == std::vector<Event>({{true, 0, kArgument}}));
+}
+
 }  // namespace
 
 // Keeps what a game asked for.
@@ -215,6 +257,7 @@ int main() {
     test_synchronous_requests_wait_for_callbacks();
     test_empty_requests_and_reset();
     test_a_savestate_keeps_the_requests();
+    test_bad_request_snapshot_keeps_the_callback();
     CHECK(snd_test_rac2_movie_results() == 0);
     test_duckers(snd_test_rac2_ducker);
     test_duckers(snd_test_rac3_ducker);

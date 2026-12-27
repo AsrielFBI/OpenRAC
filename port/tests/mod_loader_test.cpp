@@ -1412,6 +1412,7 @@ std::vector<int> settings_told() {
     std::copy_if(g_records.begin(), g_records.end(), std::back_inserter(told), [](int r) {
         return (r >= 12100 && r < 12200) || r >= 16000;
     });
+
     return told;
 }
 
@@ -4442,8 +4443,56 @@ void test_built_ins_load_without_a_list(const fs::path& plugins) {
     std::array<unsigned char, 8> bytes{};
 
     CHECK(mods::api_for_tests().savestate_size() == 0);
+    CHECK(mods::api_for_tests().savestate_format() == 0);
     CHECK(mods::api_for_tests().savestate_load(bytes.data(), bytes.size()) == -1);
     mods::reset();
+}
+
+// Equal sizes on different discs and games must give distinct, repeatable format numbers.
+void test_snapshot_format(const fs::path& plugins) {
+    mods::Host h = rac2_host(plugins);
+
+    h.purist = true;
+    h.built_ins = {built_in<5>(
+        R"({"format": 2, "id": "test-state", "name": "State", "version": "2.1.0",
+            "games": {"rac2": ["ntsc", "pal"], "rac3": ["ntsc"]}})",
+        "test-state"
+    )};
+    h.capture_savestate_runtime = [](mods::SavestateRuntime*) {
+        return true;
+    };
+    h.restore_savestate_runtime = [](const mods::SavestateRuntime*) {
+    };
+    h.savestate_fits = [](const mods::SavestateRuntime*) {
+        return true;
+    };
+    h.savestate_extra_size = [] {
+        return std::size_t{1};
+    };
+    h.savestate_extra_save = [](void*, std::size_t) {
+        return 0;
+    };
+    h.savestate_extra_load = [](const void*, std::size_t) {
+        return 0;
+    };
+    h.prepare_cold_savestate = [](int) {
+    };
+
+    const auto format = [&](const char* game, const char* disc) {
+        h.game = game;
+        h.version = disc;
+        CHECK(mods::load(h) == "test-state 2.1.0 (built in)");
+        const std::uint32_t id = mods::api_for_tests().savestate_format();
+
+        CHECK(id != 0);
+        mods::reset();
+        return id;
+    };
+    const std::uint32_t first = format("rac2", "ntsc");
+
+    CHECK(first == format("rac2", "ntsc"));
+    CHECK(first != format("rac2", "pal"));
+    CHECK(first != format("rac3", "ntsc"));
 }
 
 // Installs test-a and test-b into `plugins` and registers the function the mods find by name.
@@ -4515,6 +4564,7 @@ void run_the_game_and_list_tests(const fs::path& plugins, const fs::path& dir) {
     test_built_ins_load_before_the_list(plugins);
     test_a_built_in_setting_is_set_and_kept(plugins);
     test_built_ins_load_without_a_list(plugins);
+    test_snapshot_format(plugins);
 }
 
 }  // namespace

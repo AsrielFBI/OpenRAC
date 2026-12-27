@@ -1883,6 +1883,14 @@ size_t rac2_copies_snapshot(void* out, const void* in) {
     /* Loading it: the records are of the load running now if they were of theirs. */
     if (in != NULL) {
         memcpy(&s, in, sizeof s);
+
+        /* A bad count leaves no copies or group lists to follow on this load. */
+        if ((unsigned)s.made.count > COPIES_MAX || s.made.room_used > ROOM_BYTES
+            || s.lists.used > GROUP_ROOM_BYTES) {
+            fprintf(stderr, "[warn] savestate: invalid enemy copy counts, dropping copies\n");
+            memset(&s, 0, sizeof s);
+        }
+
         made = s.made;
         lists = s.lists;
         made.loads = this_load() - (s.of_this_load[0] ? 0u : 1u);

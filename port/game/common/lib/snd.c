@@ -505,6 +505,21 @@ typedef struct {
     int cd_done_pending;
 } RequestSnapshot;
 
+/* Checks the saved records before any of them reach the running game. */
+static int snapshot_valid(const RequestSnapshot* s) {
+    /* The pump indexes both groups and toggles filling with XOR. */
+    return (unsigned)s->filling <= 1 && (unsigned)s->answers_out <= 1
+           && (unsigned)s->cd_done_pending <= 1 && (unsigned)s->groups[0].count <= GROUP_REQUESTS
+           && (unsigned)s->groups[1].count <= GROUP_REQUESTS;
+}
+
+int openrac_snd_snapshot_valid(const void* in) {
+    static RequestSnapshot s; /* too large for the stack */
+
+    memcpy(&s, in, sizeof s);
+    return snapshot_valid(&s);
+}
+
 size_t openrac_snd_snapshot(void* out, const void* in) {
     static RequestSnapshot s; /* too large for the stack */
 
@@ -541,6 +556,11 @@ size_t openrac_snd_snapshot(void* out, const void* in) {
     /* Loading it. */
     if (in != NULL) {
         memcpy(&s, in, sizeof s);
+
+        /* Reject invalid records before using any of them. */
+        if (!snapshot_valid(&s)) {
+            return 0;
+        }
 
         /* Each request gets this program's call of that name back; one it has not answers 0. */
         for (int g = 0; g < 2; ++g) {

@@ -1119,6 +1119,19 @@ static void copy_pvars(void) {
     CHECK(rac2_copy_pvars(big, NULL) == 0);
 }
 
+/* A bad count must drop both the saved and the current copies. */
+static void check_copy_counts(int count, uint32_t room, uint32_t groups, int valid) {
+    static CopiesSnapshot state;
+
+    state.made.count = count;
+    state.made.room_used = room;
+    state.lists.used = groups;
+    CHECK(rac2_copies_snapshot(NULL, &state) == sizeof state);
+    CHECK(made.count == (valid ? count : 0));
+    CHECK(made.room_used == (valid ? room : 0));
+    CHECK(lists.used == (valid ? groups : 0));
+}
+
 /* Makes the guest's memory and runs each check; a failed check stops the program. */
 int main(void) {
     openrac_guest_base = calloc(1, openrac_guest_ram_size);
@@ -1137,6 +1150,11 @@ int main(void) {
     death();
     pool();
     pool_ceiling();
+    check_copy_counts(COPIES_MAX, ROOM_BYTES, GROUP_ROOM_BYTES, 1);
+    check_copy_counts(-1, 0, 0, 0);
+    check_copy_counts(COPIES_MAX + 1, 0, 0, 0);
+    check_copy_counts(1, UINT32_MAX, 0, 0);
+    check_copy_counts(1, 0, GROUP_ROOM_BYTES + 1, 0);
     puts("RAC2 enemy copies: OK");
 
     return 0;

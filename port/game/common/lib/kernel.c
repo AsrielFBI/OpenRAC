@@ -437,6 +437,14 @@ int openrac_game_snapshot_extra_load(const void* in, size_t size) {
         return -1;
     }
 
+    const uint8_t* at = (const uint8_t*)in + sizeof(openrac_game_snapshot_extra);
+
+    /* Check the requests before the sound engine installs its banks. */
+    if (!openrac_snd_snapshot_valid(at)) {
+        openrac_game_warn("savestate: invalid sound request count, group or flag");
+        return -1;
+    }
+
     openrac_game_snapshot_extra* state = malloc(sizeof(*state));
 
     /* No memory for the copy: nothing is loaded. */
@@ -470,7 +478,6 @@ int openrac_game_snapshot_extra_load(const void* in, size_t size) {
     memcpy(sema_limits, state->sema_limits, sizeof(sema_limits));
     memcpy(sema_used, state->sema_used, sizeof(sema_used));
     free(state);
-    const uint8_t* at = (const uint8_t*)in + sizeof(*state);
 
     at += openrac_snd_snapshot(NULL, at);
     openrac_game_snapshot_state(NULL, at);

@@ -284,8 +284,10 @@ void openrac_snd_name_answer(const char* name, OpenracSndAnswer answer_of);
     }
 void openrac_snd_client_reset(void);
 /* The requests taken and not yet called back, for a save-state: writes them to `out` or takes them
- * back from `in` (either may be NULL). Returns their size in bytes, always the same. */
+ * back from `in` (either may be NULL). Returns their size in bytes, or 0 for invalid input. */
 size_t openrac_snd_snapshot(void* out, const void* in);
+/* Checks a request snapshot of that size without changing the pending requests. */
+int openrac_snd_snapshot_valid(const void* in);
 
 /* Whether the memory card is in use: a command whose result the game has not asked for, or a file
  * open. A save-state cannot carry either. */
