@@ -26,7 +26,7 @@
       list.push({
         icon: "device",
         title: "Another device",
-        line: "Scan a code with a device where you're signed in.",
+        line: "Scan a code with the launcher on a device where you're signed in.",
         go: () => void flow.run("pair", "pair"),
       });
     list.push(
@@ -210,8 +210,10 @@
       </div>
       <div class="stack how">
         <ol>
-          <li>On your other device open <b>Profile</b>, then <b>Linked devices</b>.</li>
-          <li>Scan or type this code there within five minutes.</li>
+          <li>Open the <b>launcher</b> on your other device.</li>
+          <li>
+            In <b>Profile</b>, <b>Linked devices</b>, scan or type this code within five minutes.
+          </li>
           <li>Choose a passphrase here and finish.</li>
         </ol>
         {@render localPass()}
@@ -263,6 +265,7 @@
   /* The code beside its steps, or over them where the window is narrow. */
   .pair {
     display: grid;
+    align-items: start;
     gap: 16px 20px;
     grid-template-columns: minmax(0, 200px) minmax(0, 1fr);
   }

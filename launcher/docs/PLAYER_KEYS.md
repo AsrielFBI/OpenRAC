@@ -22,6 +22,7 @@ on the game page or in Settings under General.
    **I have a player** and **Another device**. On the first one open
    **Profile** and **Linked devices**. Scan the QR code, choose a local photo or type the code.
    Compare the code on both screens before approving within five minutes.
+   The code works only in the launcher, not on the website or in a camera app.
    A scan fills the field only. Finish linking on the second device and
    choose its own local passphrase.
 
