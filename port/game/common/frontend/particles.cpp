@@ -315,6 +315,22 @@ void sky_sprite_quads(const host::GameState& state) {
     g->sky_sprites.clear();
 }
 
+namespace {
+
+// Whether `address` is in the port's own region of game memory (GUEST_PORT), which is not part of
+// the console's RAM and must not be wrapped into it.
+bool in_port_region(std::uint32_t address) {
+    return address >= GUEST_PORT && address - GUEST_PORT < GUEST_PORT_SIZE;
+}
+
+// A particle texture's address as the frame keeps it. In game memory: 32 MiB, or more for a level
+// mounted in expanded memory; the size is a power of two, so the mask wraps the address into it.
+std::uint32_t texture_address(std::uint32_t address) {
+    return in_port_region(address) ? address : address & (openrac_guest_ram_size - 1);
+}
+
+}  // namespace
+
 // NOLINTNEXTLINE(readability-function-size): six parameters, declared in frontend.h for game_host.cpp
 void particle(
     std::span<const std::uint8_t> ram,
@@ -336,16 +352,35 @@ void particle(
     }
 
     p.attachment = g->render.profile->particle_attachment(p.record);
-    // In game memory: 32 MiB, or more for a level mounted in expanded memory.
-    // The size is a power of two, so this mask wraps the address into memory.
-    p.pixels = pixels & (openrac_guest_ram_size - 1);
-    p.clut = clut & (openrac_guest_ram_size - 1);
+    p.pixels = texture_address(pixels);
+    p.clut = texture_address(clut);
     p.log2_side = log2_side;
     p.view = g->recorder.open_view();
     g->particles.push_back(p);
 }
 
 namespace {
+
+// The `size` bytes of a particle texture at game address `address`: in the game memory `ram`, or
+// in the port's region (a mod's registered texture, kept in the port's statics). Empty when they
+// are in neither.
+std::span<const std::uint8_t> texture_bytes(
+    std::span<const std::uint8_t> ram, std::uint32_t address, std::size_t size
+) {
+    if (in_port_region(address)) {
+        if (size > GUEST_PORT_SIZE - (address - GUEST_PORT)) {
+            return {};
+        }
+
+        return {static_cast<const std::uint8_t*>(G(address)), size};
+    }
+
+    if (address == 0 || address + size > ram.size()) {
+        return {};
+    }
+
+    return ram.subspan(address, size);
+}
 
 // A particle texture made for the pool (make_particle_texture).
 struct MadeParticle {
@@ -407,9 +442,11 @@ std::uint32_t particle_texture(
     constexpr std::uint32_t kParticleTextureKey = 0x30000;  // past the sky's (kSkyTextureKey)
     const std::size_t side = std::size_t{1} << log2_side;
 
+    const std::span<const std::uint8_t> indices = texture_bytes(ram, pixels, side * side);
+    const std::span<const std::uint8_t> colours = texture_bytes(ram, clut, 1024);
+
     // No renderer, or texels or a 256-colour CLUT (1024 bytes) that are not in memory.
-    if (!g->render.renderer || pixels == 0 || clut == 0 || pixels + side * side > ram.size()
-        || clut + 1024 > ram.size()) {
+    if (!g->render.renderer || indices.empty() || colours.empty()) {
         return 0;
     }
 
@@ -421,9 +458,6 @@ std::uint32_t particle_texture(
         g->particle_keys = 0;
         g->particle_textures_for = g->render.renderer.get();
     }
-
-    const std::span<const std::uint8_t> indices = ram.subspan(pixels, side * side);
-    const std::span<const std::uint8_t> colours = ram.subspan(clut, 1024);
 
     // The content's id: the texel hash, and the CLUT's mixed by the golden ratio constant.
     const std::uint64_t id =
