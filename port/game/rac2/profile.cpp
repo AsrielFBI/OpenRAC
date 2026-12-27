@@ -801,15 +801,30 @@ public:
     [[nodiscard]] std::uint32_t particle_attachment(
         std::span<const std::uint8_t> record
     ) const override {
+        // Too short to be a particle's record: no anchor.
+        if (record.size() < 0x40) {
+            return 0;
+        }
+
+        // Where the record keeps its owner.
+        std::size_t owner_at = 0;
+
         // Type 62, subtype 2 uses owner +0x24 and world offset +0x30; +0x23 applies an optional warp
         // (seen in game code: func_002C37E0 and func_002C36D0).
-        if (record.size() < 0x40 || record[0] != 62 || record[0x22] != 2 || record[0x23] != 0) {
+        if (record[0] == 62 && record[0x22] == 2 && record[0x23] == 0) {
+            owner_at = 0x24;
+        } else if (record[0] == 74) {
+            // A hoverbike's flame, among others: put back at its owner (+0x2C) plus an offset every
+            // tick (func_002C4D18), so between ticks it must move with the owner too. A new one, or
+            // one in another's slot, was drawn up to a tick ahead of the bike.
+            owner_at = 0x2C;
+        } else {
             return 0;
         }
 
         std::uint32_t owner = 0;
 
-        std::memcpy(&owner, record.data() + 0x24, sizeof(owner));
+        std::memcpy(&owner, record.data() + owner_at, sizeof(owner));
 
         // A complete moby must fit in the game's 32 MiB RAM, including its 0x100-byte record.
         if (owner > 0x01FFFF00u) {

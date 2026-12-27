@@ -196,6 +196,30 @@ void test_nanotech_sparks_name_their_position_anchor() {
     CHECK(profile.particle_attachment({}) == 0);
 }
 
+// A particle put at its owner every tick (type 74: a hoverbike's flames) names it at +0x2C.
+void test_flames_name_their_position_anchor() {
+    std::array<std::uint8_t, 0x40> record{};
+    std::uint32_t owner = 0x100;
+
+    record[0] = 74;
+    std::memcpy(record.data() + 0x2C, &owner, sizeof(owner));
+
+    // The particle update's layout is shared by all three releases.
+    for (const std::string_view game : {"rac2-ntsc", "rac2-ntsc2", "rac2-pal"}) {
+        CHECK(host::game_profile(game).particle_attachment(record) == owner);
+    }
+
+    // An owner outside game memory, or another type, gives no anchor.
+    const host::GameProfile& profile = host::game_profile("rac2-ntsc");
+
+    record[0] = 73;
+    CHECK(profile.particle_attachment(record) == 0);
+    record[0] = 74;
+    owner = 0xFFFFFFFFu;
+    std::memcpy(record.data() + 0x2C, &owner, sizeof(owner));
+    CHECK(profile.particle_attachment(record) == 0);
+}
+
 // The vendor's moby record the bangle tests use: the ammo preview's class at +0xAA, scaled by 1.
 constexpr std::uint32_t kVendorMoby = 0x100;
 constexpr std::int16_t kAmmoPreview = 3291;
@@ -442,6 +466,7 @@ int main() {
     test_nanotech_keeps_its_position_without_a_mesh();
     test_extra_moby_keeps_its_bangles();
     test_nanotech_sparks_name_their_position_anchor();
+    test_flames_name_their_position_anchor();
     reads_each_programs_view();
     culls_past_the_distance_and_the_cap();
     test_view_context_is_read_within_its_ranges();
