@@ -2202,6 +2202,18 @@ gaddr rac3_mp_wide_remote_heroes(int past) {
     return past ? wide_extension(WIDE_MAP_PLYS) : wide_base(WIDE_MAP_PLYS);
 }
 
+const float* rac3_mp_wide_shadow_directions(int* slots) {
+    /* A room of eight, or a program that is no map, has only the game's table. */
+    if (wide_slots <= WIDE_GAME || program_row() < 0) {
+        *slots = 0;
+        return NULL;
+    }
+
+    *slots = wide_slots;
+
+    return (const float*)G(wide_extension(WIDE_SLOT_VECTOR));
+}
+
 /* Returns settings slot `slot`'s hero struct in the program loaded now (0: none, or no such slot;
  * test-only readers such as mp_probe.c). */
 gaddr rac3_mp_wide_hero(int slot) {

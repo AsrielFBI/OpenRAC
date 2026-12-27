@@ -217,6 +217,10 @@ private:
     void add_material(DrawnMoby& d) const;
     // Marks what casts the hero's shadow.
     void mark_casters(DrawnMoby& d) const;
+    // Returns the shadow a moby casts this tick; in split screen, that of the view it is strongest in.
+    [[nodiscard]] scene::MobyShadowState shadow_state(
+        const DrawnMoby& d, std::uint32_t directions
+    ) const;
     // Reads the shadow of a moby other than the hero.
     void cast_shadow(const DrawnMoby& d);
     // Reads the hero's shadow.

@@ -689,6 +689,9 @@ void pull_turret_guns(float wider, std::span<assets::rac1::JointMatrix> pose) {
 
 // The scene of the loading screen the game chose, 0 to kShipScene (host/tools.c).
 extern "C" int rac3_loading_scene(void);
+
+// The players' shadow directions in a room past eight players (host/mp_wide.h).
+extern "C" const float* rac3_mp_wide_shadow_directions(int* slots);
 constexpr int kShipScene = 5;
 
 // His ship's paint job: texture_slot_load (frontbin func_00398C80, Veldin's 0x00425E10) loads paint
@@ -923,6 +926,28 @@ public:
     }
 
     [[nodiscard]] bool shadow_slab_on_up_axis() const override { return true; }
+
+    // The multiplayer maps' table has a direction for each player too, which a room past eight
+    // players keeps in the port's tables (host/mp_wide.c).
+    [[nodiscard]] scene::MobyShadowSlab moby_shadow_slab() const override {
+        // A single-player level's table has the four alone.
+        if (!multiplayer()) {
+            return scene::kRac2ShadowSlab;
+        }
+
+        scene::MobyShadowSlab slab = scene::kRac3MultiplayerShadowSlab;
+        int slots = 0;
+        const float* own = rac3_mp_wide_shadow_directions(&slots);
+
+        // A wide room's rows.
+        if (own != nullptr) {
+            slab.player_directions = {
+                reinterpret_cast<const std::array<float, 4>*>(own), static_cast<std::size_t>(slots)
+            };
+        }
+
+        return slab;
+    }
 
     // The light bank MobyProc sends to the scratchpad (toSPR, 0x50 quadwords: 16 directional sets,
     // then 8 point lights), Going Commando's D_001C2740 (21c7d4f03): filled from the gameplay file

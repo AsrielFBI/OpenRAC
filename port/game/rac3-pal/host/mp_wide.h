@@ -82,6 +82,11 @@ int rac3_mp_wide_mode_copy(uint32_t offset, int first, int count, uint8_t* bytes
 gaddr rac3_mp_wide_hero(int slot);
 gaddr rac3_mp_wide_net_player(int slot);
 
+/* The directions the players' shadows are cast along, one vector of four floats a slot, where a room
+ * wider than eight keeps them all (hero_shadow_update_mp's, func_L39_0063F0C8), and in `slots` how
+ * many. NULL in a room of eight, whose directions stay in the game's own table. */
+const float* rac3_mp_wide_shadow_directions(int* slots);
+
 /* A player's place to spawn (the wrap of each map's func_L39_00671448, `game`): the game stands a
  * team's players in one line, which past 8 runs off the land. Slots 8-23 take the places of 0-7 in
  * rows before and behind it, where `line` (the map's coll_line) finds ground at that height. */

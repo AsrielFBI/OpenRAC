@@ -257,6 +257,21 @@ static void check_programs(void) {
     rac3_mp_wide_program_reset(overlay);
 }
 
+/* The players' shadow directions: the game's own in a room of eight, all the port's in a wider one,
+ * where hero_shadow_update_mp's table (the program's D_L39_002935E0) goes whole. */
+static void check_shadow_directions(void) {
+    int slots = -1;
+
+    rac3_mp_wide_set_slots(8);
+    CHECK(rac3_mp_wide_shadow_directions(&slots) == NULL && slots == 0);
+    rac3_mp_wide_set_slots(24);
+
+    const float* own = rac3_mp_wide_shadow_directions(&slots);
+
+    CHECK(slots == 24);
+    CHECK(own == (const float*)G(rac3_mp_wide_address(0x002935E0u, WIDE_SLOT_VECTOR)));
+}
+
 /* A match that plays on offline (func_L39_005FBF18) keeps a local player of slot 9: its NetPlayer,
  * profile byte and settings, and the room's width until a program other than level 39 loads. */
 static void check_offline(void) {
@@ -1007,6 +1022,7 @@ int main(int argc, char** argv) {
     check_hud();
     test_team_colors();
     check_programs();
+    check_shadow_directions();
     check_weapon_buffers();
     check_ids();
     check_offline();

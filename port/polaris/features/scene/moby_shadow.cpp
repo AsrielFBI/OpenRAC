@@ -17,6 +17,9 @@
 namespace openrac::scene {
 namespace {
 
+// The rows of a direction table that any moby can use; a player's own come after them.
+constexpr std::uint32_t kSharedDirections = 4;
+
 // Returns the value of type T at `at` in `ram`, or a zero one when it does not fit in RAM.
 template <typename T>
 T read_ram(std::span<const std::uint8_t> ram, std::uint32_t at) {
@@ -88,11 +91,12 @@ std::array<float, 2> clip_heights(
 }
 
 // Returns the cast direction a shadow of `index` takes on the axis path: down the moby's `up`
-// axis for a negative index, the entry of the four-direction table at `directions` for 0 to 3.
-// Empty for any other index, or a table that does not fit in RAM.
+// axis for a negative index, else that row of `slab`'s table of directions at `directions`, or of the
+// port's own rows. Empty for an index past the table, or a table that does not fit in RAM.
 std::optional<renderer::Vec3> axis_direction(
     std::span<const std::uint8_t> ram,
     std::uint32_t directions,
+    const MobyShadowSlab& slab,
     std::int8_t index,
     renderer::Vec3 up
 ) {
@@ -101,12 +105,29 @@ std::optional<renderer::Vec3> axis_direction(
         return renderer::Vec3{-up[0], -up[1], -up[2]};
     }
 
-    // Indices 0 to 3 pick one of the four shadow directions, 16 bytes each.
-    if (index < 4 && directions <= ram.size() && ram.size() - directions >= 64) {
-        return read_ram<renderer::Vec3>(ram, directions + index * 16);
+    const auto row = static_cast<std::uint32_t>(index);
+
+    // The players' rows, where the port keeps them.
+    if (row >= kSharedDirections && !slab.player_directions.empty()) {
+        const std::uint32_t player = row - kSharedDirections;
+
+        // A row past the room's players has no direction.
+        if (player >= slab.player_directions.size()) {
+            return std::nullopt;
+        }
+
+        const auto& own = slab.player_directions[player];
+
+        return renderer::Vec3{own[0], own[1], own[2]};
     }
 
-    // Any other index, or a table that does not fit in RAM, casts no shadow.
+    // Any other index picks one of the shadow directions, 16 bytes each.
+    if (row < slab.direction_count && directions <= ram.size()
+        && ram.size() - directions >= slab.direction_count * 16) {
+        return read_ram<renderer::Vec3>(ram, directions + row * 16);
+    }
+
+    // An index past the table, or a table that does not fit in RAM, casts no shadow.
     return std::nullopt;
 }
 
@@ -311,7 +332,7 @@ MobyShadowState moby_shadow_state_on_axis(
         return state;
     }
 
-    const auto picked = axis_direction(ram, directions, index, up);
+    const auto picked = axis_direction(ram, directions, slab, index, up);
 
     // An index with no direction casts no shadow.
     if (!picked) {

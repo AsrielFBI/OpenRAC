@@ -538,7 +538,7 @@ public:
     // rooms that hang in the sky of another place. None for a game without such pieces.
     [[nodiscard]] virtual std::span<const NearTerrain> near_terrain() const { return {}; }
 
-    // Returns the executable's address of the four shadow directions the hero's shadow is cast
+    // Returns the executable's address of the shadow directions the hero's shadow is cast
     // along (relocated to the loaded program's copy when read); 0 for a game without them.
     [[nodiscard]] virtual std::uint32_t shadow_directions() const { return 0; }
 

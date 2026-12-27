@@ -345,6 +345,46 @@ void MobyReader::mark_casters(DrawnMoby& d) const {
     d.instance.hero = owned_by_hero || d.instance.hero_shadow_anchor;
 }
 
+scene::MobyShadowState MobyReader::shadow_state(
+    const DrawnMoby& d, std::uint32_t directions
+) const {
+    const host::GameProfile& profile = *g->render.profile;
+
+    // The shadow as the game's MobyProc casts it with the camera of `seen`.
+    const auto cast_from = [&](const host::GameState& seen) {
+        return profile.shadow_slab_on_up_axis()
+                   ? scene::moby_shadow_state_on_axis(
+                         m_ram, d.moby.address, directions, seen.view(), profile.moby_shadow_slab()
+                     )
+                   : scene::moby_shadow_state(m_ram, d.moby.address, directions, seen.view());
+    };
+
+    // One view.
+    if (!m_per_view) {
+        return cast_from(m_state);
+    }
+
+    scene::MobyShadowState strongest;
+
+    // Split screen drawn in one capture: at the strongest fade of its views, as the moby
+    // (fade_by_distance).
+    for (std::uint32_t n = 0; n < renderer::kFrameViews; ++n) {
+        // A view that does not draw the moby casts no shadow of it.
+        if (((m_tested_views & d.drawn_views) >> n & 1u) == 0) {
+            continue;
+        }
+
+        const auto cast = cast_from(*m_view_states[n]);
+
+        // The first view with a shadow, or a view closer to it.
+        if (cast.enabled && cast.scale > strongest.scale) {
+            strongest = cast;
+        }
+    }
+
+    return strongest;
+}
+
 void MobyReader::cast_shadow(const DrawnMoby& d) {
     // Each lit level moby casts its own shadow (moby_light w over 1.5 is UI); the hero's goes
     // here too only where the profile says so, else on its own below.
@@ -353,16 +393,7 @@ void MobyReader::cast_shadow(const DrawnMoby& d) {
         && m_animate && !d.extra && d.instance.moby_light[3] < 1.5f && d.instance.tint[3] > 0.0f) {
         const auto directions = OPENRAC_DATA(g->render.profile->shadow_directions());
 
-        const auto cast =
-            g->render.profile->shadow_slab_on_up_axis()
-                ? scene::moby_shadow_state_on_axis(
-                      m_ram,
-                      d.moby.address,
-                      directions,
-                      m_state.view(),
-                      g->render.profile->moby_shadow_slab()
-                  )
-                : scene::moby_shadow_state(m_ram, d.moby.address, directions, m_state.view());
+        const auto cast = shadow_state(d, directions);
 
         // A moby whose shadow is off this tick casts none.
         if (cast.enabled) {

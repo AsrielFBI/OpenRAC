@@ -19,6 +19,10 @@ namespace {
 // NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): read by the C entry points below, which carry no user pointer (11.4)
 int g_overlay = 0;
 
+// The room's players past eight, and the shadow direction of each; 0 for a room of eight.
+int g_wide_slots = 0;
+constexpr std::array<float, 24 * 4> kWideDirections{};
+
 }  // namespace
 
 // The runtime's program and level-to-level tables, as the test sets them: the level loaded, and a
@@ -27,6 +31,12 @@ int g_overlay = 0;
 // Returns the level the test loaded.
 extern "C" int openrac_guest_overlay(void) {
     return g_overlay;
+}
+
+// The players' shadow directions (host/mp_wide.c): none in a room of eight.
+extern "C" const float* rac3_mp_wide_shadow_directions(int* slots) {
+    *slots = g_wide_slots;
+    return g_wide_slots != 0 ? kWideDirections.data() : nullptr;
 }
 
 // The loading scene playing (host/tools.c): the ship's.
@@ -324,10 +334,18 @@ void casts_going_commandos_shadows() {
     CHECK(profile.shadow_directions() == 0x001E0070u);
     g_overlay = 2;
     CHECK(profile.shadow_directions() == 0x001E0170u);
+    CHECK(profile.moby_shadow_slab().direction_count == 4);
     g_overlay = 39;
     CHECK(profile.shadow_directions() == 0x002935A0u);
     g_overlay = 44;
     CHECK(profile.shadow_directions() == 0x002936A0u);
+    // The maps' table has a row for each of the eight players after the four.
+    CHECK(profile.moby_shadow_slab().direction_count == 12);
+    CHECK(profile.moby_shadow_slab().player_directions.empty());
+    // A room past eight players keeps them in the port's tables.
+    g_wide_slots = 24;
+    CHECK(profile.moby_shadow_slab().player_directions.size() == 24);
+    g_wide_slots = 0;
     g_overlay = 100;
     CHECK(profile.shadow_directions() == 0x001E0070u);
     g_overlay = 0;

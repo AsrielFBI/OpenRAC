@@ -22,6 +22,12 @@ extern "C" int openrac_guest_overlay(void) {
     return -1;
 }
 
+// The players' shadow directions (host/mp_wide.c): a room of eight has none here.
+extern "C" const float* rac3_mp_wide_shadow_directions(int* slots) {
+    *slots = 0;
+    return nullptr;
+}
+
 // The loading scene playing (host/tools.c): the ship's.
 extern "C" int rac3_loading_scene(void) {
     return 5;
