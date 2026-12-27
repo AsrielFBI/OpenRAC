@@ -1109,6 +1109,11 @@ openrac_add_test(held_repeat SOURCES tests/held_repeat_test.cpp INCLUDES .)
 openrac_add_test(script_pause SOURCES tests/script_pause_test.cpp INCLUDES .)
 # Photo mode's Panorama projection (polaris/features/ui/photo_projection.h), pure arithmetic.
 openrac_add_test(photo_projection INCLUDES .)
+# The strips that follow a free camera (frontend/camera_strips.cpp).
+openrac_add_test(camera_strips SOURCES tests/camera_strips_test.cpp
+                 game/common/frontend/camera_strips.cpp game/common/frontend/photo_hide.cpp
+                 INCLUDES . runtime/include game/common/include LIBS openrac_renderer)
+
 # The effects that go with photo mode's hidden mobys (frontend/photo_hide.cpp).
 openrac_add_test(frontend_photo_hide SOURCES tests/frontend_photo_hide_test.cpp
                  game/common/frontend/photo_hide.cpp INCLUDES . LIBS openrac_renderer)

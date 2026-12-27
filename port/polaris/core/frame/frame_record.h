@@ -116,6 +116,8 @@ struct StripVertex {
     std::uint32_t rgba;  // 0xAABBGGRR, 0x80 = 1.0
 };
 
+struct CameraStrips;  // polaris/core/renderer.h
+
 // One world effect strip's record (openrac_frame_strip).
 struct StripRecord {
     std::uint32_t first = 0, count = 0;  // Its vertices in strip_vertices.
@@ -133,6 +135,8 @@ struct StripRecord {
     std::array<float, 4> fog{};    // slope per unit of view depth, offset, lower and upper bound
     bool fog_inverse = false;      // `fog` is an offset and a slope over the view depth
     std::uint32_t fog_colour = 0;  // The fog colour.
+    // What lays it and the strips it shares this with again for a free camera, or null.
+    std::shared_ptr<const CameraStrips> follow;
 };
 
 // How a water surface's textures move (openrac_frame_water_motion): the wave's size and phase, and

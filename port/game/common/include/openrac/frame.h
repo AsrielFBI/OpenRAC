@@ -228,6 +228,36 @@ typedef struct openrac_frame_strip_desc {
  * game's way. */
 int openrac_frame_strip(const openrac_frame_strip_desc* strip);
 
+/* One vertex of a strip as openrac_frame_lay_strips writes it. */
+typedef struct openrac_frame_strip_vertex {
+    float position[3];
+    float st[2];
+    uint32_t rgba;
+} openrac_frame_strip_vertex;
+
+/* Lays strips again for a free camera at `eye` that looks along `forward`: writes the vertices of
+ * all of them, in the order they were recorded, from `data`. 0 when none is seen from there. Called
+ * off the game's thread, while the game may run: it reads nothing but its arguments. */
+typedef int (*openrac_frame_lay_strips)(
+    const void* data,
+    const float eye[3],
+    const float forward[3],
+    openrac_frame_strip_vertex* vertices
+);
+
+/* Strips that a free camera carries with it, and the camera they were recorded for. */
+typedef struct openrac_frame_follow_desc {
+    openrac_frame_lay_strips lay;
+    const void* data; /* copied by the call */
+    size_t size;
+    uint32_t vertices; /* how many the strips have in all */
+    float eye[3], forward[3];
+} openrac_frame_follow_desc;
+
+/* The strips recorded after this are laid again wherever a free camera is drawn from, also while the
+ * game waits and records none; null ends them. */
+void openrac_frame_strips_follow(const openrac_frame_follow_desc* follow);
+
 /* A quad of the 2D layer from the game's data alone (openrac/ui_item.h). 1 when the window draws it
  * natively; 0 (no window): the caller draws the game's way. */
 int openrac_frame_ui_item(const openrac_game_ui_item* item);

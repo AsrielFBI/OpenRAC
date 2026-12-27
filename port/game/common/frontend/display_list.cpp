@@ -388,6 +388,7 @@ struct ListDecoder {
         strip.frame_copy = r.frame_copy;
         strip.second_layer = r.second_layer;
         strip.tested = r.tested;
+        strip.follow = r.follow;
         strip.surface = surface;
         strip.uv_motion = uv_motion;
         // The two layers move by offsets of their own, their waves opposite ways.

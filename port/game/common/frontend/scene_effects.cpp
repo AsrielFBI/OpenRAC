@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "common/env.h"
+#include "game/common/frontend/camera_strips.h"
 #include "game/common/frontend/effect_attachment.h"
 #include "game/common/frontend/geometry.h"
 #include "game/common/frontend/photo_hide.h"
@@ -392,6 +393,31 @@ void hide_photo_effects(SceneFrame& frame) {
     frame.input.strip_vertices = frame.strip_vertices;
 }
 
+// Lays the strips that follow a free camera for the one this frame is drawn with.
+void set_camera_strips(SceneFrame& frame) {
+    const auto strips = frame.input.strips;
+
+    // Only a free camera has any.
+    if (!frame.output.freecam || std::ranges::none_of(strips, [](const auto& strip) {
+            return strip.follow != nullptr;
+        })) {
+        return;
+    }
+
+    const auto& view = frame.input.camera.view;
+    std::vector<renderer::EffectVertex> vertices(
+        frame.input.strip_vertices.begin(), frame.input.strip_vertices.end()
+    );
+
+    // The view's third row is the camera's back axis (DebugCamera::apply).
+    if (lay_camera_strips(
+            strips, vertices, frame.input.camera.position, {-view[2], -view[6], -view[10]}
+        )) {
+        frame.strip_vertices = std::move(vertices);
+        frame.input.strip_vertices = frame.strip_vertices;
+    }
+}
+
 }  // namespace
 
 void set_effects(SceneFrame& frame) {
@@ -408,6 +434,7 @@ void set_effects(SceneFrame& frame) {
         frame.scene.split_motion.move_strips(frame.strip_vertices, frame.output.alpha);
         frame.input.strip_vertices = frame.strip_vertices;
     }
+    set_camera_strips(frame);
     set_effect_quads(frame, attachments);
     hide_photo_effects(frame);
     // OPENRAC_EFFECT_QUADS_OFF: the quads are not in the display list, so the PS2 model check

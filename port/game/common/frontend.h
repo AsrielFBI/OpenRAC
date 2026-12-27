@@ -151,6 +151,8 @@ bool ui_quad(const openrac_game_ui_rect& quad);
 bool texture(std::span<const std::uint8_t> ram, const openrac_frame_texture_desc& texture);
 // openrac_frame_strip: false (nothing recorded) for a value out of range.
 bool strip(std::span<const std::uint8_t> ram, const openrac_frame_strip_desc& strip);
+// openrac_frame_strips_follow: the strips recorded next follow a free camera; null ends them.
+void strips_follow(const openrac_frame_follow_desc* follow);
 // Whether what is recorded is drawn natively (a window).
 bool drawing();
 // Records a flat rectangle (null `rect`: the whole target) in colour `rgba`, blended.

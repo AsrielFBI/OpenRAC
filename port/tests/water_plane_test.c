@@ -12,6 +12,7 @@
 #include <string.h>
 
 #include "game/common/lib/water_plane.h"
+#include "openrac/frame.h"
 #include "openrac/game_host.h"
 #include "openrac/guest.h"
 
@@ -45,11 +46,35 @@ float openrac_game_view_opened(void) {
 }
 
 static int free_camera;
+static const float free_eye[3] = {0, 0, 5}, free_forward[3] = {0, 0, -1};
 
 int openrac_game_free_camera(float eye[3], float forward[3]) {
-    memcpy(eye, (float[3]){0, 0, 5}, 3 * sizeof(float));
-    memcpy(forward, (float[3]){0, 0, -1}, 3 * sizeof(float));
+    memcpy(eye, free_eye, sizeof free_eye);
+    memcpy(forward, free_forward, sizeof free_forward);
     return free_camera;
+}
+
+/* What the strips follow a free camera by, and the vertices of those drawn with it. */
+static openrac_frame_follow_desc follow;
+static int following, follows;
+static openrac_frame_strip_vertex* drawn;
+static uint32_t drawn_count;
+
+void openrac_frame_strips_follow(const openrac_frame_follow_desc* desc) {
+    following = desc != NULL;
+
+    if (desc != NULL) {
+        void* data = malloc(desc->size);
+
+        CHECK(data != NULL);
+        memcpy(data, desc->data, desc->size);
+        follow = *desc;
+        follow.data = data;
+        drawn = calloc(desc->vertices, sizeof *drawn);
+        CHECK(drawn != NULL);
+        drawn_count = 0;
+        ++follows;
+    }
 }
 
 /* The settings in effect, and what the strips came to. */
@@ -90,6 +115,15 @@ static void take(const openrac_strip* strip) {
     for (int i = 0; i < strip->count; ++i) {
         const float* at = (const float*)G(strip->positions + 12u * (gaddr)i);
 
+        if (following) {
+            CHECK(drawn_count < follow.vertices);
+            openrac_frame_strip_vertex* v = &drawn[drawn_count++];
+
+            memcpy(v->position, at, sizeof v->position);
+            memcpy(v->st, G(strip->coordinates + 8u * (gaddr)i), sizeof v->st);
+            v->rgba = GREF(uint32_t, strip->colours + 4u * (gaddr)i);
+        }
+
         CHECK(isfinite(at[0]) && isfinite(at[1]) && isfinite(at[2]));
         side = strips <= 2 ? fmaxf(side, fabsf(at[1])) : side;
         far_x = fmaxf(far_x, at[0]);
@@ -110,6 +144,33 @@ static int draw(const openrac_water_plane* water) {
     low = 1000.0f;
     memset(settings, 0, sizeof settings);
     return openrac_water_plane_draw(water);
+}
+
+/* The free camera's water laid again from what its strips follow it by: from the same place the same
+ * strips, from another the same waves with its own reflection, and none from under the water. */
+static void check_laid_again(void) {
+    openrac_frame_strip_vertex* laid = calloc(follow.vertices, sizeof *laid);
+
+    CHECK(laid != NULL && !following && drawn_count == follow.vertices);
+    CHECK(follow.lay(follow.data, free_eye, free_forward, laid) == 1);
+    CHECK(memcmp(laid, drawn, follow.vertices * sizeof *laid) == 0);
+
+    const float far_eye[3] = {3000, 0, 30}, under[3] = {0, 0, 1};
+    float nearest = 1e9f;
+
+    CHECK(follow.lay(follow.data, far_eye, free_forward, laid) == 1);
+
+    for (uint32_t i = 0; i < follow.vertices; ++i) {
+        const float x = laid[i].position[0] - far_eye[0];
+
+        nearest = fminf(nearest, hypotf(x, laid[i].position[1]));
+        CHECK(laid[i].position[2] >= 1.5f && laid[i].position[2] <= 2.5f);
+        CHECK(isfinite(laid[i].st[0]) && isfinite(laid[i].st[1]));
+    }
+
+    CHECK(nearest < 1.0f);
+    CHECK(follow.lay(follow.data, under, free_forward, laid) == 0);
+    free(laid);
 }
 
 int main(void) {
@@ -173,10 +234,13 @@ int main(void) {
 
     /* From under the water, and looking up, nothing. */
     GREF(float, VIEW + 0x148u) = 1.0f;
-    CHECK(draw(&water) == 0 && begun == 0 && strips == 0);
+    CHECK(draw(&water) == 0 && begun == 0 && strips == 0 && follows == 0);
     /* The free camera is above the surface even when the game's own camera is below. */
     free_camera = 1;
     CHECK(draw(&water) == 1 && strips == 4 * 208 && plains == 4 * 104);
+    check_laid_again();
+    free((void*)follow.data);
+    free(drawn);
     free(openrac_guest_base);
 
     return 0;

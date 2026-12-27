@@ -63,6 +63,10 @@
  * side it turned to: by 7.4 degrees with the stick held over in multiplayer. Each row goes on for 12
  * points past either side, about 9 degrees.
  *
+ * A free camera has four grids, a quarter each, round itself. It moves on while the game waits
+ * (photo mode), so its strips carry what lays them again (lay_water): laid once, the reflection
+ * stayed that of the place it was laid from and the sea ended round that place.
+ *
  * The program's mipmapped surface texture (TEX1 with MIPTBP1/2) is not passed on: its levels are
  * made by the window from the picture (TEX1 asks for them, the effect renderer builds the chain).
  */
@@ -585,28 +589,120 @@ static int grids_around(
     return 1;
 }
 
-/* Fills `points` with the grid's points: each row's, its column step widened with its distance. */
-static void fill_points(
-    const Plane* p, const Grid* grid, const Row* rows, int row_count, Point points[ROWS][COLUMNS]
+/* Fills `points` with one row of the grid, its column step widened with its distance. */
+static void fill_row(const Plane* p, const Grid* grid, const Row* row, Point points[COLUMNS]) {
+    const Vec3 base = add(grid->centre, scale(grid->row_step, row->distance));
+    const Vec3 step = scale(grid->column_step, grid->opening + grid->widen * row->distance);
+
+    const Vec3 first = add(base, scale(step, (float)-SIDE));
+    Swell swell;
+
+    swell_begin(p, first.x, first.y, step, &swell);
+
+    /* From one end of the row to the other, the centre included. */
+    for (int j = -SIDE; j <= SIDE; ++j) {
+        const Vec3 at = add(base, scale(step, (float)j));
+
+        point_at(p, row, &swell, at.x, at.y, &points[j + SIDE]);
+        swell_next(&swell);
+    }
+}
+
+/* The water of one frame, wherever it is seen from. It holds no guest address: a free camera's is
+ * laid again from it while the game waits (lay_water). */
+typedef struct Water {
+    Plane plane;    /* its eye, height, forward, scroll and centre are place_plane's */
+    float level;    /* the plane's own height */
+    float row_unit; /* units between the near rows */
+    float drift[2]; /* how far the surface's texture has scrolled, in units */
+    uint32_t reflection_rgba;
+} Water;
+
+/* Puts the plane of `water` round `centre`, seen from `eye`. */
+static void place_plane(Water* water, Vec3 centre, Vec3 eye) {
+    Plane* p = &water->plane;
+
+    p->centre = centre;
+    p->eye = eye;
+    p->height = centre.z;
+
+    const float su = (-centre.y + water->drift[0]) / p->surface_repeat;
+    const float sv = (centre.x - water->drift[1]) / p->surface_repeat;
+
+    p->scroll[0] = su - floorf(su);
+    p->scroll[1] = sv - floorf(sv);
+}
+
+/* Fills `rows` for a free camera at `eye`. The game's grid begins at the bottom of its view, about
+ * as far away as the camera is high, and the waves fade from there; a free camera's begins below it,
+ * so its rows go as far. */
+static int make_rows_around(Row* rows, const Water* water) {
+    return make_rows(rows, 1.0f + fminf((water->plane.eye.z - water->plane.height) / 50.0f, 1.0f));
+}
+
+/* Writes the strip that joins two rows: the reflection's (`layer` 0) or the surface's (1). Each
+ * column gives two vertices, the nearer row's first, so the strip zigzags between the rows. */
+static void join_rows(
+    const Water* water,
+    const Point* nearer,
+    const Point* farther,
+    int layer,
+    openrac_frame_strip_vertex* out
 ) {
-    /* Near to far. */
-    for (int r = 0; r < row_count; ++r) {
-        const Vec3 base = add(grid->centre, scale(grid->row_step, rows[r].distance));
-        const Vec3 step = scale(grid->column_step, grid->opening + grid->widen * rows[r].distance);
+    /* Across the view, both rows' point at each column. */
+    for (int n = 0; n < STRIP; ++n) {
+        const Point* v = &(n % 2 ? farther : nearer)[n / 2];
 
-        const Vec3 first = add(base, scale(step, (float)-SIDE));
-        Swell swell;
+        memcpy(out[n].position, v->position, sizeof out[n].position);
+        memcpy(out[n].st, layer ? v->surface_st : v->reflection_st, sizeof out[n].st);
+        out[n].rgba = layer ? v->surface_rgba : water->reflection_rgba;
+    }
+}
 
-        swell_begin(p, first.x, first.y, step, &swell);
+/* Lays a free camera's water (`data`, a Water) for another place of that camera: an
+ * openrac_frame_lay_strips, on the window's thread. The strips are in the order they were drawn. */
+static int lay_water(
+    const void* data,
+    const float eye[3],
+    const float forward[3],
+    openrac_frame_strip_vertex* vertices
+) {
+    Water water;
 
-        /* From one end of the row to the other, the centre included. */
-        for (int j = -SIDE; j <= SIDE; ++j) {
-            const Vec3 at = add(base, scale(step, (float)j));
+    memcpy(&water, data, sizeof water);
 
-            point_at(p, &rows[r], &swell, at.x, at.y, &points[r][j + SIDE]);
-            swell_next(&swell);
+    const Vec3 from = {eye[0], eye[1], eye[2]}, look = {forward[0], forward[1], forward[2]};
+    Grid grids[QUARTERS];
+
+    /* From under the water there is nothing to see of it. */
+    if (!grids_around(from, look, water.level, water.row_unit, grids, &water.plane.forward)) {
+        return 0;
+    }
+
+    place_plane(&water, grids[0].centre, from);
+
+    Row rows[ROWS];
+    const int row_count = make_rows_around(rows, &water);
+
+    /* Every quarter, as openrac_water_plane_draw. */
+    for (int g = 0; g < QUARTERS; ++g) {
+        Point points[2][COLUMNS];
+
+        fill_row(&water.plane, &grids[g], &rows[0], points[0]);
+
+        /* Each pair of rows: the reflection, then the surface over it. */
+        for (int r = 1; r < row_count; ++r) {
+            const Point* nearer = points[(r - 1) % 2];
+            Point* farther = points[r % 2];
+
+            fill_row(&water.plane, &grids[g], &rows[r], farther);
+            join_rows(&water, nearer, farther, 0, vertices);
+            join_rows(&water, nearer, farther, 1, vertices + STRIP);
+            vertices += 2 * STRIP;
         }
     }
+
+    return 1;
 }
 
 /* The texture word of the water's texture `n`, or of the game's white one; none for neither. */
@@ -639,9 +735,10 @@ int openrac_water_plane_draw(const openrac_water_plane* w) {
     }
 
     const uint8_t* pv = G(vars);
-    Plane p;
+    Water water;
+    Plane* p = &water.plane;
 
-    memset(&p, 0, sizeof p);
+    memset(&water, 0, sizeof water);
     const float plane = f32_at(vars + 0x4C);
 
     /* Junk in the plane's height or the level's globals means no water this frame. */
@@ -656,50 +753,46 @@ int openrac_water_plane_draw(const openrac_water_plane* w) {
     const int around = openrac_game_free_camera(&eye.x, &look.x);
 
     /* A free camera can turn all the way round while the game's picture stands. */
-    if (around ? !grids_around(eye, look, plane, w->row_unit, grids, &p.forward)
-               : !frame_grid(w, plane, &grids[0], &p.forward)) {
+    if (around ? !grids_around(eye, look, plane, w->row_unit, grids, &p->forward)
+               : !frame_grid(w, plane, &grids[0], &p->forward)) {
         return 0;
     }
 
-    p.centre = grids[0].centre;
-    p.eye = around ? eye : vec_at(w->view + 0x140);
-    p.height = p.centre.z;
-    p.time = (float)w->frame * kSecondsPerFrame;
-    p.wave_count = read_waves(w->waves, p.waves) ? WAVES : 0;
+    water.level = plane;
+    water.row_unit = w->row_unit;
+    p->time = (float)w->frame * kSecondsPerFrame;
+    p->wave_count = read_waves(w->waves, p->waves) ? WAVES : 0;
     /* A slope factor that is junk leaves the surface unshaded. */
-    p.shade = isfinite(w->shade) ? w->shade : 0.0f;
+    p->shade = isfinite(w->shade) ? w->shade : 0.0f;
 
-    memcpy(p.colour, pv + 0x30, 3);
+    memcpy(p->colour, pv + 0x30, 3);
 
     /* the surface's mapping: one repeat every +0x24 units, scrolled +0x2C units a second towards
      * +0x28 degrees (the callback's 0x130 and 0x134) */
-    p.surface_repeat = f32_at(vars + 0x24);
+    p->surface_repeat = f32_at(vars + 0x24);
 
     /* A repeat near 0 or junk would spread the texture's ST without end; one unit stands in. */
-    if (!(fabsf(p.surface_repeat) > 1e-3f) || !isfinite(p.surface_repeat)) {
-        p.surface_repeat = 1.0f;
+    if (!(fabsf(p->surface_repeat) > 1e-3f) || !isfinite(p->surface_repeat)) {
+        p->surface_repeat = 1.0f;
     }
 
     const float angle = f32_at(vars + 0x28) * (kPi / 180.0f), speed = f32_at(vars + 0x2C);
-    const float drift = isfinite(angle) && isfinite(speed) ? p.time * speed : 0.0f;
-    const float su = (-p.centre.y + drift * sinf(angle)) / p.surface_repeat;
-    const float sv = (p.centre.x - drift * cosf(angle)) / p.surface_repeat;
 
-    p.scroll[0] = su - floorf(su);
-    p.scroll[1] = sv - floorf(sv);
+    /* Junk in either leaves the texture where it is. */
+    if (isfinite(angle) && isfinite(speed)) {
+        water.drift[0] = p->time * speed * sinf(angle);
+        water.drift[1] = p->time * speed * cosf(angle);
+    }
+
+    place_plane(&water, grids[0].centre, around ? eye : vec_at(w->view + 0x140));
 
     const int32_t surface_texture = GREF(int32_t, vars + 0x00);
     const int32_t reflection_texture = GREF(int32_t, vars + 0x04);
 
-    p.halved = surface_texture < 0 && w->white_texture >= 0;
+    p->halved = surface_texture < 0 && w->white_texture >= 0;
 
-    static Row rows[ROWS];
-    /* The game's grid begins at the bottom of its view, about as far away as the camera is high, and
-     * the waves fade from there; a free camera's begins below it, so its rows go as far. */
-    const float high = around ? fminf((eye.z - p.height) / 50.0f, 1.0f) : 0.0f;
-    const int row_count = make_rows(rows, 1.0f + high);
-
-    static Point points[ROWS][COLUMNS];
+    Row rows[ROWS];
+    const int row_count = around ? make_rows_around(rows, &water) : make_rows(rows, 1.0f);
 
     GFRAME(frame, STRIP * (12 + 4 + 8));
     const gaddr positions = frame;
@@ -715,13 +808,13 @@ int openrac_water_plane_draw(const openrac_water_plane* w) {
     const uint64_t reflection_alpha = (uint64_t)pv[0x37] << 32 | 0x64u;
     const uint64_t surface_alpha = (uint64_t)pv[0x33] << 32 | (pv[0x39] ? 0x68u : 0x64u);
 
-    uint32_t reflection_rgba =
+    water.reflection_rgba =
         (uint32_t)pv[0x34] | (uint32_t)pv[0x35] << 8 | (uint32_t)pv[0x36] << 16 | 0x80u << 24;
 
     /* The white texture doubles a colour, so with it in a reflection's place the colour is halved. */
     if (reflection_texture < 0 && w->white_texture >= 0) {
-        reflection_rgba = (uint32_t)(pv[0x34] >> 1) | (uint32_t)(pv[0x35] >> 1) << 8
-                          | (uint32_t)(pv[0x36] >> 1) << 16 | 0x80u << 24;
+        water.reflection_rgba = (uint32_t)(pv[0x34] >> 1) | (uint32_t)(pv[0x35] >> 1) << 8
+                                | (uint32_t)(pv[0x36] >> 1) << 16 | 0x80u << 24;
     }
 
     openrac_strip strip =
@@ -732,12 +825,31 @@ int openrac_water_plane_draw(const openrac_water_plane* w) {
          .flags = OPENRAC_STRIP_LIQUID,
          .image = w->image};
 
+    /* A free camera moves on while the game waits, so the window lays its water again. */
+    if (around) {
+        openrac_frame_strips_follow(&(openrac_frame_follow_desc){
+            .lay = lay_water,
+            .data = &water,
+            .size = sizeof water,
+            .vertices = QUARTERS * (uint32_t)(row_count - 1) * 2u * STRIP,
+            .eye = {eye.x, eye.y, eye.z},
+            .forward = {look.x, look.y, look.z},
+        });
+    }
+
     /* The game's camera has one grid, a free one four. */
     for (int g = 0; g < (around ? QUARTERS : 1); ++g) {
-        fill_points(&p, &grids[g], rows, row_count, points);
+        Point points[2][COLUMNS];
+
+        fill_row(p, &grids[g], &rows[0], points[0]);
 
         /* each pair of rows: the reflection, then the surface over it */
         for (int r = 1; r < row_count; ++r) {
+            const Point* nearer = points[(r - 1) % 2];
+            Point* farther = points[r % 2];
+
+            fill_row(p, &grids[g], &rows[r], farther);
+
             /* The reflection first, then the surface over it. */
             for (int layer = 0; layer < 2; ++layer) {
                 /* Layer 0 is the reflection, layer 1 the surface. */
@@ -747,18 +859,15 @@ int openrac_water_plane_draw(const openrac_water_plane* w) {
                     set_layer(w, surface_tex0, surface_alpha, kTestSurface, kTex1);
                 }
 
-                /* Each column gives two vertices, so the strip zigzags between the two rows. */
-                for (int j = 0; j < COLUMNS; ++j) {
-                    /* The nearer row's point first, then the farther row's. */
-                    for (int side = 0; side < 2; ++side) {
-                        const Point* v = &points[r - 1 + side][j];
-                        const int n = 2 * j + side;
+                openrac_frame_strip_vertex joined[STRIP];
 
-                        memcpy(G(positions + 12u * (gaddr)n), v->position, 12);
-                        memcpy(G(uvs + 8u * (gaddr)n), layer ? v->surface_st : v->reflection_st, 8);
-                        GREF(uint32_t, colours + 4u * (gaddr)n) =
-                            layer ? v->surface_rgba : reflection_rgba;
-                    }
+                join_rows(&water, nearer, farther, layer, joined);
+
+                /* The strip routine takes a vertex's three parts apart. */
+                for (int n = 0; n < STRIP; ++n) {
+                    memcpy(G(positions + 12u * (gaddr)n), joined[n].position, 12);
+                    memcpy(G(uvs + 8u * (gaddr)n), joined[n].st, 8);
+                    GREF(uint32_t, colours + 4u * (gaddr)n) = joined[n].rgba;
                 }
 
                 /* With no texture, and no white one for it, the layer is its colours alone. */
@@ -767,6 +876,11 @@ int openrac_water_plane_draw(const openrac_water_plane* w) {
                 w->strip(&strip);
             }
         }
+    }
+
+    /* The strips after these are not the water's. */
+    if (around) {
+        openrac_frame_strips_follow(NULL);
     }
 
     w->set(GS_TEST_1, w->tests_after);

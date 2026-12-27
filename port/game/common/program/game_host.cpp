@@ -1414,6 +1414,18 @@ int openrac_frame_strip(const openrac_frame_strip_desc* strip) {
     });
 }
 
+void openrac_frame_strips_follow(const openrac_frame_follow_desc* follow) {
+    c_boundary::call("openrac_frame_strips_follow", [&] {
+#ifdef OPENRAC_FRONTEND
+        // Only the window draws with a free camera.
+        if (g_window) {
+            frontend::recorder::strips_follow(follow);
+        }
+#endif
+        (void)follow;
+    });
+}
+
 int openrac_frame_native(void) {
     return c_boundary::call("openrac_frame_native", 0, [&]() -> int {
 #ifdef OPENRAC_FRONTEND

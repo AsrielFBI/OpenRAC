@@ -144,6 +144,16 @@ struct EffectVertex {
     std::uint32_t rgba;  // the chip's bytes, R low (0x80 = 1.0)
 };
 
+// Strips laid round a free camera (openrac_frame_strips_follow), which goes on moving while the game
+// waits: how they are laid again for another place of it. Shared by those strips.
+struct CameraStrips {
+    // Writes the vertices of all the strips, in the order they were recorded, as seen from `eye`
+    // along `forward`. False when none is seen from there. Reads no game memory.
+    std::function<bool(const Vec3& eye, const Vec3& forward, std::span<EffectVertex> vertices)> lay;
+    std::uint32_t vertices = 0;  // How many the strips have in all.
+    Vec3 eye{}, forward{};       // The camera they were recorded for.
+};
+
 // Optional authored UV motion, captured with the draw packet so pauses and delayed frames agree.
 struct EffectUvMotion {
     std::array<float, 2> offset{};  // Offset added to the texture coordinates.
@@ -192,6 +202,8 @@ struct EffectStrip {
     bool cut = false;
     std::array<float, 16> cut_matrix{};
     std::uint64_t owner = 0;  // Split-view callback and argument, not an attachment.
+    // What lays it again for a free camera, or null (StripRecord::follow).
+    std::shared_ptr<const CameraStrips> follow;
 };
 
 // The glow a game adds over a view's finished world (docs/port/SCREEN_EFFECTS.md, The marked glow):

@@ -168,6 +168,11 @@ mobys. `EffectRenderer` draws it with the same state as a world quad
 (`OPENRAC_MATERIAL_MIPMAP` asks for a mip chain made from the image). 0 is returned (the caller draws
 the game's way) without a window, or for a count, material or image out of range.
 
+Strips recorded between `openrac_frame_strips_follow(&desc)` and the same call with null follow a free
+camera: `desc` names a function that lays them again from another eye, and the data it needs (copied).
+While photo mode holds the game no strip is recorded, so the window calls that function for the camera
+it draws with (`frontend/camera_strips.cpp`). The open water of Up Your Arsenal and Deadlocked uses it.
+
 A frame may also come in commands alone, with no anchor and no list (Size Matters and Deadlocked, whose
 profiles say `world_in_commands`): its strips are taken in the order of their calls, and one recorded between
 `openrac_frame_view_begin` and `openrac_frame_view_end` is drawn in that view only.

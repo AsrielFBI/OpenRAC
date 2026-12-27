@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "frontend.h"
+#include "game/common/frontend/camera_strips.h"
 #include "game/common/frontend/effect_material.h"
 #include "game/common/frontend/list_stream.h"
 #include "game/common/frontend/state.h"
@@ -31,6 +32,10 @@ namespace {
 // game's thread.
 // NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): set_image_resolver and the recorder's free functions carry no state pointer (11.4)
 ImageResolver g_resolver;
+
+// What the strips recorded now follow a free camera by, null for none; game thread only.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): the recorder's free functions carry no state pointer (11.4)
+std::shared_ptr<const renderer::CameraStrips> g_follow;
 
 // Returns the blend the low byte of `blend` names, or Mix for a value past the last blend.
 renderer::BlendMode blend_mode(int blend) {
@@ -434,6 +439,7 @@ bool strip(std::span<const std::uint8_t> ram, const openrac_frame_strip_desc& d)
 
     out.first = static_cast<std::uint32_t>(recording.strip_vertices.size());
     out.count = d.count;
+    out.follow = g_follow;
     add_strip_vertices(d, recording.strip_vertices);
     recording.strips.push_back(out);
     renderer::FrameCommand c;
@@ -444,6 +450,10 @@ bool strip(std::span<const std::uint8_t> ram, const openrac_frame_strip_desc& d)
     g->recorder.push(c);
 
     return true;
+}
+
+void strips_follow(const openrac_frame_follow_desc* follow) {
+    g_follow = follow != nullptr ? camera_strips(*follow) : nullptr;
 }
 
 bool drawing() {
