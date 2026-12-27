@@ -3,6 +3,17 @@
   "game": "rac2",
   "differences": [
     {
+      "id": "fov-marks",
+      "kind": "fix",
+      "group": "widescreen",
+      "name": "Aim rings on targets",
+      "discs": ["ntsc", "ntsc2", "pal"],
+      "original": "The game places the target ring and lens flare using its original field of view.",
+      "port": "The marks follow the player's Field of View so the ring stays on the enemy. At 100% nothing changes.",
+      "setting": {"key": "fix_fov_marks", "default": true},
+      "refs": ["port/game/rac2/host/screen_project.c"]
+    },
+    {
       "id": "planet-platinum-count",
       "kind": "fix",
       "group": "hud",
