@@ -3147,7 +3147,7 @@ static int port_labels;
 #define MP_MAP_UI(                                                                                 \
     m,                                                                                             \
     reticles,                                                                                      \
-    marker,                                                                                        \
+    ping_marker,                                                                                   \
     select_font,                                                                                   \
     text_width,                                                                                    \
     text_get,                                                                                      \
@@ -3176,7 +3176,7 @@ static int port_labels;
     void mp_func_L##m##_##reticles(int local) {                                                    \
         mp_func_L##m##_##reticles##__game(local);                                                  \
         const MpHud hud =                                                                          \
-            {.marker = mp_func_L##m##_##marker,                                                    \
+            {.marker = mp_func_L##m##_##ping_marker,                                               \
              .font = mp_func_L##m##_##select_font,                                                 \
              .print = mp_func_L##m##_##font_print,                                                 \
              .width = mp_func_L##m##_##text_width,                                                 \
