@@ -50,18 +50,22 @@ constexpr bool draws_depth_first(const MobyPassStep& step) {
     return step.pass == kMobyEffects && step.depth_write && step.opacity_split <= 0;
 }
 
+// The alpha from which mesh.frag takes a fragment as fully opaque: above the largest 8-bit alpha
+// below full (254/255), and under 1 because interpolating an alpha of 1 can round just below it.
+inline constexpr float kOpaqueAlpha = 0.998f;
+
 // Conservative coverage of the fragment shader's two alpha comparisons. Keep ambiguous
 // threshold boundaries, where interpolation and multiplication may round differently.
 constexpr bool effect_alpha_split_possible(
-    MobyPassStep step, float minimum, float maximum, float reference, bool exact_opaque_minimum
+    MobyPassStep step, float minimum, float maximum, float reference
 ) {
     constexpr float margin = 1e-4f;
 
     return !(
         (step.glow_split == 1 && maximum < reference - margin)
         || (step.glow_split == 2 && minimum > reference + margin)
-        || (step.opacity_split > 0 && maximum < 1.f - margin)
-        || (step.opacity_split < 0 && (minimum > 1.f + margin || exact_opaque_minimum))
+        || (step.opacity_split > 0 && maximum < kOpaqueAlpha - margin)
+        || (step.opacity_split < 0 && minimum > kOpaqueAlpha + margin)
     );
 }
 

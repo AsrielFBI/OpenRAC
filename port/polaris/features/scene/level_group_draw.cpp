@@ -531,12 +531,7 @@ bool LevelScene::step_draws_primitive(
             const float minimum = opaque ? vertices[0] * tint[0] * alpha : 0.f;
             const float reference = float(effect_reference(group.g.blend)) / 128.f;
 
-            const bool exact_opaque =
-                opaque && vertices[0] == 1.f && tint[0] == 1.f && alpha == 1.f;
-
-            if (!effect_alpha_split_possible(
-                    step.moby_step, minimum, maximum, reference, exact_opaque
-                )) {
+            if (!effect_alpha_split_possible(step.moby_step, minimum, maximum, reference)) {
                 return false;
             }
         }

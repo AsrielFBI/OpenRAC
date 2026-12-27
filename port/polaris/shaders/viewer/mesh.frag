@@ -55,6 +55,8 @@ uniform int glow_pass;  // mobys: 0 the solid faces, 1 the glow faces (blended)
 // colour only): 1 the texels at or above the reference, with depth; 2 the others, without; 0 all.
 uniform int glow_split;
 uniform int opacity_split;
+// moby_passes.h's kOpaqueAlpha: interpolating an alpha of 1 can round just below it.
+const float kOpaqueAlpha = 0.998;
 const float kWorldAlphaReference = 96.0 / 128.0;
 // Cutout materials in two passes, as the GS draws them (alpha test GEQUAL 0x80, failing pixels
 // written as colour only): 0 the opaque texels, with depth; 1 the translucent ones, blended.
@@ -981,7 +983,7 @@ void main() {
 #ifndef OPENRAC_COLOUR_SPECIALISED
         // The splits compare the texel's side with the split as ints: AMD's Vulkan driver got
         // the bool form `(c.a >= ref) != (split == 1)` wrong (glow faces vanished).
-        int opacity_side = c.a >= 1.0 ? 1 : -1;
+        int opacity_side = c.a >= kOpaqueAlpha ? 1 : -1;
         if (opacity_split != 0 && opacity_side != opacity_split) {
             discard;
         }

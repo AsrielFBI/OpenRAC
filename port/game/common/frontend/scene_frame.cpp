@@ -434,8 +434,12 @@ void set_buckets(SceneFrame& frame) {
     static const bool& opaque_effects_off = stats::probe(
         "OPENRAC_OPAQUE_EFFECTS_OFF", "Reference: draw opaque effects in their original passes"
     );
+    // rac3's online heroes blend whole, with depth: without the split a helmet's see-through visor,
+    // drawn with the helmet's texture before the face, hides the face behind it.
+    const bool splits_opaque = owner.game.starts_with("rac1-") || owner.game.starts_with("rac3-");
+
     frame.input.opaque_effects =
-        !opaque_effects_off && owner.game.starts_with("rac1-") && has_camera
+        !opaque_effects_off && splits_opaque && has_camera
         && (scene.draws & (1u << static_cast<unsigned>(renderer::Bucket::Ties))) != 0;
 
     // Native HUD remains available even when the game submits no world.

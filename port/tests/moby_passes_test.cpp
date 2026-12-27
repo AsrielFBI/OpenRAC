@@ -123,14 +123,16 @@ void test_effect_alpha_split_bounds() {
     const MobyPassStep opaque{kMobyEffects, 1, true, 1};
     const MobyPassStep nonopaque{kMobyEffects, 1, true, -1};
 
-    CHECK(!effect_alpha_split_possible(depth, 0, 0.5f, reference, false));
-    CHECK(effect_alpha_split_possible(depth, 0, reference, reference, false));
-    CHECK(effect_alpha_split_possible(blend, reference, 1.f, reference, false));
-    CHECK(!effect_alpha_split_possible(blend, 0.9f, 1.f, reference, false));
-    CHECK(!effect_alpha_split_possible(opaque, 0, 0.9f, reference, false));
-    CHECK(effect_alpha_split_possible(opaque, 0, 1.f, reference, false));
-    CHECK(!effect_alpha_split_possible(nonopaque, 1.f, 1.f, reference, true));
-    CHECK(effect_alpha_split_possible(nonopaque, 1.f, 1.f, reference, false));
+    CHECK(!effect_alpha_split_possible(depth, 0, 0.5f, reference));
+    CHECK(effect_alpha_split_possible(depth, 0, reference, reference));
+    CHECK(effect_alpha_split_possible(blend, reference, 1.f, reference));
+    CHECK(!effect_alpha_split_possible(blend, 0.9f, 1.f, reference));
+    CHECK(!effect_alpha_split_possible(opaque, 0, 0.9f, reference));
+    CHECK(effect_alpha_split_possible(opaque, 0, 1.f, reference));
+    CHECK(!effect_alpha_split_possible(nonopaque, 1.f, 1.f, reference));
+    // The largest 8-bit alpha below full is not opaque.
+    CHECK(effect_alpha_split_possible(nonopaque, 254.f / 255.f, 1.f, reference));
+    CHECK(!effect_alpha_split_possible(opaque, 0, 254.f / 255.f, reference));
 }
 
 }  // namespace
