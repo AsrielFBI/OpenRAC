@@ -549,6 +549,10 @@ temporary, so it was inferred `int` while it returns its result in $f0, and the 
 pitch read 0 from it. `hostgen.json` `asm` `signature_check` (asmc.py) checks every translated
 function against its code and fails the build on:
 
+- **Marks on points of the world** (the green ring on the enemy a weapon aims at, the lock-on reticle,
+  lens flares, the names over players) take their place from world_to_screen, which knows only the
+  game's own lens. `host/wide_view.c` moves the place by the player's Field of View (game fix
+  `fix_fov_marks`); a split screen's views, which it does not change, are left alone.
 - an argument register its code reads on some path from its entry that its signature does not
   take (liveness over the flow, so a parameter read only past an early return counts);
 - a call after which the translated code reads $v0 or $f0 that the callee's signature does not

@@ -235,10 +235,13 @@ int hud_side();
 float picture_wider();
 
 // How many times the Field of View setting opened the last frame's gameplay camera, at least 1
-// (openrac_game_view_opened); set by the frame that applies it (frontend/scene_frame.cpp).
+// (openrac_game_view_opened): view_lens, held to at least 1.
 float view_opened();
-// Sets view_opened's value, held to at least 1; the frame that applies the Field of View calls it.
-void set_view_opened(float opened);
+// The last frame's gameplay camera's tangents over the game's own, below 1 for a narrower Field of
+// View (openrac_game_view_lens); set by the frame that applies it (frontend/scene_frame.cpp).
+float view_lens();
+// Sets view_lens's value; the frame that applies the Field of View calls it.
+void set_view_lens(float lens);
 
 // A sky sprite the game drew this frame (openrac_game_sky_sprite).
 void sky_sprite(const std::uint8_t* record, std::uint64_t tex0);

@@ -35,6 +35,9 @@ typedef struct Rac3SplitCanvas {
     float cut[4];
 } Rac3SplitCanvas;
 
+/* Whether one of a split screen's views, of two players or more, is being drawn. */
+int rac3_split_view(void);
+
 /* Takes the canvas of the view being drawn; returns 0 outside two players' views. */
 int rac3_split_canvas(Rac3SplitCanvas* out);
 

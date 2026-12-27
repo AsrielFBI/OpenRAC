@@ -818,6 +818,18 @@ float openrac_game_view_opened(void) {
     });
 }
 
+float openrac_game_view_lens(void) {
+    return c_boundary::call("openrac_game_view_lens", 1.0f, [&]() -> float {
+#ifdef OPENRAC_FRONTEND
+        // Only the window has a lens of its own; without one it is the game's (1).
+        if (g_window) {
+            return frontend::view_lens();
+        }
+#endif
+        return 1.0f;
+    });
+}
+
 float openrac_game_picture_wider(void) {
     return c_boundary::call("openrac_game_picture_wider", 1.0f, [&]() -> float {
 #ifdef OPENRAC_FRONTEND

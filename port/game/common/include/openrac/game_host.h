@@ -1552,6 +1552,12 @@ void openrac_game_scene_crop(int wanted);
  * culled. 1 at 100%, below it, and while the setting does not apply (cutscenes, the debug camera). */
 float openrac_game_view_opened(void);
 
+/* The gameplay camera's tangents as the window shows them over the game's own, both ways: above 1
+ * for a wider Field of View, below 1 for a narrower one, 1 where openrac_game_view_opened's setting
+ * does not apply. A place on the screen the game works out for a point of the world lies this many
+ * times too far from the view's middle. */
+float openrac_game_view_lens(void);
+
 /* A game fix's flag, by its setting key (port/game/<game>/differences.json, kind "fix";
  * game/common/fixes.h): nonzero while the port's fix is on, 0 for the console's behaviour. The
  * pointer stays good for the program's life and follows the player's setting, so the code a fix

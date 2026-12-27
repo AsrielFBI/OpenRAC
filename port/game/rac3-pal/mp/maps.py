@@ -227,8 +227,8 @@ CARRIED_DRAW = [
      "host/render.c"),
 ]
 
-# The runners of DrawFrame's five draw callback lists and the sphere test their callbacks use
-# (wide_view.c's MP_MAP_LISTS), as the single-player levels'.
+# The runners of DrawFrame's five draw callback lists, the sphere test their callbacks use and the
+# projection of the 2D marks on points of the world (wide_view.c's MP_MAP_LISTS), as the single-player levels'.
 CARRIED_LISTS = [
     ("0058A0A8", "render", "rac3DrawCallbacksFirstMap", "host",
      "the first draw callback list's runner (func_L01_00404858)", "void (void)", "host/wide_view.c"),
@@ -243,6 +243,9 @@ CARRIED_LISTS = [
     ("00591668", "render", "rac3SphereFrustumClassifyMap", "wrap",
      "the bounding sphere test (func_L01_0040F5F0): opened while a draw callback list runs",
      "int (int, float)", "host/wide_view.c"),
+    ("00585FC0", "render", "rac3WorldToScreenMap", "wrap",
+     "world_to_screen (func_L01_00400720): placed with the player's Field of View",
+     "void (unsigned int, unsigned int)", "host/wide_view.c"),
 ]
 
 # The macros of host/mp_maps.h whose lines are one list's places, each row with its signature and its

@@ -1266,20 +1266,25 @@ int hud_side() {
 
 namespace {
 
-// How far the view is opened past the game's own (1: not at all), for view_opened.
-// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): view_opened and set_view_opened carry no state pointer (11.4)
-std::atomic<float> g_view_opened{1.0f};  // the game's thread reads it, the frame's writes it
+// The last frame's lens against the game's own (1: the same; below 1: a narrower view), for
+// view_lens and view_opened.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): view_lens and set_view_lens carry no state pointer (11.4)
+std::atomic<float> g_view_lens{1.0f};  // the game's thread reads it, the frame's writes it
 
 }  // namespace
 
-float view_opened() {
+float view_lens() {
     // Relaxed: one float on its own, no other memory is ordered by it.
-    return g_view_opened.load(std::memory_order_relaxed);
+    return g_view_lens.load(std::memory_order_relaxed);
 }
 
-void set_view_opened(float opened) {
+float view_opened() {
+    return std::max(1.0f, view_lens());
+}
+
+void set_view_lens(float lens) {
     // Relaxed: one float on its own, no other memory is ordered by it.
-    g_view_opened.store(std::max(1.0f, opened), std::memory_order_relaxed);
+    g_view_lens.store(lens, std::memory_order_relaxed);
 }
 
 void moby_colour(std::uint32_t object, unsigned colour, int level) {

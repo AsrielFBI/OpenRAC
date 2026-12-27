@@ -571,7 +571,7 @@ void open_lens(SceneFrame& frame, bool has_camera) {
     // The level's world under the pause menu keeps the lens it was paused with (keep_tick). A tick
     // that drew mobys alone (the pause menu's frame objects over its picture of the frame) is no
     // gameplay view: they are placed for the native lens.
-    float opened = 1.0f;
+    float lens = 1.0f;
     // A mod's scene may ask for a field of view of its own (openrac_api.camera_fov, vertical
     // degrees): drawn only, in place of the player's lens; the game's view tests open with it.
     const float mod_fov = mods::camera_fov();
@@ -586,7 +586,7 @@ void open_lens(SceneFrame& frame, bool has_camera) {
 
         input.camera.projection[0] *= scale;
         input.camera.projection[5] *= scale;
-        opened = std::max(1.0f, 1.0f / scale);
+        lens = 1.0f / scale;
     } else if (has_camera && scene.gameplay_camera && (scene.draws & kLevelLayers) != 0
                && !frame.output.camera_debug.settings.enabled
                && frame.graphics.gameplay_fov != settings::kDefaultGameplayFov) {
@@ -598,11 +598,12 @@ void open_lens(SceneFrame& frame, bool has_camera) {
 
         input.camera.projection[0] *= scale;
         input.camera.projection[5] *= scale;
-        opened = 1.0f / scale;
+        lens = 1.0f / scale;
     }
 
-    // The game's view tests of the next ticks open by as much (openrac_game_view_opened).
-    set_view_opened(opened);
+    // The game's view tests of the next ticks open by as much (openrac_game_view_opened), and what
+    // it lays over a point of the world follows (openrac_game_view_lens).
+    set_view_lens(lens);
 }
 
 // Updates the probe regions for the frame's camera, sets the level's shadows up once a background

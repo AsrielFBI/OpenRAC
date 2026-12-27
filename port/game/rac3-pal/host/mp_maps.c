@@ -602,6 +602,10 @@ void rac3_split_part(Rac3SplitPart part) {
     openrac_ui_view(&view);
 }
 
+int rac3_split_view(void) {
+    return s_in_view;
+}
+
 int rac3_split_canvas(Rac3SplitCanvas* out) {
     if (s_split.player < 0) {
         return 0;

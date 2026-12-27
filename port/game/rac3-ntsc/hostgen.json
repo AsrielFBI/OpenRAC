@@ -666,6 +666,7 @@
       "func_L01_00345D48": "void (unsigned int, float, float, float, float)",
       "func_L01_004018D8": "void (void)",
       "func_L01_00403120": "int (void)",
+      "func_L01_003FE7B0": "void (unsigned int, unsigned int)",
       "func_L32_00354638": "void (unsigned int)"
     },
     "discover_entries": true,

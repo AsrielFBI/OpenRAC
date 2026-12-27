@@ -58,6 +58,17 @@
       "refs": ["port/game/rac3-pal/profile.cpp"]
     },
     {
+      "id": "fov-marks",
+      "kind": "fix",
+      "group": "widescreen",
+      "name": "Aim rings on targets",
+      "discs": ["pal", "ntsc"],
+      "original": "The game has one field of view. The 2D marks it lays over a point of the world (the ring on the enemy a weapon aims at, the lock-on reticle, lens flares, players' names) are placed with it.",
+      "port": "The marks are placed with the player's Field of View, so they stay on what they mark. Off, a changed Field of View leaves them beside it, further off the nearer it is to the picture's sides. At 100% nothing changes.",
+      "setting": {"key": "fix_fov_marks", "default": true},
+      "refs": ["port/game/rac3-pal/host/wide_view.c"]
+    },
+    {
       "id": "mp-input-delay",
       "kind": "always",
       "group": "gameplay",
