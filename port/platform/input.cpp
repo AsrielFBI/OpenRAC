@@ -1288,7 +1288,7 @@ void Input::assign_players() {
 
         // Player 1 has no keyboard or mouse any more: the game shows them a controller's buttons.
         if (second_has_keyboard()) {
-            m_switch.gamepad(SDL_GetTicksNS());
+            m_switch.keyboard_gone();
         }
     }
 

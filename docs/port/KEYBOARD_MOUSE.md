@@ -13,6 +13,8 @@ use them, and back when you touch the pad.
 - **To keyboard and mouse:** a game key, a mouse button, the wheel, or a real
   mouse move.
 - **Back to the pad:** a button, a stick or trigger past half way, or a touch.
+- **Both at once:** it stays on keyboard and mouse after a few switches, until
+  they rest for a second.
 - **Never:** F1 to F12, Alt, system keys, a repeating key.
 
 The switch only picks the icons and the menu cursor. In play both always work
