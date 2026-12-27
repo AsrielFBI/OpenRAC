@@ -605,5 +605,5 @@ What a level could not read is listed in its `level.json` (OpenRAC Editor) or
 - RAC2's and RAC3's flagged moby frames; the block at +0x18 of RAC4's sequences.
 - Where the later games' chrome map is, and the pictures of the moby classes whose
   texture slots are empty.
-- The level packer for the later games: their gameplay records, the level
-  header's ranges and RAC4's two instance files.
+- The level packer for RAC4: its gameplay records, the level header's ranges
+  and its two instance files. OpenRAC Editor packs RAC2 and RAC3 levels.

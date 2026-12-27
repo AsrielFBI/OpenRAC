@@ -273,19 +273,21 @@ Going Commando is playable on all three discs (USA v1.01, USA v2.00 and Europe).
 The installer carries the fully compiled programs. Pick the disc, get the levels
 ready and choose **Play**.
 
-Up Your Arsenal is playable in early access with the **PAL** (`SCES_524.56`)
-and **NTSC-U** (`SCUS_973.53`) discs. The installer carries its compiled
+Up Your Arsenal is playable with the **PAL** (`SCES_524.56`) and **NTSC-U**
+(`SCUS_973.53`) discs. The installer carries its compiled
 programs too, the multiplayer game's included: get the levels ready and choose
 **Play**.
 
-Up Your Arsenal and Deadlocked levels open in OpenRAC Editor. **Models and
-textures** works, but level edits are not packed back yet. Their packs wait
-in Your mods ([OpenRAC Editor's guide](https://git.openrac.dev/OpenRAC/openrac-editor/src/branch/main/docs/LEVEL_EDITOR.md)).
+You can edit Going Commando and Up Your Arsenal levels in OpenRAC Editor, pack
+them and play them, Up Your Arsenal's multiplayer maps too
+([OpenRAC Editor's guide](https://git.openrac.dev/OpenRAC/openrac-editor/src/branch/main/docs/LEVEL_EDITOR.md#the-later-games)).
 
 The Deadlocked port plays campaign levels and supports split-screen co-op.
 You can set up the NTSC-U disc (`SCUS_974.65`) or Europe's _Ratchet:
 Gladiator_ (`SCES_532.85`). The launcher still
 [holds back Play](docs/INTEGRATION.md#a-game-that-is-not-ready-yet) for these discs.
+Its levels open in OpenRAC Editor to look at, and **Models and textures** works.
+Its packs wait in Your mods.
 
 ## Develop
 

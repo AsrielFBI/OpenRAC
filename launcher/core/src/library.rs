@@ -393,8 +393,8 @@ mod tests {
     }
 
     /// Up Your Arsenal's discs are played the way Going Commando's are (set up, build, levels,
-    /// Play), with a warning first: the port is early. NTSC-U's program is PAL's carried to its
-    /// addresses (port/game/rac3-ntsc).
+    /// Play), with no warning to accept first. NTSC-U's program is PAL's carried to its addresses
+    /// (port/game/rac3-ntsc).
     #[test]
     fn up_your_arsenals_discs_play_their_levels() {
         let player = Config { root: Some(checkout()), ..Config::default() };
@@ -406,8 +406,7 @@ mod tests {
             let play = action("play").unwrap_or_else(|| panic!("a player has {key}'s Play"));
             assert!(!play.developer, "{key}");
             assert_ne!(play.state, actions::State::Planned, "{key}");
-            let warning = play.warning.unwrap_or_else(|| panic!("{key}'s Play says what does not work yet"));
-            assert!(warning.contains("early port") && !warning.contains("no level loads"), "{key}: {warning}");
+            assert!(play.warning.is_none(), "{key}: {:?}", play.warning);
             for id in ["port-build", "port-rebuild", "port-levels"] {
                 let a = action(id).unwrap_or_else(|| panic!("a player has {key}'s {id}"));
                 assert!(!a.developer, "{key} {id}");

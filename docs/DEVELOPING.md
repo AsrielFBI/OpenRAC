@@ -82,7 +82,7 @@ The checks run on merge queue batches (`queue/develop`) and on pushes to
 
 The level editor is [OpenRAC Editor](https://git.openrac.dev/OpenRAC/openrac-editor), a program of its own.
 It edits levels of all four Ratchet & Clank discs (Europe v2.00 and v1.00, USA,
-Japan); the later games open in early access.
+Japan), and of Going Commando and Up Your Arsenal. Deadlocked levels open to look at only.
 The launcher's **Mods** tab does all of this for you. By hand, with `<editor>` the
 editor's folder (the Europe disc here; name your own disc and folder):
 
