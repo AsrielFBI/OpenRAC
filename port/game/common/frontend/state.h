@@ -399,6 +399,8 @@ struct FramePresentation {
     double record_seconds = 0;  // World and native HUD command recording time.
     double gpu_seconds = 0;     // Blocking diagnostic GPU completion time.
     unsigned shown = 0;         // Resolved world framebuffer, filled by the render job.
+    // The port draws over the finished picture in this frame (mods' overlays, menus, the counter).
+    bool drawn_over = false;
 };
 
 // The scene the render worker records. The frontend pins its resources across each handoff.
@@ -423,6 +425,9 @@ struct SceneRenderState {
     // The picture on the screen before a world the game drew only to read back
     // (Kept::world_read_back), put back on the frame once that world is drawn.
     renderer::FrameBuffer shown_before;
+    // The frame's copy the port's own overlays go over, when `frame` has one sample a pixel and is
+    // its own resolved form: a later frame or tick can start from `frame`, which must not hold them.
+    renderer::FrameBuffer overlaid;
     // The mod's additional views.
     std::array<renderer::FrameBuffer, 4> views;
 

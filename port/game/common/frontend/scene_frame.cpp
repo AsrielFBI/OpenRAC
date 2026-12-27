@@ -1132,6 +1132,38 @@ void show_kept_picture(SceneFrame& frame) {
     owner.frame.samples_written();
 }
 
+// Returns the framebuffer to show for the finished frame, which the port's overlays then go over.
+// A multisampled frame is resolved into one of its own each time; one of a single sample is copied,
+// or what is drawn over it would stay under the later frames and ticks that keep the picture.
+unsigned shown_framebuffer(SceneFrame& frame) {
+    SceneRenderState& owner = frame.owner;
+    renderer::FrameBuffer& picture = owner.frame;
+    renderer::FrameBuffer& copy = owner.overlaid;
+
+    // The frame itself, when it is resolved apart or nothing goes over it.
+    if (picture.resolve_target() != 0 || !frame.output.drawn_over || picture.id() == 0) {
+        return picture.resolved();
+    }
+
+    // Size and colour format changes invalidate the copy's attachment.
+    if (copy.id() == 0 || copy.width() != picture.width() || copy.height() != picture.height()
+        || copy.float_colour() != picture.float_colour()) {
+        std::string error;
+
+        // A copy that cannot be made leaves the overlays on the frame itself.
+        if (!copy.create(
+                picture.width(), picture.height(), error, 1, false, picture.float_colour()
+            )) {
+            log::warn("picture under the port's overlays unavailable: {}", error);
+            return picture.resolved();
+        }
+    }
+
+    picture.blit_to(copy.id(), copy.width(), copy.height());
+
+    return copy.id();
+}
+
 // Waits for the GPU when the frame's cost is measured, lets the frame's samples go on Vulkan, and
 // publishes what the frame drew and its timings (`scene_done`, `recorded`: when each step ended).
 void finish_output(
@@ -1158,7 +1190,7 @@ void finish_output(
         owner.frame.samples_dropped();
     }
 
-    output.shown = owner.frame.resolved();
+    output.shown = shown_framebuffer(frame);
     output.camera = frame.input.camera;
     output.has_camera = frame.has_camera;
     output.world_under_menu = frame.scene.world_under_menu;

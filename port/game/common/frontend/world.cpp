@@ -1186,6 +1186,7 @@ void forget_frame_pictures() {
     g->picture.release();
     g->render.last_world.release();
     g->render.shown_before.release();
+    g->render.overlaid.release();
     g->render.shown_before_tick = 0;
 
     // Each split view's picture is made again.

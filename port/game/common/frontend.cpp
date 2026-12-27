@@ -1243,6 +1243,7 @@ void close() {
             g->render.frame.release();
             g->picture.release();
             g->render.last_world.release();
+            g->render.overlaid.release();
             release_split_views(g->render);
             g->render.renderer.reset();
             g->render.scene.release();

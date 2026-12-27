@@ -1094,6 +1094,9 @@ void set_frame_view(
     // The mods' drawing under the game's 2D (interface 1.41), here on the window thread where their
     // overlay callbacks run; the renderer draws it before the HUD (scene_frame.cpp).
     mod_overlay::record_under_hud(output.overlay_phase, output.aspect, output.under_hud);
+    output.drawn_over = mods::overlay_wanted(output.overlay_phase) || debug_menu::is_open()
+                        || mod_menu::is_open()
+                        || settings::get().show_fps != settings::FrameCounter::Off;
     debug_overlay::begin(first, g_held, output.alpha, g->kept->frame);
     pacing.last_alpha = output.alpha;
 
