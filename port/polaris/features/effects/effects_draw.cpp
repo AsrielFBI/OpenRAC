@@ -752,8 +752,8 @@ struct EffectRenderer::DrawPass {
     }
 
     // Ends the pass: the pair unit emptied, the depth comparison, the gauges, the material's pass
-    // and what begin turned on.
-    void finish() {
+    // (when this is its last step) and what begin turned on.
+    void finish(bool last) {
         r.m_quads_near_cut = false;
 
         // Leave the pair unit empty for the next renderer.
@@ -774,7 +774,7 @@ struct EffectRenderer::DrawPass {
         }
 
         // The material publishes counters after its final draw.
-        if (r.m_material) {
+        if (last && r.m_material) {
             r.m_material->finish_pass();
         }
 
@@ -790,7 +790,8 @@ void EffectRenderer::draw_prepared(
     RenderState& state,
     const PreparedEffects& prepared,
     const EffectDrawInputs& reads,
-    bool has_colour_pass
+    bool has_colour_pass,
+    DrawStep step
 ) {
     m_texture_filter = input.texture_filter;
 
@@ -798,10 +799,19 @@ void EffectRenderer::draw_prepared(
 
     pass.has_colour_pass = has_colour_pass;
     pass.begin();
-    pass.draw_strips();
-    pass.begin_quads();
-    pass.record_quads();
-    pass.finish();
+
+    // The strips, unless only the quads are wanted.
+    if (step != DrawStep::Quads) {
+        pass.draw_strips();
+    }
+
+    // The quads, unless only the strips are wanted.
+    if (step != DrawStep::Strips) {
+        pass.begin_quads();
+        pass.record_quads();
+    }
+
+    pass.finish(step != DrawStep::Strips);
 }
 
 void EffectRenderer::bind_pair_texture(RenderState& state, const DrawState& wanted) {

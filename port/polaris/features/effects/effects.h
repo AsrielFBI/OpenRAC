@@ -326,6 +326,14 @@ private:
         const std::shared_ptr<const PreparedEffects>& prepared,
         bool shared
     );
+    // What one draw_prepared draws: a pass in one, or its strips and then its quads, with the frame
+    // copy the quads sample taken in between (record_draws).
+    enum class DrawStep : std::uint8_t {
+        All,
+        Strips,
+        Quads
+    };
+
     // Records the fused batching loop with prepared, frame-owned geometry.
     // Hot path: keeps the size and nesting of effect batching, which keeps the draw order.
     void draw_prepared(
@@ -333,7 +341,8 @@ private:
         RenderState& state,
         const PreparedEffects& prepared,
         const EffectDrawInputs& reads,
-        bool has_colour_pass
+        bool has_colour_pass,
+        DrawStep step
     );
     // Orders shared material inputs once per selected effect shader, after provider bindings are
     // installed.
@@ -431,8 +440,10 @@ private:
     // program does, and any other that passes the camera in front of the eye; false (and nothing
     // cut) for a strip that needs neither.
     bool cut_strip(const EffectStrip& strip, const FrameInput& input);
-    // Whether this pass draws a strip that samples the frame copy (EffectStrip::frame_copy).
-    bool draws_frame_copy(const FrameInput& input) const;
+    // Whether this pass draws a strip, or a quad, that samples the frame copy
+    // (EffectStrip::frame_copy, EffectQuad::frame_copy).
+    bool strips_read_copy(const FrameInput& input) const;
+    bool quads_read_copy(const FrameInput& input) const;
     // Copies the target as drawn so far and returns the sampled texture, or zero on failure.
     unsigned snapshot_frame_copy(const RenderTarget& target);
     // Binds `texture` (unless `untextured`) with the state's filter and wrap, and sets the texture

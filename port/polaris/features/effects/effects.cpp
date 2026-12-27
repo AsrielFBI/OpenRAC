@@ -1359,17 +1359,18 @@ void EffectRenderer::render_depth(const FrameInput& input, RenderState& state) {
     draw_depth(input, state, quad_start);
 }
 
-bool EffectRenderer::draws_frame_copy(const FrameInput& input) const {
-    const auto strip_copy = [&](const EffectStrip& strip) {
+bool EffectRenderer::strips_read_copy(const FrameInput& input) const {
+    return std::ranges::any_of(input.strips, [&](const EffectStrip& strip) {
         return strip.frame_copy && strip.count >= 3
                && static_cast<std::size_t>(strip.first) + strip.count <= input.strip_vertices.size()
                && draws(strip);
-    };
-    const auto quad_copy = [&](const EffectQuad& quad) {
+    });
+}
+
+bool EffectRenderer::quads_read_copy(const FrameInput& input) const {
+    return std::ranges::any_of(input.effects, [&](const EffectQuad& quad) {
         return quad.frame_copy && draws(quad, input);
-    };
-    return std::ranges::any_of(input.strips, strip_copy)
-           || std::ranges::any_of(input.effects, quad_copy);
+    });
 }
 
 unsigned EffectRenderer::snapshot_frame_copy(const RenderTarget& target) {
@@ -1378,7 +1379,7 @@ unsigned EffectRenderer::snapshot_frame_copy(const RenderTarget& target) {
         return 0;
     }
 
-    // The chip copied the frame as drawn when the first strip asked for it (GetEffectTex -1),
+    // The chip copied the frame as drawn when the first strip or quad asked for it (GetEffectTex -1),
     // the world and what the callbacks drew before: the target as drawn so far, at its own size.
     if (m_frame_copy.width() != target.width || m_frame_copy.height() != target.height) {
         std::string error;
