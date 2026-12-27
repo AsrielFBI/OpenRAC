@@ -34,6 +34,9 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 # No C++ modules here. Without this, C++20 targets (SDL's too) are scanned by a clang-scan-deps
 # that may be another clang than the compiler (Windows' system LLVM), which fails.
 set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
+if(APPLE)
+  include(cmake/MacSdk.cmake)
+endif()
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 # Programs find the shared libraries built here (libopenrac-shaders) by a path relative to
 # themselves, so a copied build folder (an installer's copy) still finds them.

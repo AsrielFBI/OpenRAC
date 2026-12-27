@@ -28,7 +28,9 @@ search	../sdk/include
 
 # Build trees are not the port's source; a game's hand C is the game's C on its way into games/
 # (docs/LAYOUT.md), not host code. The tests that include hand C are still read.
+# cmake/ holds the build's files; its one header stands in for a compiler's (cmake/MacSdk.cmake).
 skip	build/
+skip	cmake/
 skip	game/*/hand/
 
 # The modules (CODING_CONVENTIONS.md, section 9.1). polaris/enhanced/tests/ holds test programs, so it is
