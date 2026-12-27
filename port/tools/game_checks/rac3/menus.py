@@ -487,9 +487,13 @@ def der_value(tlv: bytes) -> bytes:
 
 
 def own_data_home(folder: Path) -> dict[str, str]:
-    """The environment that keeps the game's data home (its server pins) in FOLDER, away from the
-    player's. macOS has no XDG_DATA_HOME: the game goes by HOME there (common/program/options.cpp)."""
-    return {"HOME" if sys.platform == "darwin" else "XDG_DATA_HOME": str(folder)}
+    """Keep the game's server pins in FOLDER using the variable read by common/program/options.cpp."""
+    if sys.platform == "win32":
+        # The game moves old saves it finds under HOME into its data home.
+        return {"LOCALAPPDATA": str(folder), "HOME": str(folder)}
+    if sys.platform == "darwin":
+        return {"HOME": str(folder)}
+    return {"XDG_DATA_HOME": str(folder)}
 
 
 def accept_rules(where: Path, port: int, home: Path, address: str = "127.0.0.1") -> None:

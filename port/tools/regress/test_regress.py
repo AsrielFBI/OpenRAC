@@ -414,6 +414,14 @@ class OtherRac1Versions(unittest.TestCase):
 
 
 class Card(unittest.TestCase):
+    @patch("sys.platform", "win32")
+    def test_windows_card_uses_the_profile_when_localappdata_is_missing(self):
+        import card
+        with patch.dict(card.os.environ, {"HOME": "other", "USERPROFILE": "profile"}, clear=True):
+            self.assertEqual(card.player_card("rac1-pal"), Path("profile/AppData/Local/openrac/memcard/SCES_509.16"))
+            card.os.environ["LOCALAPPDATA"] = "local"
+            self.assertEqual(card.player_card("rac1-pal"), Path("local/openrac/memcard/SCES_509.16"))
+
     def test_sections_round_trip_and_the_prepared_save(self):
         import card
         chunks = [[0, bytearray(struct.pack("<i", 1)), b""], [1, bytearray(4), b""], [5, bytearray(128), b""],
