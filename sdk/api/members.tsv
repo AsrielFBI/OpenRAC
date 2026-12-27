@@ -253,3 +253,5 @@ sound_play_at	sound	1.43	experimental
 sound_move	sound	1.43	experimental
 sound_effect_set	sound	1.43	experimental
 savestate_format	saves	1.43	experimental
+vendor_paint_color_set	menus	1.43	experimental
+vendor_row_add	menus	1.43	experimental

@@ -39,6 +39,7 @@
 #include "openrac/openrac_mod.h"
 #include "options_language.h"
 #include "rac2.h"
+#include "ship_shack.h"
 
 /* The option words of the file comment: the 16:9 byte, the Sound page's three words (the playback
  * mode first), the loudest volume, and the language byte. */
@@ -171,6 +172,14 @@ gaddr func_00288FB8(int id) {
     /* A mod page label or description. */
     if (label != 0) {
         return (gaddr)label;
+    }
+
+    /* A mod's row of the Ship Shack's list (openrac_api.vendor_row_add): its name. */
+    const uint32_t row_name = rac2_ship_shack_text(id);
+
+    /* Use the registered name before looking up the game text. */
+    if (row_name != 0) {
+        return (gaddr)row_name;
     }
 
     /* The pause list's description of the Video row. */

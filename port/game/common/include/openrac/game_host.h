@@ -1239,6 +1239,13 @@ typedef struct openrac_game_play {
     /* 1 when the game never uses the memory the mods' blocks go in (guest.h, GUEST_MOD_BLOCKS), so
      * openrac_api.guest_block gives them out; 0 for a game not checked for it, which has none. */
     int mod_blocks;
+    /* The vendor's list (openrac_api vendor_paint_color_set, vendor_row_add): the icon colour of
+     * ship paint `paint` (0x00BBGGRR, UINT32_MAX clears it), and one more row after the game's own;
+     * 1 when taken, 0 otherwise. NULL for a game without them. */
+    int (*vendor_paint_color_set)(int paint, uint32_t color);
+    int (*vendor_row_add)(
+        uint32_t mask, uint32_t value, int price, int skill_points, const char* name
+    );
 } openrac_game_play;
 
 #define OPENRAC_GAME_CAMERA_END_EASED (-1)

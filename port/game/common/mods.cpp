@@ -448,6 +448,7 @@ int snapshot_load(const void* input, std::size_t size) {
     }
 
     const auto* bytes = static_cast<const std::uint8_t*>(input);
+
     // A snapshot of another run, or of this one before another run's was loaded, has allocation
     // maps of its own.
     // Translated statics made since the snapshot have to start over from their first values, which
@@ -1776,6 +1777,8 @@ void fill_api(const Host& host) {
     g_api.sound_play_at = api_sound_play_at;
     g_api.sound_move = api_sound_move;
     g_api.sound_effect_set = api_sound_effect_set;
+    g_api.vendor_paint_color_set = api_vendor_paint_color_set;
+    g_api.vendor_row_add = api_vendor_row_add;
     g_api_without_native_vulkan = g_api;
     g_api_without_native_vulkan.graphics = api_graphics_without_native_vulkan;
 }

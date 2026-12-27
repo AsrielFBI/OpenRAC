@@ -212,9 +212,10 @@ std::int32_t wrench_class(std::int32_t pack) {
 constexpr std::int32_t kShipClass = 3412;
 constexpr std::int32_t kShipBodyClasses = 6030;
 constexpr std::int32_t kShipBodies = 3;
-// And its picture, one of 18 paint jobs, by func_002926B8, which keeps its number at +0x30
-// (extractor/port.py's "ship_paints").
-constexpr std::int32_t kShipPaints = 18;
+// LoadDiscTableTexture (func_002926B8) keeps the paint number at +0x30. The disc has 18 paints
+// (extractor/port.py's "ship_paints"). The port uses 8 bits for the number so mods can supply
+// pictures for paints 18-255 (games/rac2/decomp-patches and polaris/features/scene/level.cpp).
+constexpr std::int32_t kShipPaints = 256;
 
 // A class's bangles: parts of its mesh past its LOD lists, which a moby draws by the bits of its
 // bangle word (+0x7C, an s16; MobyProc, func_002A4E68 at 0x2A5E78): bit 15 clear, the class's mesh
@@ -781,8 +782,8 @@ public:
         return scene::PointLightRules::ByLuminance;
     }
 
-    // The paint job on his ship: func_002926B8 loads one of the 18 over the ship's picture (the
-    // level's load by 0x001A7AF2, the Ship Shack's preview by the one shown) and keeps its number.
+    // LoadDiscTableTexture records the equipped paint at level load and the previewed paint
+    // in the Ship Shack. For paints 18-255 it records the number without reading the disc.
     [[nodiscard]] scene::TextureVariants texture_variants(
         std::span<const std::uint8_t> ram
     ) const override {

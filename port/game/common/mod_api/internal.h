@@ -1018,4 +1018,15 @@ int api_sound_move(openrac_mod* mod, std::uint32_t voice, const float position[3
 
 int api_sound_effect_set(openrac_mod* mod, std::uint32_t voice, int effect, float amount);
 
+int api_vendor_paint_color_set(openrac_mod* mod, int paint, std::uint32_t color);
+
+int api_vendor_row_add(
+    openrac_mod* mod,
+    std::uint32_t mask,
+    std::uint32_t value,
+    int price,
+    int skill_points,
+    const char* name
+);
+
 }  // namespace openrac::mods::detail

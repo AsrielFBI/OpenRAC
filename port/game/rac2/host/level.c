@@ -8,6 +8,7 @@
 #include "openrac/game_lib.h"
 #include "openrac/guest.h"
 #include "rac2.h"
+#include "ship_shack.h"
 
 /* The executable's own loop: the title and the menus. */
 #define TITLE_LOOP RAC2_ADDR(0x0026EDE8u)
@@ -107,5 +108,11 @@ void openrac_game_snapshot_restored(void) {
 }
 
 size_t openrac_game_snapshot_state(void* out, const void* in) {
-    return rac2_copies_snapshot(out, in);
+    const size_t copies = rac2_copies_snapshot(out, in);
+
+    /* The Ship Shack follows the enemy copies. A size query has neither buffer. */
+    uint8_t* save = out ? (uint8_t*)out + copies : NULL;
+    const uint8_t* load = in ? (const uint8_t*)in + copies : NULL;
+
+    return copies + rac2_ship_shack_snapshot(save, load);
 }
