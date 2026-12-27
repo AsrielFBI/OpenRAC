@@ -835,6 +835,22 @@ float openrac_game_view_lens(void) {
     });
 }
 
+int openrac_game_free_camera(float eye[3], float forward[3]) {
+    return c_boundary::call("openrac_game_free_camera", 0, [&]() -> int {
+#ifdef OPENRAC_FRONTEND
+        // Only the window has a free camera.
+        if (g_window) {
+            return frontend::free_camera(
+                       std::span<float, 3>(eye, 3), std::span<float, 3>(forward, 3)
+                   )
+                       ? 1
+                       : 0;
+        }
+#endif
+        return 0;
+    });
+}
+
 float openrac_game_picture_wider(void) {
     return c_boundary::call("openrac_game_picture_wider", 1.0f, [&]() -> float {
 #ifdef OPENRAC_FRONTEND

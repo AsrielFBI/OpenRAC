@@ -391,6 +391,7 @@ gpu::Filter minify_filter(bool chain, bool linear) {
 
 bool opaque_effect_quad(const EffectQuad& quad) {
     const EffectState& state = quad.state;
+
     const bool opaque_alpha =
         !state.texture_alpha && std::ranges::all_of(quad.rgba, [](std::uint32_t colour) {
             return (colour >> 24) == 0x80;
@@ -855,7 +856,7 @@ void EffectRenderer::append_strip_triangles(
 ) {
     const bool cut = cut_strip(strip, input);
 
-    // A strip the game cuts takes the triangles the cut left.
+    // A cut strip takes the triangles the cut left.
     if (cut) {
         // The cut triangles go in as they are.
         for (const EffectVertex& e : m_cut_vertices) {
@@ -1192,12 +1193,25 @@ void EffectRenderer::render(const FrameInput& input, RenderState& state) {
 }
 
 bool EffectRenderer::cut_strip(const EffectStrip& strip, const FrameInput& input) {
-    // Only a strip the game cuts, and no frame copy, is cut here.
-    if (!strip.cut || strip.frame_copy) {
+    // A frame copy is not cut here: its ST are places in the picture.
+    if (strip.frame_copy) {
         return false;
     }
 
     m_cut_vertices.clear();
+
+    // A strip the game does not cut is only cut where it passes the camera.
+    if (!strip.cut) {
+        // A water surface's vertices move in the material's shader, which the CPU cannot see.
+        const bool moves = strip.surface != 0 && m_material && !m_material->vertex_source().empty();
+
+        return !moves
+               && clip_strip_near(
+                   multiply(input.camera.projection, input.camera.view),
+                   input.strip_vertices.subspan(strip.first, strip.count),
+                   m_cut_vertices
+               );
+    }
 
     // Each triangle of the strip is cut at the edges of the game's view.
     for (std::uint32_t k = 0; k + 2 < strip.count; ++k) {
@@ -1218,7 +1232,7 @@ void EffectRenderer::append_depth_strips(const FrameInput& input) {
         }
 
         // The same triangles as the colour pass: a depth the game never draws hides the rest.
-        // A strip the game cuts gives the triangles the cut left.
+        // A cut strip gives the triangles the cut left.
         if (cut_strip(strip, input)) {
             // The cut triangles go in with only a position.
             for (const EffectVertex& v : m_cut_vertices) {
@@ -1452,6 +1466,7 @@ bool EffectRenderer::grow_pair_runs(
         }
 
         const TextureHandle image = textures[i].image;
+
         const bool joins =
             !run.quads.empty() && input.effects[run.quads.front()].state == q.state
             && (image == run.textures.first || image == run.textures.second
@@ -1519,6 +1534,7 @@ float EffectRenderer::bind_image(
     const EffectGpuState& wanted, TextureHandle image, RenderState& state
 ) {
     const EffectGpuState& set = m_applied.sampling;
+
     // The filter and the wrap are the bound texture's own state: set for each texture bound, not
     // only when they change.
     const bool rebound = image != m_applied.texture.image || wanted.repeat_s != set.repeat_s

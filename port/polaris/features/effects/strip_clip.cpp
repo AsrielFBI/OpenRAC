@@ -5,8 +5,10 @@
 
 #include "polaris/features/effects/strip_clip.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <iterator>
 
 namespace openrac::renderer {
 
@@ -16,6 +18,14 @@ namespace {
 constexpr float kNearBias = 6.0e-7f;
 // The plane number of the port's near plane, after the strip program's five.
 constexpr int kPortNear = 5;
+// The planes of a strip that passes the camera (clip_strip_near), after the port's near plane: just in
+// front of the eye, then four sides.
+constexpr int kEye = 6;
+constexpr int kLastSide = 10;
+// How far in front of the eye the first one lies: where effect.vert cuts a strip (near_cut 0).
+constexpr float kEyeDepth = 1.0e-3f;
+// Its sides, in half widths of the view: past the edges of the picture, so that no cut shows there.
+constexpr float kSides = 2.0f;
 
 // A vertex while it is cut: its place in clip space, its world position, ST and colour.
 struct ClipVertex {
@@ -67,6 +77,16 @@ float inside(const ClipVertex& v, int plane) {
             return v.p[3] + v.p[1];  // y = -w
         case kPortNear:
             return v.p[3] - (v.p[2] + kNearBias * v.p[3]);  // the GPU's test of effect.vert
+        case kEye:
+            return v.p[3] - kEyeDepth;  // w = kEyeDepth
+        case kEye + 1:
+            return kSides * v.p[3] + v.p[0];  // x = -2w
+        case kEye + 2:
+            return kSides * v.p[3] - v.p[0];  // x = 2w
+        case kEye + 3:
+            return kSides * v.p[3] + v.p[1];  // y = -2w
+        case kLastSide:
+            return kSides * v.p[3] - v.p[1];  // y = 2w
         default:
             return v.p[3] - v.p[1];  // y = w
     }
@@ -76,8 +96,8 @@ float inside(const ClipVertex& v, int plane) {
 bool outside(const ClipVertex& v, int plane) {
     static constexpr std::array<unsigned, 5> kBit = {32, 2, 1, 8, 4};
 
-    // The port's near plane is the GPU's test, not a CLIP bit.
-    if (plane == kPortNear) {
+    // The port's own planes are no CLIP bits.
+    if (plane >= kPortNear) {
         return inside(v, plane) < 0.0f;
     }
 
@@ -150,6 +170,21 @@ ClipVertex clip_vertex(const std::array<float, 16>& clip, const EffectVertex& e)
     v.t = e.t;
 
     return v;
+}
+
+// Adds `polygon` to `out` as a fan from its first corner; nothing for fewer than three.
+void add_fan(const std::vector<ClipVertex>& polygon, std::vector<EffectVertex>& out) {
+    // A triangle for each corner after the second.
+    for (std::size_t i = 1; i + 1 < polygon.size(); ++i) {
+        out.push_back(effect_vertex(polygon[0]));
+        out.push_back(effect_vertex(polygon[i]));
+        out.push_back(effect_vertex(polygon[i + 1]));
+    }
+}
+
+// Whether every coordinate of `v` in clip space is a number.
+bool finite(const ClipVertex& v) {
+    return std::ranges::all_of(v.p, [](float c) { return std::isfinite(c); });
 }
 
 // Adds the two triangles of the strip `quad` to `out`, each cut at the near plane on its own, as
@@ -277,11 +312,61 @@ void clip_strip_triangle(
     }
 
     // The GS draws the cut polygon as a fan from its first vertex.
-    for (std::size_t i = 1; i + 1 < polygon.size(); ++i) {
-        out.push_back(effect_vertex(polygon[0]));
-        out.push_back(effect_vertex(polygon[i]));
-        out.push_back(effect_vertex(polygon[i + 1]));
+    add_fan(polygon, out);
+}
+
+bool clip_strip_near(
+    const std::array<float, 16>& clip,
+    std::span<const EffectVertex> strip,
+    std::vector<EffectVertex>& out
+) {
+    // Behind the plane in front of the eye. w alone says so: most strips need nothing more.
+    const auto behind = [&clip](const EffectVertex& e) {
+        return clip[3] * e.x + clip[7] * e.y + clip[11] * e.z + clip[15] < kEyeDepth;
+    };
+    const auto hidden = std::ranges::count_if(strip, behind);
+
+    // Wholly in front is drawn as it is; wholly behind is left for the GPU to drop.
+    if (hidden == 0 || hidden == std::ssize(strip)) {
+        return false;
     }
+
+    // Triangle k is the strip's corners k, k + 1 and k + 2.
+    for (std::size_t k = 0; k + 2 < strip.size(); ++k) {
+        const auto triangle = strip.subspan(k, 3);
+        const auto past = std::ranges::count_if(triangle, behind);
+
+        // Wholly in front.
+        if (past == 0) {
+            out.insert(out.end(), triangle.begin(), triangle.end());
+            continue;
+        }
+
+        // Wholly behind.
+        if (past == 3) {
+            continue;
+        }
+
+        std::vector<ClipVertex> polygon{
+            clip_vertex(clip, triangle[0]),
+            clip_vertex(clip, triangle[1]),
+            clip_vertex(clip, triangle[2])
+        };
+
+        // A corner at a NaN or infinite place cannot be cut: the triangle is dropped, as a quad is.
+        if (!std::ranges::all_of(polygon, finite)) {
+            continue;
+        }
+
+        // The planes one by one, stopping once fewer than three corners are left.
+        for (int plane = kEye; plane <= kLastSide && polygon.size() >= 3; ++plane) {
+            polygon = cut(polygon, plane);
+        }
+
+        add_fan(polygon, out);
+    }
+
+    return true;
 }
 
 }  // namespace openrac::renderer

@@ -395,7 +395,8 @@ private:
         const EffectQuad& quad, std::span<const TextureHandle> images, RenderState& state
     );
     // Cuts a strip the game's program cuts (EffectStrip::cut) into m_cut_vertices, as the
-    // program does; false (and nothing cut) for any other strip.
+    // program does, and any other that passes the camera in front of the eye; false (and nothing
+    // cut) for a strip that needs neither.
     bool cut_strip(const EffectStrip& strip, const FrameInput& input);
     // Whether this pass draws a strip that samples the frame copy (EffectStrip::frame_copy).
     bool draws_frame_copy(const FrameInput& input) const;

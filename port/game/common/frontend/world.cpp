@@ -1287,6 +1287,25 @@ void set_view_lens(float lens) {
     g_view_lens.store(lens, std::memory_order_relaxed);
 }
 
+bool free_camera(std::span<float, 3> eye, std::span<float, 3> forward) {
+    // No window, a split screen's view (its player's camera draws it), or the game's own camera.
+    if (!g || g->recorder.view_open() || !debug_overlay::free_camera_drawn()) {
+        return false;
+    }
+
+    const std::optional<DrawnView> view = DebugCamera::drawn_view();
+
+    // No world was drawn yet.
+    if (!view) {
+        return false;
+    }
+
+    std::ranges::copy(view->eye, eye.begin());
+    std::ranges::copy(view->forward, forward.begin());
+
+    return true;
+}
+
 void moby_colour(std::uint32_t object, unsigned colour, int level) {
     // No frontend state yet: nothing to colour.
     if (!g) {

@@ -147,6 +147,12 @@ struct CameraDebugFrame {
     }
 };
 
+// Where a drawn camera is and the way it looks (a unit vector), in game units.
+struct DrawnView {
+    scene::Vec3 eye{};
+    scene::Vec3 forward{};
+};
+
 // No SDL, ImGui or game RAM access; only the render owner updates these persistent poses.
 class DebugCamera {
 public:
@@ -168,6 +174,9 @@ public:
 
     // The game's own camera's eye as last drawn, before the freecam took over (any thread).
     static std::optional<scene::Vec3> drawn_game_eye();
+
+    // The camera last drawn, the game's or a free one; none before the first (any thread).
+    static std::optional<DrawnView> drawn_view();
 
 private:
     // Moves the fly pose for photo mode (orbit or flight, then the limit and the walls) and puts

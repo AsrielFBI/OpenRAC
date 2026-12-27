@@ -40,6 +40,7 @@ void test_camera_lifecycle() {
     CHECK(input.camera.view == game.view);
     CHECK(!input.culling_camera);
     CHECK(input.keep_pvs_history);
+    CHECK(frontend::DebugCamera::drawn_view()->eye == game.position);
     frame.settings.enabled = true;
     frame.settings.mode = frontend::CameraDebugMode::CullingInspection;
     tools.apply(input, frame, 1);
@@ -59,6 +60,11 @@ void test_camera_lifecycle() {
     tools.apply(input, frame, 1);
     CHECK(input.camera.position[0] > game.position[0]);
     CHECK(input.camera.view != held.view);
+    // The game asks where the camera drawn is, a free one here, and which way it looks: along x.
+    const auto drawn = frontend::DebugCamera::drawn_view();
+
+    CHECK(drawn && drawn->eye == input.camera.position);
+    CHECK(drawn && std::abs(drawn->forward[0] - 1.0f) < 1e-4f);
     CHECK(input.camera.projection == game.projection);
     CHECK(input.culling_camera && input.culling_camera->view == held.view);
     CHECK(input.culling_inspection == 0);

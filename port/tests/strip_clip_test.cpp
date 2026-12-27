@@ -3,9 +3,11 @@
 //
 // Checks clip_strip_triangle (polaris/features/effects/strip_clip.h) against the rules of rac1's strip
 // program: drawn whole, dropped, or cut at the planes, with the colour cut to whole numbers. Also
-// checks clip_quad_near, the port's near cut of effect quads.
+// checks clip_quad_near, the port's near cut of effect quads, and clip_strip_near, that of strips.
 
+#include <algorithm>
 #include <array>
+#include <cmath>
 #include <limits>
 #include <vector>
 
@@ -15,6 +17,7 @@
 namespace {
 
 using openrac::renderer::clip_quad_near;
+using openrac::renderer::clip_strip_near;
 using openrac::renderer::clip_strip_triangle;
 using openrac::renderer::EffectVertex;
 
@@ -98,10 +101,59 @@ void check_quads() {
     }
 }
 
+// A strip that passes the camera: a floor 1 below an eye at 0 that looks along x, w the depth.
+void check_strips_past_the_camera() {
+    // Clip x is world y, clip y is world z and w is world x (column-major).
+    constexpr std::array<float, 16> kEyeClip = {0, 0, 0, 1, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0.1f, 0};
+    std::vector<EffectVertex> out;
+
+    // Wholly in front, or wholly behind: not cut.
+    CHECK(!clip_strip_near(kEyeClip, std::array{at(1, 0, -1), at(1, 1, -1), at(2, 0, -1)}, out));
+    CHECK(!clip_strip_near(kEyeClip, std::array{at(-1, 0, -1), at(-1, 1, -1), at(-2, 0, -1)}, out));
+    CHECK(out.empty());
+
+    // From 100 behind to 100 in front, 100 to either side, then on to 200 in front.
+    const std::array floor{
+        at(-100, -100, -1, 0x80000000),
+        at(-100, 100, -1, 0x80000000),
+        at(100, -100, -1, 0x80404040),
+        at(100, 100, -1, 0x80404040),
+        at(200, -100, -1, 0x80404040),
+    };
+
+    CHECK(clip_strip_near(kEyeClip, floor, out));
+    CHECK(out.size() > 3 && out.size() % 3 == 0);
+
+    float nearest = 100;
+
+    // No corner behind, none far off the screen, and no colour outside the strip's.
+    for (const EffectVertex& v : out) {
+        nearest = std::min(nearest, v.x);
+        CHECK(v.x > 0);
+        CHECK(std::abs(v.y) <= 2.01f * v.x && std::abs(v.z) <= 2.01f * v.x);
+        CHECK((v.rgba & 0xFF) <= 0x40 && (v.rgba & 0xFF) >= 0x1F);
+    }
+
+    // The floor still reaches past the bottom of the picture, half a unit in front of the eye.
+    CHECK(std::abs(nearest - 0.5f) < 0.01f);
+    // The triangle in front came as it was.
+    CHECK(out.back().x == 200);
+
+    out.clear();
+    // A corner that is no number: its triangle is left out.
+    CHECK(clip_strip_near(
+        kEyeClip,
+        std::array{at(-1, 0, -1), at(1, std::numeric_limits<float>::quiet_NaN(), -1), at(1, 0, -1)},
+        out
+    ));
+    CHECK(out.empty());
+}
+
 }  // namespace
 
 int main() {
     check_quads();
+    check_strips_past_the_camera();
 
     // Inside every plane: the triangle as it came.
     {

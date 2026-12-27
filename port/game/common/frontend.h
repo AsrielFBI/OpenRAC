@@ -243,6 +243,10 @@ float view_lens();
 // Sets view_lens's value; the frame that applies the Field of View calls it.
 void set_view_lens(float lens);
 
+// Whether a free camera draws the picture, with its eye and the way it looks as last drawn
+// (openrac_game_free_camera). False in a split screen's view.
+bool free_camera(std::span<float, 3> eye, std::span<float, 3> forward);
+
 // A sky sprite the game drew this frame (openrac_game_sky_sprite).
 void sky_sprite(const std::uint8_t* record, std::uint64_t tex0);
 

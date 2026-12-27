@@ -60,6 +60,11 @@
  * side it turned to: by 7.4 degrees with the stick held over in multiplayer. Each row goes on for 12
  * points past either side, about 9 degrees.
  *
+ * A free camera (photo mode, the freecam) looks where the game's does not, and a held picture is
+ * seen from many places without a tick between. Its water is made of squares round the point below
+ * it instead: four grids like the one above, a quarter turn apart, whose rows end where the next
+ * grid's begin.
+ *
  * The program's mipmapped surface texture (TEX1 with MIPTBP1/2) is not passed on: its levels are
  * made by the window from the picture (TEX1 asks for them, the effect renderer builds the chain).
  */
@@ -152,6 +157,7 @@ enum {
     COLUMNS = 2 * SIDE + 1,
     STRIP = 2 * COLUMNS, /* a strip joins two rows */
     ROWS = 50 + 50 + 5,
+    QUARTERS = 4, /* grids round a free camera */
     WHITE_TEXTURE = 0x16,
     EFFECT_BASE = 0x64, /* the callback's index base for GetEffectTex (func_00389598) */
     FOG_LINE = 0x3AC,   /* the strip program's fog line, which its setup unpacks (func_0038C750) */
@@ -278,18 +284,19 @@ typedef struct Row {
     float keep_low, keep_high; /* waves 0-3, 4-7 */
 } Row;
 
-/* Fills `rows` with the grid's rows, near to far, and returns how many there are. */
-static int make_rows(Row* rows) {
+/* Fills `rows` with the grid's rows, near to far, those with waves `apart` times as far apart as the
+ * console's (1), and returns how many there are. */
+static int make_rows(Row* rows, float apart) {
     int n = 0;
     float distance = 0.0f;
 
     /* 50 rows a unit apart, all waves, 4-7 fading; 50 two apart, 0-3 fading; 5 flat, 200 apart */
-    for (int r = 0; r < 50; ++r, ++n, distance += 1.0f) {
+    for (int r = 0; r < 50; ++r, ++n, distance += apart) {
         rows[n] = (Row){distance, 1.0f, (float)(50 - r) / 50.0f};
     }
 
     /* The next 50 rows, two units apart, where waves 0 to 3 fade. */
-    for (int r = 0; r < 50; ++r, ++n, distance += 2.0f) {
+    for (int r = 0; r < 50; ++r, ++n, distance += 2.0f * apart) {
         rows[n] = (Row){distance, (float)(50 - r) / 50.0f, 0.0f};
     }
 
@@ -324,6 +331,13 @@ typedef struct Plane {
     int wave_count;
     Wave waves[WAVES];
 } Plane;
+
+/* Where one grid's points are. A row at `distance` is `row_step` times it from `centre`, and its
+ * points are `column_step` times `opening + widen * distance` apart. */
+typedef struct Grid {
+    Vec3 centre, column_step, row_step;
+    float opening, widen;
+} Grid;
 
 /* Rounds a colour channel to a byte, held within 0 to 255. */
 static uint8_t colour_byte(float v) {
@@ -451,19 +465,16 @@ static float view_opened(float* taller) {
     return *fix ? rac3_view_wider() * opened : 1.0f;
 }
 
-/* The callback's set-up: the first row's centre, the steps and the widening, as the console
- * works them out from the view (func_L02_00310838 up to its parameter block). 0 when the plane
- * is not in view. */
+/* The callback's set-up: the grid's first row, steps and widening, as the console works them out
+ * from the view (func_L02_00310838 up to its parameter block), and the view's horizontal forward
+ * axis. 0 when the plane is not in view. */
 static int frame_grid(
     gaddr view,
     gaddr context,
     float plane,
     float wave_reach,
     float row_unit,
-    Vec3* centre,
-    Vec3* column_step,
-    Vec3* row_step,
-    float* widen,
+    Grid* grid,
     Vec3* forward
 ) {
     const Vec3 eye = vec_at(view + 0x140);
@@ -567,16 +578,17 @@ static int frame_grid(
         d = 32.0f;
     }
 
-    *widen = (far_length - d) * row_unit / ((far_depth - near_depth) * d);
+    grid->opening = 1.0f;
+    grid->widen = (far_length - d) * row_unit / ((far_depth - near_depth) * d);
     middle.z -= wave_reach;
 
     /* A grid that came out as junk is not drawn. */
-    if (!finite3(middle) || !isfinite(*widen)) {
+    if (!finite3(middle) || !isfinite(grid->widen)) {
         return 0;
     }
 
-    *centre = middle;
-    *column_step = scale(across, d / (2 * IN_VIEW));
+    grid->centre = middle;
+    grid->column_step = scale(across, d / (2 * IN_VIEW));
 
     /* the rows' direction: the view's horizontal forward, from the axis the roll leaves level */
     Vec3 f;
@@ -607,10 +619,70 @@ static int frame_grid(
         return 0;
     }
 
-    *row_step = scale(f, row_unit / fl);
+    grid->row_step = scale(f, row_unit / fl);
     *forward = (Vec3){n1, -n0, 0.0f};
 
     return 1;
+}
+
+/* A free camera's set-up: the grids of the four quarters round `eye`, and the horizontal part of
+ * the way it looks. 0 when the camera is under the water, as for the game's. */
+static int grids_around(
+    Vec3 eye, Vec3 look, float plane, float row_unit, Grid grids[QUARTERS], Vec3* forward
+) {
+    /* Nothing is drawn while the camera is under the water. */
+    if (!finite3(eye) || !finite3(look) || eye.z <= plane) {
+        return 0;
+    }
+
+    const float l = sqrtf(look.x * look.x + look.y * look.y);
+
+    /* A camera that looks straight up or down has no horizontal forward axis: any will do. */
+    *forward = l > 1e-6f ? (Vec3){look.x / l, look.y / l, 0.0f} : (Vec3){1.0f, 0.0f, 0.0f};
+
+    Vec3 rows = {1.0f, 0.0f, 0.0f};
+
+    /* A quarter turn from each grid to the next. */
+    for (int i = 0; i < QUARTERS; ++i) {
+        const Vec3 across = {-rows.y, rows.x, 0.0f};
+
+        grids[i] = (Grid){
+            /* The plane is half a unit under the camera at most, as for the game's. */
+            .centre = {eye.x, eye.y, eye.z <= plane + 0.5f ? eye.z - 0.5f : plane},
+            .column_step = across,
+            .row_step = scale(rows, row_unit),
+            /* A row reaches as far to either side as it is away. */
+            .opening = 0.0f,
+            .widen = row_unit / SIDE,
+        };
+        rows = across;
+    }
+
+    return 1;
+}
+
+/* Fills `points` with the grid's points: each row's, its column step widened with its distance. */
+static void fill_points(
+    const Plane* p, const Grid* grid, const Row* rows, int row_count, Point points[ROWS][COLUMNS]
+) {
+    /* Near to far. */
+    for (int r = 0; r < row_count; ++r) {
+        const Vec3 base = add(grid->centre, scale(grid->row_step, rows[r].distance));
+        const Vec3 step = scale(grid->column_step, grid->opening + grid->widen * rows[r].distance);
+
+        const Vec3 first = add(base, scale(step, (float)-SIDE));
+        Swell swell;
+
+        swell_begin(p, first.x, first.y, step, &swell);
+
+        /* From one end of the row to the other, the centre included. */
+        for (int j = -SIDE; j <= SIDE; ++j) {
+            const Vec3 at = add(base, scale(step, (float)j));
+
+            point_at(p, &rows[r], &swell, at.x, at.y, &points[r][j + SIDE]);
+            swell_next(&swell);
+        }
+    }
 }
 
 /* Sets register `reg` for the strips after this: through the single-player levels' list, or on a
@@ -698,26 +770,21 @@ static void draw_water_plane(int moby) {
         return;
     }
 
-    Vec3 column_step, row_step;
-    float widen;
+    Grid grids[QUARTERS];
+
+    Vec3 eye, look;
+
+    /* A free camera draws the picture. */
+    const int around = openrac_game_free_camera(&eye.x, &look.x);
 
     /* Nothing is drawn when the plane is not in view. */
-    if (!frame_grid(
-            view,
-            context,
-            plane,
-            reach,
-            row_unit,
-            &p.centre,
-            &column_step,
-            &row_step,
-            &widen,
-            &p.forward
-        )) {
+    if (around ? !grids_around(eye, look, plane, row_unit, grids, &p.forward)
+               : !frame_grid(view, context, plane, reach, row_unit, &grids[0], &p.forward)) {
         return;
     }
 
-    p.eye = vec_at(view + 0x140);
+    p.centre = grids[0].centre;
+    p.eye = around ? eye : vec_at(view + 0x140);
     p.height = p.centre.z;
     p.time = (float)GREF(int32_t, WATER_FRAME) * kSecondsPerFrame;
     p.wave_count = read_waves(p.waves) ? WAVES : 0;
@@ -753,28 +820,12 @@ static void draw_water_plane(int moby) {
     p.untextured_surface = surface_texture < 0;
 
     static Row rows[ROWS];
-    const int row_count = make_rows(rows);
+    /* The game's grid begins at the bottom of its view, about as far away as the camera is high, and
+     * the waves fade from there; a free camera's begins below it, so its rows go as far. */
+    const float high = around ? fminf((eye.z - p.height) / 50.0f, 1.0f) : 0.0f;
+    const int row_count = make_rows(rows, 1.0f + high);
 
-    static Point grid[ROWS][COLUMNS];
-
-    /* Each row's points, its column step widened with its distance as the view widens. */
-    for (int r = 0; r < row_count; ++r) {
-        const Vec3 base = add(p.centre, scale(row_step, rows[r].distance));
-        const Vec3 step = scale(column_step, 1.0f + widen * rows[r].distance);
-
-        const Vec3 first = add(base, scale(step, (float)-SIDE));
-        Swell swell;
-
-        swell_begin(&p, first.x, first.y, step, &swell);
-
-        /* From one end of the row to the other, the centre included. */
-        for (int j = -SIDE; j <= SIDE; ++j) {
-            const Vec3 at = add(base, scale(step, (float)j));
-
-            point_at(&p, &rows[r], &swell, at.x, at.y, &grid[r][j + SIDE]);
-            swell_next(&swell);
-        }
-    }
+    static Point points[ROWS][COLUMNS];
 
     GFRAME(frame, STRIP * (12 + 4 + 8) + 0x40 + 16);
     const gaddr positions = frame;
@@ -822,37 +873,42 @@ static void draw_water_plane(int moby) {
          .flags = OPENRAC_STRIP_LIQUID,
          .image = s_map_copy != 0 ? map_strip_image : rac3_strip_image};
 
-    /* each pair of rows: the reflection, then the surface over it */
-    for (int r = 1; r < row_count; ++r) {
-        /* The reflection first, then the surface over it. */
-        for (int layer = 0; layer < 2; ++layer) {
-            /* Layer 0 is the reflection, layer 1 the surface. */
-            if (layer == 0) {
-                set_layer(reflection_tex0, reflection_alpha, kTestReflection, kTex1Reflection);
-            } else {
-                set_layer(surface_tex0, surface_alpha, kTestSurface, kTex1);
-            }
+    /* The game's camera has one grid, a free one four. */
+    for (int g = 0; g < (around ? QUARTERS : 1); ++g) {
+        fill_points(&p, &grids[g], rows, row_count, points);
 
-            /* Each column gives two vertices, so the strip zigzags between the two rows. */
-            for (int j = 0; j < COLUMNS; ++j) {
-                /* The nearer row's point first, then the farther row's. */
-                for (int side = 0; side < 2; ++side) {
-                    const Point* v = &grid[r - 1 + side][j];
-                    const int n = 2 * j + side;
-
-                    memcpy(G(positions + 12u * (gaddr)n), v->position, 12);
-                    memcpy(G(uvs + 8u * (gaddr)n), layer ? v->surface_st : v->reflection_st, 8);
-                    GREF(uint32_t, colours + 4u * (gaddr)n) =
-                        layer ? v->surface_rgba : reflection_rgba;
+        /* each pair of rows: the reflection, then the surface over it */
+        for (int r = 1; r < row_count; ++r) {
+            /* The reflection first, then the surface over it. */
+            for (int layer = 0; layer < 2; ++layer) {
+                /* Layer 0 is the reflection, layer 1 the surface. */
+                if (layer == 0) {
+                    set_layer(reflection_tex0, reflection_alpha, kTestReflection, kTex1Reflection);
+                } else {
+                    set_layer(surface_tex0, surface_alpha, kTestSurface, kTex1);
                 }
-            }
 
-            /* The window took it with the world's liquids, or the game's routine draws it. */
-            rac3_anchor_levels(s_map_copy != 0);
+                /* Each column gives two vertices, so the strip zigzags between the two rows. */
+                for (int j = 0; j < COLUMNS; ++j) {
+                    /* The nearer row's point first, then the farther row's. */
+                    for (int side = 0; side < 2; ++side) {
+                        const Point* v = &points[r - 1 + side][j];
+                        const int n = 2 * j + side;
 
-            /* A strip that the window took is drawn already. */
-            if (!openrac_strip_draw(&strip) && s_map_copy == 0) {
-                func_L01_00408AAC__game(STRIP, (int)positions, (int)colours, (int)uvs, 1);
+                        memcpy(G(positions + 12u * (gaddr)n), v->position, 12);
+                        memcpy(G(uvs + 8u * (gaddr)n), layer ? v->surface_st : v->reflection_st, 8);
+                        GREF(uint32_t, colours + 4u * (gaddr)n) =
+                            layer ? v->surface_rgba : reflection_rgba;
+                    }
+                }
+
+                /* The window took it with the world's liquids, or the game's routine draws it. */
+                rac3_anchor_levels(s_map_copy != 0);
+
+                /* A strip that the window took is drawn already. */
+                if (!openrac_strip_draw(&strip) && s_map_copy == 0) {
+                    func_L01_00408AAC__game(STRIP, (int)positions, (int)colours, (int)uvs, 1);
+                }
             }
         }
     }

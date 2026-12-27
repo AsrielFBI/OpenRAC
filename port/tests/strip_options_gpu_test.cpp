@@ -3,7 +3,8 @@
 //
 // What a game that hands its world over in strips asks of them (openrac/frame.h), drawn by
 // EffectRenderer on a real GPU: fog over the inverse of the depth (OPENRAC_STRIP_FOG_INVERSE), a
-// line on the screen, and a textured strip's alpha test (OPENRAC_STRIP_ALPHA_TEST).
+// line on the screen, and a textured strip's alpha test (OPENRAC_STRIP_ALPHA_TEST). And the colours
+// of a strip that passes the camera, as water under a free camera does.
 // OPENRAC_GL_API picks Vulkan or OpenGL. Skipped (exit 77) where it cannot start.
 
 #include <algorithm>
@@ -82,12 +83,13 @@ UiImage image(std::uint32_t left) {
     return {0x7374726970ull + left, texels, nullptr};  // any hash names the content once
 }
 
-// The red of the middle row's pixels after `strip` is drawn with `picture`.
+// The red of the pixels of row `y`, the first at the top, after `strip` is drawn with `picture`.
 std::array<int, kSide> drawn_row(
     TexturePool& textures,
     const UiImage& picture,
     const EffectStrip& strip,
-    const std::vector<EffectVertex>& vertices
+    const std::vector<EffectVertex>& vertices,
+    int y = kSide / 2
 ) {
     FrameBuffer target;
     std::string error;
@@ -113,7 +115,7 @@ std::array<int, kSide> drawn_row(
 
     // Four bytes a pixel.
     for (std::size_t x = 0; x < row.size(); ++x) {
-        row[x] = pixels.at((kSide / 2 * kSide + x) * 4);
+        row[x] = pixels.at((static_cast<std::size_t>(y * kSide) + x) * 4);
     }
 
     effects.release();
@@ -126,6 +128,7 @@ std::array<int, kSide> drawn_row(
 void test_fog_over_the_inverse_of_the_depth() {
     TexturePool textures;
     const UiImage picture = image(0x80);
+
     // Slope and offset: within the bounds, over them at the near side, under them at the far one.
     const std::array<std::array<float, 2>, 3> lines{
         {{200.0f, 20.0f}, {400.0f, 0.0f}, {300.0f, -150.0f}}
@@ -163,6 +166,7 @@ void test_a_textured_strips_alpha_test() {
     const UiImage picture = image(0);
     std::vector<EffectVertex> vertices;
     EffectStrip strip = slanted_strip(vertices);
+
     // The same depth all over: the halves of the image are the halves of the target.
     vertices = {
         {-1.0f, -1.0f, -1.0f, 0.0f, 0.5f, 0x80808080u},
@@ -187,6 +191,44 @@ void test_a_textured_strips_alpha_test() {
     CHECK(std::abs(untested.back() - kImage) <= 1);
 }
 
+// A floor that goes on behind the camera, its colour not the same there: no pixel's colour lies
+// outside its corners'.
+void test_a_strip_past_the_camera_keeps_its_colours() {
+    TexturePool textures;
+    const UiImage picture = image(0x80);
+    // The greys of the corners behind the camera and in front of it (0x80 is 1.0).
+    constexpr int kBack = 0x70;
+    constexpr int kFront = 0x78;
+
+    // The darker end behind the camera, then in front of it.
+    for (const auto& [back, front] : {std::array{kBack, kFront}, std::array{kFront, kBack}}) {
+        std::vector<EffectVertex> vertices;
+        EffectStrip strip = slanted_strip(vertices);
+
+        // Corner k is at the right with bit 0 and in front with bit 1, as far as the other is
+        // behind; the floor half a unit under the eye fills the lower half of the picture.
+        for (std::size_t k = 0; k < vertices.size(); ++k) {
+            const float x = (k & 1) != 0 ? 100.0f : -100.0f;
+            const bool ahead = (k & 2) != 0;
+            const auto grey = static_cast<std::uint32_t>(ahead ? front : back);
+
+            vertices[k] =
+                {x, -0.5f, ahead ? -100.0f : 100.0f, 0.5f, 0.5f, 0x80u << 24 | grey * 0x010101u};
+        }
+
+        // Drawn as it is, without a blend.
+        strip.state.blend.enabled = false;
+        const std::array<int, kSide> row = drawn_row(textures, picture, strip, vertices, kSide - 1);
+
+        const auto [darkest, brightest] = std::ranges::minmax(row);
+
+        std::printf("a strip past the camera: %d to %d\n", darkest, brightest);
+        // The image's grey times a corner's, a step for the rounding.
+        CHECK(darkest >= kImage * kBack / 0x80 - 1);
+        CHECK(brightest <= kImage * kFront / 0x80 + 1);
+    }
+}
+
 }  // namespace
 
 // Runs the tests on the graphics API asked for; skips without it.
@@ -202,6 +244,7 @@ int main() {
 
     test_fog_over_the_inverse_of_the_depth();
     test_a_textured_strips_alpha_test();
+    test_a_strip_past_the_camera_keeps_its_colours();
 
     return openrac::test::result();
 }

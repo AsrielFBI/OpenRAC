@@ -28,6 +28,7 @@ constexpr float kGoSeconds = 0.9f;      // the glide to a saved view
 std::mutex g_pose_mutex;
 PhotoPose g_pose;
 std::optional<scene::Vec3> g_game_eye;  // The game's own camera, last drawn (g_pose_mutex).
+std::optional<DrawnView> g_drawn_view;  // The camera last drawn, whichever it was (g_pose_mutex).
 
 // NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
 
@@ -489,6 +490,12 @@ void DebugCamera::apply(
         {.elapsed = frame.since_off, .pivot = frame.pivot, .walls = frame.walls.get()}
     );
     set_culling(input, settings, m_glide.active(), drawn());
+
+    const auto& view = input.camera.view;
+    const std::scoped_lock lock(g_pose_mutex);
+
+    // Elements 2, 6 and 10 (column-major) are the view's third row: the camera's back axis.
+    g_drawn_view = DrawnView{input.camera.position, {-view[2], -view[6], -view[10]}};
 }
 
 // Orbit turns the eye round the hero's chest and pulls it nearer or further; free flight flies as
@@ -561,5 +568,11 @@ std::optional<scene::Vec3> DebugCamera::drawn_game_eye() {
     const std::scoped_lock lock(g_pose_mutex);
 
     return g_game_eye;
+}
+
+std::optional<DrawnView> DebugCamera::drawn_view() {
+    const std::scoped_lock lock(g_pose_mutex);
+
+    return g_drawn_view;
 }
 }  // namespace openrac::frontend

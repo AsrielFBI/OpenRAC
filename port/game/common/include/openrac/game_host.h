@@ -1570,6 +1570,12 @@ float openrac_game_view_opened(void);
  * times too far from the view's middle. */
 float openrac_game_view_lens(void);
 
+/* Whether a free camera draws the picture: photo mode's, the freecam's, or the glide back from
+ * either. Then 1, with its eye and the way it looks (a unit vector) as last drawn, for what the
+ * game lays out round its own camera. Else 0, with neither written: always in a split screen's
+ * view, which keeps its player's camera. */
+int openrac_game_free_camera(float eye[3], float forward[3]);
+
 /* A game fix's flag, by its setting key (port/game/<game>/differences.json, kind "fix";
  * game/common/fixes.h): nonzero while the port's fix is on, 0 for the console's behaviour. The
  * pointer stays good for the program's life and follows the player's setting, so the code a fix
