@@ -419,6 +419,7 @@ func_L00_00408110	moby	sheep_spawn_from_object	wrap	the Sheepinator: a moby it a
 func_L00_0040D328	moby	dark_sheep_spawn_from_object	wrap	the Sheepinator: a moby it already turned is not turned again, which deleted Joba arena fighters (host/sheep_once.c)
 func_002820D0	gfx	DrawEffectStrip	wrap	part_draw_glint_effect: a strip of the levels' water, sea sheets, glints and beams, recorded with the state it is drawn in (host/strips.c).
 func_L04_00331854	gfx	RippleEmitSubBlock	wrap	ripple_emit_sub_block: a tile of a rippling pool, recorded (host/strips.c).	void(int entry,int first)
+func_L04_003A4F40	gfx	RippleDrawPools	wrap	the rippling pools' draw: sends each pool's settings between its tiles, followed for the strips (host/strips.c).	void(gaddr pools,int count)
 func_002FD5B8	gfx	AddGSRegister	wrap	VU1_addGSregister: the settings kept for the 2D layer and the strips (host/strips.c).
 func_00285880	gfx	PutDrawBufferSmall	wrap	the small buffer's draw environment: its own C runs, and the settings it sent are kept for the 2D layer's quads (host/draw_settings.c)	void (void)
 func_002FD468	gfx	VU1_addDataRef	wrap	a table of the game's own sent through the list: its own C runs, and the settings it sent are kept for the 2D layer's quads (host/draw_settings.c)	void (unsigned int, unsigned int)

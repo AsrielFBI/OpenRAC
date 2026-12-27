@@ -4,7 +4,8 @@
 /*
  * Going Commando's world strips (the levels' water, sea sheets, glints and beams), recorded where the
  * game draws them (common/lib/strip_state.h, docs/port/FRAME_RECORDER.md 3.2). Two routines of the
- * game send strips to its strip program; each is wrapped here. Without a window the game's own runs.
+ * game send strips to its strip program; each is wrapped here, and so is the pools' draw, which sends
+ * its tiles' settings itself. Without a window the game's own runs.
  */
 #include "strips.h"
 
@@ -89,9 +90,19 @@ void func_L04_0032F994(int entry, int first) {
     rac2_anchor();
     const gaddr packet = GREF(gaddr, RAC2_LIST_CURSOR);
 
+    /* The pool's settings, sent since its last tile or the pool before it. */
+    openrac_ui_state_catch_up(packet);
     func_L04_0032F994__game(entry, first);
     (void)openrac_strip_draw_sent(
         openrac_strip_next_packet(packet), packet, entry == CUTTING_ENTRY, rac2_strip_image
     );
     (void)openrac_strip_draw_sent(packet, packet, entry == CUTTING_ENTRY, rac2_strip_image);
+}
+
+/* The rippling pools' draw: it puts each pool's textures and blends in the list itself, between the
+ * pools' tiles, so they are taken as the tiles are drawn. */
+void func_L04_003A21F8(gaddr pools, int count) {
+    openrac_ui_state_follow(GREF(gaddr, RAC2_LIST_CURSOR));
+    func_L04_003A21F8__game(pools, count);
+    openrac_ui_state_followed(GREF(gaddr, RAC2_LIST_CURSOR));
 }
