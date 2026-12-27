@@ -25,8 +25,8 @@ void mp_func_L39_006B6C48__game(gaddr);
     camera_commit, camera_stick, in_session, unit_receive, unit_allocate, find_unit, \
     unit_pending, find_class, release_node, unit_attach, unit_destroy, ball_update, \
     random_range, mine_event, find_mine, mine_flight, morph_ray, moby_sound, \
-    remote_update, remote_pad, damage_queue, damage_add, hit_attacker, vehicle_motion, \
-    turret_update, turret_think, moby_guber, weapon_give, ...) \
+    remote_update, remote_pad, hero_construct, damage_queue, damage_add, hit_attacker, \
+    vehicle_motion, turret_update, turret_think, moby_guber, weapon_give, ...) \
     CALLED(m, gadget_equip, int, int, int) \
     WRAPPED(m, equip, int, int) \
     WRAPPED(m, create_moby, int, int, int) \
@@ -66,6 +66,7 @@ void mp_func_L39_006B6C48__game(gaddr);
     WRAPPED(m, moby_sound, int, int, int, gaddr) \
     WRAPPED(m, remote_update, void, gaddr) \
     WRAPPED(m, remote_pad, void, gaddr) \
+    WRAPPED(m, hero_construct, void, gaddr) \
     WRAPPED(m, damage_queue, void, gaddr, gaddr) \
     WRAPPED(m, damage_add, void, gaddr, gaddr, int, gaddr, gaddr, float) \
     WRAPPED(m, hit_attacker, int, int, int, int) \

@@ -89,7 +89,22 @@ void rac3_mp_log(const char* format, ...) {
 }
 
 /* Stand in for the currently loaded map's poses and class table. */
+/* Nonzero while the test is about the heroes' values. */
+static int g_heroes;
+
+/* Where the test keeps the pool of a hero's protected words. */
+#define HERO_POOL 0x30000u
+
 gaddr openrac_relocate_level_data(int from, gaddr address) {
+    if (from == 39 && address == RAC3_LADDR(39, 0x004997E0u)) {
+        return HERO_POOL;
+    }
+
+    /* The other pools are not on the test's map. */
+    if (g_heroes) {
+        return 0;
+    }
+
     CHECK(from == 39 && address == RAC3_LADDR(39, 0x00271500u));
     return 0x12000;
 }
@@ -988,6 +1003,69 @@ static void check_turret(void) {
     CHECK(turret_thinks == 4);
 }
 
+/* The words of the test hero: health, state and the state before it. */
+static const uint16_t k_words[] = {0x2476, 0x19E4, 0x19E7};
+
+#define NEW_HERO 0x20000u
+#define HERO_WORDS (sizeof k_words / sizeof k_words[0])
+
+static void clear_hero(gaddr hero) {
+    memset(G(hero), 0, 0x4DC0);
+}
+
+/* As the game reads and first writes a protected word (func_L39_0063AC60). */
+static uint8_t* word_byte(gaddr handle, uint32_t byte) {
+    const uint32_t number = GREF(uint8_t, handle);
+
+    return G(HERO_POOL + number + 1 + ((handle - number + byte * 5) & 7) * 255);
+}
+
+static uint32_t read_word(gaddr handle) {
+    uint32_t words[2];
+
+    for (uint32_t i = 0; i < 8; i++) {
+        ((uint8_t*)words)[i] = *word_byte(handle, i);
+    }
+
+    return GREF(uint8_t, handle) ? words[1] ^ words[0] ^ handle : 0;
+}
+
+static void write_word(gaddr handle, uint32_t value) {
+    const uint32_t key = 0x5A17C3E9u;
+    const uint32_t words[2] = {handle ^ key, value ^ key};
+
+    if (!GREF(uint8_t, handle)) {
+        GREF(uint8_t, handle) = ++GREF(uint8_t, HERO_POOL);
+    }
+
+    for (uint32_t i = 0; i < 8; i++) {
+        *word_byte(handle, i) = ((const uint8_t*)words)[i];
+    }
+}
+
+/* A cleared hero reads as zeros, and keeps the handles he had. */
+static void check_hero_values(void) {
+    g_heroes = 1;
+
+    for (int time = 0; time < 3; time++) {
+        fix_hero_construct(NEW_HERO, clear_hero);
+
+        for (size_t i = 0; i < HERO_WORDS; i++) {
+            CHECK(read_word(NEW_HERO + k_words[i]) == 0);
+            write_word(NEW_HERO + k_words[i], 100u + (uint32_t)i);
+            CHECK(read_word(NEW_HERO + k_words[i]) == 100u + i);
+        }
+    }
+
+    CHECK(GREF(uint8_t, HERO_POOL) == HERO_WORDS);
+
+    /* A new map starts its pool again, and the handles of the last one count for nothing. */
+    GREF(uint8_t, HERO_POOL) = 0;
+    fix_hero_construct(NEW_HERO, clear_hero);
+    CHECK(!GREF(uint8_t, NEW_HERO + k_words[0]));
+    g_heroes = 0;
+}
+
 int main(void) {
     openrac_guest_base = calloc(1, GUEST_RAM_SIZE);
     CHECK(openrac_guest_base != NULL);
@@ -1008,6 +1086,7 @@ int main(void) {
     check_flag_hand();
     check_vehicle_sends();
     check_turret();
+    check_hero_values();
     free(openrac_guest_base);
     return 0;
 }

@@ -98,6 +98,8 @@ NETWORK = [
      "void (unsigned int)"),
     ("00663900", "net", "rac3RemotePadMap", "wrap", "a remote player's last pad report",
      "void (unsigned int)"),
+    ("00662C30", "net", "rac3RemoteHeroConstructMap", "wrap", "a remote player's hero record cleared",
+     "void (unsigned int)"),
     ("005B5FD0", "gameplay", "rac3DamageQueueMap", "wrap", "a hit's record queued for a moby",
      "void (unsigned int, unsigned int)"),
     ("005B60C8", "gameplay", "rac3DamageAddMap", "wrap", "a hit queued for a moby",

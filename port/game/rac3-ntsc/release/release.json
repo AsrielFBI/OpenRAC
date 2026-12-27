@@ -2303,6 +2303,10 @@
       "is": "0024D114",
       "why": "the same instruction of the same code: func_L39_00679630 (NTSC-U func_L39_00676C38) +0x38, 2 of 2 places agree"
     },
+    "L39:004814A8": {
+      "is": "00481568",
+      "why": "+0xC0 as its neighbours 0x00480760 and 0x00483A00"
+    },
     "L39:0024BA00": {
       "is": "0024BB00",
       "why": "the same instruction of the same code: func_L39_00589538 (NTSC-U func_L39_005883C8) +0x24, 1 of 1 places agree"

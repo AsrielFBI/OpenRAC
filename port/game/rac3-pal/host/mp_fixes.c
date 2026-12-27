@@ -2353,6 +2353,76 @@ void mp_func_L39_006AE3D8(gaddr screen) {
 
 /* ---- The maps' wraps ---- */
 
+/* ---- The protected values of a player's hero ----
+ *
+ * The game keeps a hero's health, state, ammo and more in pools. The hero has a one-byte handle for
+ * each value, the number of its column, and a handle of 0 reads as 0. func_L39_00662C30 clears the
+ * record of another player's hero.
+ *
+ * Port: the record keeps its handles, and their values become 0. */
+typedef struct hero_values {
+    uint32_t pool; /* level 39's */
+    uint16_t stride;
+    uint8_t step; /* the order of a value's bytes: 5 a word, 3 a halfword kept twice */
+    uint16_t first, last;
+} hero_values;
+
+static const hero_values k_hero_values[] = {
+    {RAC3_LADDR(39, 0x004997E0u), 255, 3, 0x311, 0x31C}, /* hero_value_decode_table */
+    {RAC3_LADDR(39, 0x004997E0u), 255, 5, 0x19E4, 0x19EB},
+    {RAC3_LADDR(39, 0x004997E0u), 255, 5, 0x1A04, 0x1A04},
+    {RAC3_LADDR(39, 0x004997E0u), 255, 3, 0x1A17, 0x1A18},
+    {RAC3_LADDR(39, 0x004997E0u), 255, 3, 0x1A31, 0x1A31},
+    {RAC3_LADDR(39, 0x004997E0u), 255, 5, 0x2476, 0x2476},
+    {RAC3_LADDR(39, 0x004997E0u), 255, 5, 0x2554, 0x2554},
+    {RAC3_LADDR(39, 0x004814A8u), 193, 5, 0x19EC, 0x1A03}, /* hero_history_decode_table */
+    {RAC3_LADDR(39, 0x00480760u), 193, 3, 0x1A19, 0x1A30}, /* hero_value16_decode_table */
+    {RAC3_LADDR(39, 0x00483A00u), 209, 3, 0x1A32, 0x1A41}, /* hero_weapon_bits_decode_table */
+    {RAC3_LADDR(39, 0x00483A00u), 209, 3, 0x1A52, 0x1A61},
+    {RAC3_LADDR(39, 0x0049AAC0u), 193, 5, 0x1A42, 0x1A51}, /* hero_fire_frame_decode_table */
+    {RAC3_LADDR(39, 0x0049AAC0u), 193, 3, 0x1A72, 0x1A79},
+    {RAC3_LADDR(39, 0x0049C340u), 129, 3, 0x1A62, 0x1A71}, /* hero_weapon_kills_decode_table */
+};
+
+#define HERO_VALUES_FIRST 0x311u
+#define HERO_VALUES_BYTES (0x2555u - HERO_VALUES_FIRST)
+
+static void fix_hero_construct(gaddr hero, void (*game)(gaddr)) {
+    static uint8_t before[HERO_VALUES_BYTES];
+
+    memcpy(before, G(hero + HERO_VALUES_FIRST), sizeof before);
+    game(hero);
+
+    if (!fixes_on()) {
+        return;
+    }
+
+    for (size_t i = 0; i < sizeof k_hero_values / sizeof k_hero_values[0]; i++) {
+        const hero_values* v = &k_hero_values[i];
+        const gaddr pool = OPENRAC_LDATA(39, v->pool);
+
+        for (uint32_t at = v->first; pool != 0 && at <= v->last; at++) {
+            const uint8_t handle = before[at - HERO_VALUES_FIRST];
+            const gaddr address = hero + at;
+
+            /* A handle the pool does not have is from a map before this one. */
+            if (handle == 0 || handle > GREF(uint8_t, pool)) {
+                continue;
+            }
+
+            /* The value's key, which is its address with a mask of 0, then the value. */
+            for (uint32_t byte = 0; byte < 8; byte++) {
+                const uint32_t row = (address - handle + byte * v->step) & 7;
+
+                GREF(uint8_t, pool + handle + 1 + row * v->stride) =
+                    byte < 4 ? (uint8_t)(address >> (8 * byte)) : 0;
+            }
+
+            GREF(uint8_t, address) = handle;
+        }
+    }
+}
+
 /* The last argument of MP_FIX is present only on maps with Shock Droids. */
 #define DROID_WRAP(m, motion)                                                                      \
     void mp_func_L##m##_##motion(gaddr a0) {                                                       \
@@ -2404,6 +2474,7 @@ void mp_func_L39_006AE3D8(gaddr screen) {
     moby_sound,                                                                                    \
     remote_update,                                                                                 \
     remote_pad,                                                                                    \
+    hero_construct,                                                                                \
     damage_queue,                                                                                  \
     damage_add,                                                                                    \
     hit_attacker,                                                                                  \
@@ -2464,6 +2535,9 @@ void mp_func_L39_006AE3D8(gaddr screen) {
     }                                                                                              \
     static const struct mp_hits_map k_hits_L##m =                                                  \
         {mp_func_L##m##_##damage_queue##__game, mp_func_L##m##_##hit_attacker##__game};            \
+    void mp_func_L##m##_##hero_construct(gaddr a0) {                                               \
+        fix_hero_construct(a0, mp_func_L##m##_##hero_construct##__game);                           \
+    }                                                                                              \
     void mp_func_L##m##_##damage_queue(gaddr a0, gaddr a1) {                                       \
         if (!fixes_on() || rac3_mp_hits_queue(&k_hits_L##m, a0, a1)) {                             \
             mp_func_L##m##_##damage_queue##__game(a0, a1);                                         \

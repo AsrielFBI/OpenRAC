@@ -678,6 +678,8 @@
 #define RAC3_LADDR_39_0x00352D10u 0x00352E10u
 /* the same instruction of the same code: func_L39_00628760 (NTSC-U func_L39_00625F88) +0x210, 30 of 30 places agree */
 #define RAC3_LADDR_39_0x00480760u 0x00480820u
+/* +0xC0 as its neighbours 0x00480760 and 0x00483A00 */
+#define RAC3_LADDR_39_0x004814A8u 0x00481568u
 /* view_layout_table (Veldin's 0x002C5070) as mp/release_names.json carries it */
 #define RAC3_LADDR_39_0x00481AC0u 0x00481B80u
 /* the same instruction of the same code: func_L39_00560330 (NTSC-U func_L39_0055F880) +0x17C, 88 of 88 places agree */
