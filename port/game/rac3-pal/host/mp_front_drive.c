@@ -483,9 +483,9 @@ static void join(int32_t world, const char* password) {
     }
 }
 
-/* Hosts the game the player made and opens its staging room. */
-static void create(void) {
-    /* A game that Quick Match opens comes here too. */
+/* Hosts the game the player made and opens its staging room. A game that Quick Match opens comes here
+ * too, without bots: nobody chose them for it. */
+static void create(int with_bots) {
     if (!players_ready("CREATE GAME")) {
         stop_waiting();
         return;
@@ -493,7 +493,7 @@ static void create(void) {
 
     begin_call("CREATE GAME", "Opening your game...");
 
-    const int in = rac3_front_create();
+    const int in = rac3_front_create(with_bots);
     char reason[160];
 
     rac3_front_text(reason, sizeof reason, TEXT_CREATE_GAME_FAILED);
@@ -743,7 +743,7 @@ static void tick_wait(void) {
             if (search.step == MP_MATCH_READY) {
                 join(search.world, "");
             } else if (search.step == MP_MATCH_NONE) {
-                create();
+                create(0);
             } else if (search.step == MP_MATCH_FAILED || search.step == MP_MATCH_IDLE) {
                 stop_waiting();
                 if (!rac3_mp_ui_message_waits()) {
@@ -1414,7 +1414,7 @@ static void carry_out(const openrac_front_command* command) {
             rac3_front_create_text(command->id, command->text);
             break;
         case OPENRAC_FRONT_DO_CREATE_GAME:
-            create();
+            create(1);
             break;
         case OPENRAC_FRONT_DO_SHOW_MAP:
             rac3_front_show_game(command->key);

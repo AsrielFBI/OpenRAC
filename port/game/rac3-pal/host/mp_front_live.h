@@ -96,8 +96,9 @@ int rac3_front_seats(void);
  * come. */
 void rac3_front_seats_step(void);
 
-/* Hosts the game and enters its room: draws frames until the server answers. Returns 1 when in. */
-int rac3_front_create(void);
+/* Hosts the game and enters its room: draws frames until the server answers. Returns 1 when in.
+ * The bots chosen for it come only `with_bots`. */
+int rac3_front_create(int with_bots);
 
 /* The same in local play: writes the game to the disc's Local Create Game, whose object is `screen`,
  * for its own Circle to take. */

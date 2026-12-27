@@ -187,7 +187,7 @@ static int time_limit(void) {
 
 /* The settings of a new game that are kept for the next, in local play and online alike: the option
  * each is saved as, its first value, the largest it can have and the step between two of them. The
- * name, the password and the number of players here are for one game alone. */
+ * name, the password, the number of players here and the bots are for one game alone. */
 static const struct {
     const char* key;
     int* value;
@@ -208,7 +208,6 @@ static const struct {
     {"game_new_armed", &g_new.armed, 0, 1, 1},
     {"game_new_ammo", &g_new.ammo, 0, 1, 1},
     {"game_new_boots", &g_new.boots, 0, 1, 1},
-    {"game_new_bots", &g_new.bots, 0, MP_BOTS_MOST, 1},
     {"game_new_bot_skill", &g_new.bot_skill, MP_BOT_NORMAL, MP_BOT_SKILLS - 1, 1},
 };
 
@@ -1070,7 +1069,7 @@ void rac3_front_describe_new(openrac_front_match* match) {
     rac3_front_describe_rules(match->rules, sizeof match->rules, &rules);
 }
 
-int rac3_front_create(void) {
+int rac3_front_create(int with_bots) {
     static gaddr listing, settings;
     const gaddr context = GREF(gaddr, LOBBY_CONTEXT);
 
@@ -1098,7 +1097,7 @@ int rac3_front_create(void) {
 
     mp_custom_choose(own != NULL ? own->number : 0);
 
-    mp_bots_want(bots_coming(), (enum mp_bot_skill)g_new.bot_skill);
+    mp_bots_want(with_bots ? bots_coming() : 0, (enum mp_bot_skill)g_new.bot_skill);
 
     /* The server is told how many seats this console fills. */
     mp_net_create_seats(g_new.seats);
@@ -1112,6 +1111,8 @@ int rac3_front_create(void) {
     }
 
     keep();
+    /* Bots come only when the player asks for them, so the next game starts without. */
+    g_new.bots = 0;
 
     if (g_new.seats == 2) {
         add_second(game);

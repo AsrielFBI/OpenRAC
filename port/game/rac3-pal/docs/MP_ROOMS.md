@@ -685,6 +685,10 @@ load, store or call and its delay instruction against the PAL image.
 A host can fill its room with bots: up to 7, on easy, normal or hard. CREATE GAME has a row for
 each when the server allows bots (`MAX_BOTS`) and the system can run a second game (not Android).
 
+Bots come only when the host asks for them. The number starts at 0 for each new game. Quick Match
+and a room that a player takes over get none. A bot that gave its place to a player does not come
+back.
+
 A bot is a copy of the game without a picture or sound that the host's game starts. It logs in with
 a ticket from the server and joins like a player, so the rules of the match are the same for it.
 The server's side is in its `docs/protocol.md`, "Bots".

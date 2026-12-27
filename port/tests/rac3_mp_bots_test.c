@@ -2,8 +2,8 @@
  * Copyright (c) 2026 the OpenRAC contributors
  *
  * The bots of a host without a second game: the pipes to the copies are arrays here. One bot is
- * asked for, started and heard, its movement goes to the server until the server has it, and it
- * ends with the room. */
+ * asked for, started and heard, its movement goes to the server until the server has it, and none
+ * comes that nobody chose. */
 #undef NDEBUG
 #include <assert.h>
 #include <stdio.h>
@@ -190,6 +190,33 @@ static void full_share(void) {
     assert(copies[0].heard_size == record);
 }
 
+/* A bot that gave its place to a player does not come back by itself. */
+static void stays_away(void) {
+    copies[0].runs = 0;
+    mp_bots_frame();
+    /* The server's word clears the wait between two requests. */
+    mp_bots_limit(4);
+    mp_bots_frame();
+    mp_bots_ticket(TICKET);
+    assert(started == 1 && !mp_bots_run());
+}
+
+/* A room that this player only takes over gets none of the bots chosen for another. */
+static void none_in_a_room_taken_over(void) {
+    mp_bots_want(2, MP_BOT_NORMAL);
+    room.in = 1;
+    room.world = WORLD + 1;
+    room.host = HOST + 1;
+    mp_bots_frame();
+    room.host = HOST;
+    mp_bots_limit(4);
+    mp_bots_frame();
+    mp_bots_ticket(TICKET);
+    assert(started == 1);
+    room.in = 0;
+    mp_bots_frame();
+}
+
 static void ends_with_room(void) {
     room.in = 0;
     mp_bots_frame();
@@ -206,6 +233,8 @@ int test_bots(void) {
     starts_one();
     moves_one();
     full_share();
+    stays_away();
+    none_in_a_room_taken_over();
     ends_with_room();
     puts("rac3 bots: PASS");
 

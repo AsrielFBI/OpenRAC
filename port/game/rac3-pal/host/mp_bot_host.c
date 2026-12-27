@@ -97,7 +97,8 @@ void mp_bots_limit(int most) {
     bots.asked = 0;
 }
 
-/* Returns the first bot with no copy, or -1 when as many as wanted run. Lets go of ended ones. */
+/* Returns the first bot with no copy, or -1 when as many as wanted run. Lets go of ended ones: a bot
+ * that gave its place to a player does not come back when that player leaves. */
 static int missing_bot(void) {
     int runs = 0, first = -1;
 
@@ -107,6 +108,7 @@ static int missing_bot(void) {
         if (bots.copy[i] != NULL && !openrac_game_copy_runs(bots.copy[i])) {
             openrac_game_copy_stop(bots.copy[i]);
             bots.copy[i] = NULL;
+            bots.wanted--;
         }
 
         /* The lowest free number is the next one's. */
@@ -180,12 +182,18 @@ static void stop_all(void) {
         bots.copy[i] = NULL;
     }
 
+    bots.wanted = 0;
     bots.limit = 0;
     bots.asked = 0;
 }
 
 void mp_bots_frame(void) {
     const int64_t now = mp_net_host_ms();
+
+    /* Bots are chosen for a room of one's own. One that this player takes over later gets none. */
+    if (room.in && room.host != srv.session && !mp_resume_active()) {
+        bots.wanted = 0;
+    }
 
     /* The limit is this player's for as long as the room is. */
     if (bots.limit == 0) {
