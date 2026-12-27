@@ -70,11 +70,17 @@
  * hero's update, func_L39_00656F28). */
 #define METROPOLIS_DEATH_HEIGHT RAC3_MADDR(0x00248130u)
 
+/* The game looks this far down for the ground, and says this much when it finds none (func_L39_00630548).
+ * Metropolis's bases are 15 high and over 130 below its death height, so a player in one always has
+ * its floor in reach, and one who starts to fall past the edge of the map has nothing. */
+#define GROUND_NONE 32.0f
+
 /* ---- The hero's struct ---- */
 
 /* A player is the game's hero struct, one per player (seen in game code: the hero's update,
  * func_L39_00656F28, and the gadget equip, func_L39_0063FDA8). Offsets from its address. */
 #define PLAYER_Z 0xA8u           /* its position's height (a float) */
+#define PLAYER_GROUND 0x2ACu     /* how far the ground is below it (a float), 32 when none is */
 #define PLAYER_NO_INPUT 0x320u   /* frames left with no input (a short) */
 #define PLAYER_HAND_STATE 0x474u /* 2 equipped, 3 leaving, 0 empty */
 #define PLAYER_FIRE_LAYER 0x748u /* the upper-body firing animation */
@@ -532,8 +538,10 @@ static void touch_player_update(gaddr p) {
  *
  * Fixes, for a local player only: a dead one with no input lock gets one just for this
  * call, so it cannot jump or crouch. A longer lock set by the game counts down normally. On
- * Metropolis, the base flag follows the player's height against the death height instead
- * of the base's triggers alone, so a player who falls off the map dies, not teleports into a base.
+ * Metropolis, where the bases lie far below the death height, a player with ground in reach there
+ * gets the base flag, as a respawn in a base leaves it clear and a jump then kills. One who falls
+ * off the map has no ground in reach and keeps the flag clear, so it dies at the death height. Above
+ * that height the flag is cleared, so a player who left a base can die by falling too.
  *
  * Clients: both change this console's player only, which the other clients learn through the
  * player's own state as always, never from a rule they apply themselves. A remote hero is
@@ -574,11 +582,11 @@ static int fix_player_update(int map, int player, int (*game)(int)) {
             const float z = GREF(float, p + PLAYER_Z);
             const uint8_t in_base = GREF(uint8_t, p + PLAYER_IN_BASE);
 
-            /* The flag follows the height: cleared above the death height, set below it. */
+            /* Cleared above the death height, set below it only with a base's floor below. */
             if (in_base != 0 && z > death) {
                 GREF(uint8_t, p + PLAYER_IN_BASE) = 0;
                 fixed(FIX_METROPOLIS_BASE, map);
-            } else if (in_base == 0 && z < death) {
+            } else if (in_base == 0 && z < death && GREF(float, p + PLAYER_GROUND) < GROUND_NONE) {
                 GREF(uint8_t, p + PLAYER_IN_BASE) = 1;
                 fixed(FIX_METROPOLIS_BASE, map);
             }

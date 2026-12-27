@@ -198,6 +198,39 @@ static void check_input(void) {
     GREF(uint8_t, HERO + PLAYER_IS_LOCAL) = 0;
 }
 
+/* Returns the base flag the player's update sees. */
+static int read_base(int player) {
+    return GREF(uint8_t, player + PLAYER_IN_BASE);
+}
+
+/* On Metropolis a player below the death height is safe in a base, and dies by falling off the map. */
+static void check_metropolis(void) {
+    GREF(uint8_t, HERO + PLAYER_IS_LOCAL) = 1;
+    GREF(float, DATA + NET_DATA_HIT_POINTS) = 1;
+    GREF(float, METROPOLIS_DEATH_HEIGHT) = 305.5f;
+
+    /* Falling past the edge: no ground in reach. */
+    GREF(float, HERO + PLAYER_Z) = 305.0f;
+    GREF(float, HERO + PLAYER_GROUND) = 32.0f;
+    CHECK(fix_player_update(44, HERO, read_base) == 0);
+
+    /* A jump in a base after a respawn there, which leaves the flag clear. */
+    GREF(float, HERO + PLAYER_Z) = 158.0f;
+    GREF(float, HERO + PLAYER_GROUND) = 4.0f;
+    CHECK(fix_player_update(40, HERO, read_base) == 0);
+    CHECK(fix_player_update(44, HERO, read_base) == 1);
+
+    /* Out of the base, on the map and in the air above it. */
+    GREF(float, HERO + PLAYER_Z) = 320.0f;
+    CHECK(fix_player_update(44, HERO, read_base) == 0);
+
+    /* Another console's player keeps the flag that console sent. */
+    GREF(uint8_t, HERO + PLAYER_IS_LOCAL) = 0;
+    GREF(uint8_t, HERO + PLAYER_IN_BASE) = 1;
+    CHECK(fix_player_update(44, HERO, read_base) == 1);
+    GREF(uint8_t, HERO + PLAYER_IN_BASE) = 0;
+}
+
 /* func_L39_0065F1A8 with the hero running, little stick tilt and the mine's tag (zero).
  * Only the firing flag is left to test. The direct attack has already failed on an empty hand. */
 static int pending_shot(int player) {
@@ -1111,6 +1144,7 @@ int main(void) {
     check_equip();
     check_hit();
     check_input();
+    check_metropolis();
     check_put_away();
     check_membership();
     check_events();
