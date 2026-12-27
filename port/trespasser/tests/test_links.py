@@ -182,6 +182,13 @@ class Links(unittest.TestCase):
         bodies = link_proof.read_bodies(self.folder)
         self.assertEqual(link_proof.calls_of(bodies, {"f": 1, "g": 1}, "game.c", "f"), [])
 
+    def test_the_prototypes_after_a_helper_of_one_line_are_no_calls(self):
+        (self.folder / "game.c").write_text("static int f(int a) { return a; }\nvoid g(int a0);\n\nvoid h(void)\n{\n    g(1);\n}\n",
+                                            encoding="utf-8")
+        bodies = link_proof.read_bodies(self.folder)
+        self.assertNotIn("g(", bodies["game.c", "f"])
+        self.assertIn("g(1)", bodies["game.c", "h"])
+
     def test_another_program_in_a_folder_of_its_own_is_left_out(self):
         (self.folder / "mp").mkdir()
         (self.folder / "mp/functions.c").write_text("")

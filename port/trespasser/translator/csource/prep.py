@@ -45,6 +45,7 @@ Not run on its own: hostgen.py prepares each C file with it before Clang reads i
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import re
@@ -52,6 +53,7 @@ import textwrap
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
+from translator import reuse  # noqa: E402
 from translator.lower import vu0asm
 
 # A C token that can contain the word long without being the keyword.
@@ -1294,7 +1296,7 @@ def copy_tree(src: Path, dst: Path, patterns=("*.c", "*.h", "*.inc"),
               aliases: dict[str, str] | None = None, long_long_128: dict[str, tuple[str, ...]] | None = None,
               overrides: dict[str, str] | None = None, overridden: set[str] | None = None,
               release=None, jobs: int = 1, set_aside: dict | None = None, doubles: dict | None = None,
-              second_w: dict | None = None, left_out: dict | None = None) -> int:
+              second_w: dict | None = None, left_out: dict | None = None, kept: dict | None = None) -> int:
     """Prepares every C file under src into dst; only rewrites what changed.
     aliases (readable name -> address name) are written as their address names first (unalias).
     candidates (function name -> C) replace their assembly stubs (use_candidates);
@@ -1309,18 +1311,27 @@ def copy_tree(src: Path, dst: Path, patterns=("*.c", "*.h", "*.inc"),
     files it has under "except". doubles has functions of doubles declared as such (declare_doubles), second_w
     the vector sums that keep the second vector's w (keep_the_seconds_w), left_out
     the arguments that a call does not write (pass_left_out).
-    jobs > 1 prepares the files in that many processes: each file is prepared on its own."""
+    jobs > 1 prepares the files in that many processes: each file is prepared on its own.
+    kept (what an earlier run left there, reuse.py) spares the files that would come out as they are."""
     options = {"src": src, "dst": dst, "prefix": prefix, "candidates": candidates, "drafts": drafts, "set_aside": set_aside,
                "aliases": aliases, "long_long_128": long_long_128, "overrides": overrides, "release": release,
                "doubles": doubles, "second_w": second_w, "left_out": left_out}
     # One file ("sources" may name a file) is itself: dst is then the copy's own path.
     paths = [src] if src.is_file() else [path for pattern in patterns for path in src.rglob(pattern)]
-    if jobs > 1 and len(paths) > 1:
+    todo, results = _to_prepare(paths, options, kept)
+    jobs = min(jobs, -(-len(todo) // 100))  # a process takes a while to start
+    if jobs > 1:
         with ProcessPoolExecutor(jobs, initializer=_set_copy_options, initargs=(options,)) as ex:
-            results = list(ex.map(_prepare_file, paths, chunksize=16))
+            fresh = list(ex.map(_prepare_file, todo, chunksize=16))
     else:
         _set_copy_options(options)
-        results = [_prepare_file(path) for path in paths]
+        fresh = [_prepare_file(path) for path in todo]
+    results += fresh
+    if kept is not None:
+        for path, (file_used, file_overridden) in zip(todo, fresh):
+            rel = path.relative_to(src).as_posix()
+            files = kept[str(dst)]["files"]
+            files[rel] = (files[rel][0], reuse.stamp(dst / rel), file_used, file_overridden)
     for file_used, file_overridden in results:
         if used is not None:
             used |= file_used
@@ -1334,6 +1345,43 @@ def copy_tree(src: Path, dst: Path, patterns=("*.c", "*.h", "*.inc"),
                 if not (src / out.relative_to(dst)).exists():
                     out.unlink()
     return len(paths)
+
+
+def _to_prepare(paths: list[Path], options: dict, kept: dict | None) -> tuple[list[Path], list[tuple[set, set]]]:
+    """Of PATHS, those to prepare, and what the others used when they were (_prepare_file's result). A file is
+    left as it is when neither it nor its copy changed since, the options are the same, and it neither has nor
+    used any of the port's C that is other than it was. Another release's files are prepared every time."""
+    if kept is None:
+        return paths, []
+    src, dst = options["src"], options["dst"]
+    texts = {(kind, name): reuse.digest(text) for kind in ("candidates", "overrides")
+             for name, text in (options[kind] or {}).items()}
+    same = None if options["release"] is not None else reuse.digest(reuse.spelled(
+        {k: v for k, v in options.items() if k not in ("src", "dst", "candidates", "overrides", "release")}))
+    old = kept.get(str(dst), {})
+    files = old.get("files", {}) if same is not None and old.get("options") == same else {}
+    before = old.get("texts", {})
+    changed = {name for kind, name in before.keys() | texts.keys() if before.get((kind, name)) != texts.get((kind, name))}
+    if changed and (options["aliases"] or len(changed) > 100):
+        files = {}  # its name in the file can be another one; or as quick
+    # By what they hold: the copy by address (decomp_view.py) is written again each time, with its files' times.
+    held = reuse.read_all([str(p) for p in paths])
+    names = re.compile(b"|".join(re.escape(n.encode()) for n in sorted(changed))) if changed else None
+    todo, done, entries, now = [], [], {}, {}
+    for path in paths:
+        rel = path.relative_to(src).as_posix()
+        entry, text = files.get(rel), held.get(str(path), b"")
+        now[path] = hashlib.blake2b(text, digest_size=16).digest()
+        if (entry is None or entry[0] != now[path] or entry[1] != reuse.stamp(dst / rel)
+                or (names is not None and (entry[2] or entry[3] or names.search(text)))):
+            todo.append(path)
+        else:
+            done.append((entry[2], entry[3]))
+            entries[rel] = entry
+    kept[str(dst)] = {"options": same, "texts": texts, "files": entries}
+    for path in todo:  # what copy_tree completes
+        entries[path.relative_to(src).as_posix()] = (now[path], None, set(), set())
+    return todo, done
 
 
 _COPY: dict = {}

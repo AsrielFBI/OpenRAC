@@ -21,6 +21,7 @@ import os
 import shutil
 import time
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 
@@ -99,6 +100,16 @@ def copy_tree(source: Path | str, dest: Path | str, keep: Callable[[Path], bool]
         if path.is_file() and "__pycache__" not in relative.parts and keep(relative):
             (dest / relative).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(path, dest / relative)
+
+
+def link_all(links: list[tuple[Path, Path]]) -> None:
+    """link_or_copy of each (source, new file), with their folders, on several threads: each is a wait
+    for the file system, and tens of thousands one after another took Windows minutes."""
+    for folder in {dest.parent for _, dest in links}:
+        folder.mkdir(parents=True, exist_ok=True)
+    with ThreadPoolExecutor(16) as pool:
+        for _ in pool.map(lambda link: link_or_copy(*link), links):
+            pass
 
 
 def link_identical(paths: list[Path]) -> int:

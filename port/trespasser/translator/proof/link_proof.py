@@ -79,8 +79,11 @@ def read_bodies(generated: Path) -> dict[tuple[str, str], str]:
         heads = list(HEAD.finditer(text))
         for head, after in zip(heads, [*(h.start() for h in heads[1:]), len(text)]):
             name = head.group(2).removesuffix("__game")
-            # A helper of one line has no closing brace of its own line: it ends where the next one starts.
-            out[rel.as_posix(), name] = text[head.end():after].split("\n}", 1)[0]
+            body = text[head.end():after]
+            # A helper of one line has no closing brace of its own line: it ends with the line. What follows can be
+            # the unit's prototypes, which look like calls.
+            first = body.split("\n", 1)[0]
+            out[rel.as_posix(), name] = first if first.rstrip().endswith("}") else body.split("\n}", 1)[0]
     return out
 
 

@@ -3101,21 +3101,15 @@ class InputsDigest(unittest.TestCase):
                 self.assertEqual(changed, hostgen.inputs_digest(source, config, cfg, [], cache=cache))
 
 
-class ProtosInclude(unittest.TestCase):
-    def test_a_second_executables_unit_names_its_own_protos(self):
-        # The game's library has the first program's generated folder on its include path: a unit
-        # of the multiplayer executable in gen/mp/mp_core/ must name gen/mp/game_protos.h itself.
-        text = '#include "openrac/guest.h"\n#include "game_protos.h"\n'
-        was = hostgen.program_module.NAME_PREFIX
-        try:
-            hostgen.program_module.set_name_prefix("mp_")
-            self.assertIn('#include "../../game_protos.h"', hostgen.protos_include(text, "mp_core/libc/abort.c"))
-            self.assertIn('#include "../../game_protos.h"', hostgen.protos_include(text, "levels/39/a.c"))
-            self.assertEqual(hostgen.protos_include(text, "top.c"), text)
-            hostgen.program_module.set_name_prefix("")
-            self.assertEqual(hostgen.protos_include(text, "mp_core/libc/abort.c"), text)
-        finally:
-            hostgen.program_module.set_name_prefix(was)
+class OwnProtos(unittest.TestCase):
+    def test_a_unit_has_the_prototypes_of_the_functions_it_names(self):
+        # Not the whole program's: a signature that changes has only the units that name it compiled again.
+        program = mock.Mock(c_protos={"func_a": "int func_a(int a0);", "func_b": "void func_b(void);",
+                                      "func_c": "void func_c(void);"})
+        text = '#include "openrac/guest.h"\n#include "game_protos.h"\n/* func_c */\nint f(void) { return func_a(1); }\n'
+        self.assertEqual(hostgen.own_protos(text, program),
+                         '#include "openrac/guest.h"\nint func_a(int a0);\n/* func_c */\n'
+                         'int f(void) { return func_a(1); }\n')
 
 
 class SupersededDeclarations(unittest.TestCase):
@@ -5218,7 +5212,7 @@ class Places(unittest.TestCase):
                 (Path(tmp) / "libraries.tsv").write_text(
                     f"# symbol\tlibrary\tname\tport\n{swap}\tdraw\tListSwap\twrap\n")
                 out = self.generate(Path(tmp), source, places, {"libraries": "libraries.tsv", "caller_aliases": on})
-                loop = (out / "a.c").read_text().split("void func_L01_003F08C8(void)")[1]
+                loop = (out / "a.c").read_text().split("void func_L01_003F08C8(void)")[-1]
                 self.assertIn(f"{swap}();" if on else f"{swap}_003F08C8();", loop)
                 self.assertIn(f"{other}_003F08C8();", loop)
 

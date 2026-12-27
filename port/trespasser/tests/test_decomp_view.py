@@ -25,6 +25,9 @@ class AddressView(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         root = Path(tmp.name)
+        kept = mock.patch.object(decomp_view, "KEPT", root / "kept")
+        kept.start()
+        self.addCleanup(kept.stop)
         self.source = root / "pin"
         self.out = root / "out"
         self.game = root / "game/hostgen.json"
@@ -141,6 +144,18 @@ for path, text in {
         self.assertIn("int start", (self.out / "src/boot_elf/100000.c").read_text())
         self.assertIn("int start", self.unit.read_text())
         self.assertFalse(view.exists())
+
+    def test_the_exporter_runs_again_only_when_a_file_changed(self):
+        ran = []
+        real = decomp_view._export_names
+        self.exporter.write_text("import pathlib, sys\npathlib.Path(sys.argv[-1]).mkdir(exist_ok=True)\n")
+        with mock.patch.object(decomp_view, "_export_names", side_effect=lambda *a: ran.append(1) or real(*a)):
+            for change in (None, None, "tools/names.py", None):
+                if change is not None:
+                    self.write(change, "# other\n")
+                with decomp_view.address_view(self.source, "rac3"):
+                    pass
+        self.assertEqual(len(ran), 2)
 
     def test_digest_tracks_the_exporter_even_without_the_checkout_as_an_include(self):
         cfg = {"game": "rac3", "sources": ["src"], "includes": ["include"], "symbols": []}

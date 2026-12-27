@@ -566,7 +566,7 @@ with C). A level function is one named `func_Lnn_...` or `FUN_Lnn_...`.
 | File | |
 |---|---|
 | `<unit>.c` | each file of the decompilation, written again |
-| `game_protos.h` | every function of the program, with the signature calls are matched to |
+| `game_protos.h` | every function of the program, with the signature calls are matched to. For the port's own C: a `<unit>.c` has the prototypes of the functions it names in it, so that a changed signature has only their callers compiled again |
 | `stubs.c` | the functions with no C yet |
 | `asm_<n>.c` | the functions with no C, translated from their assembly (when `asm` is on) |
 | `functions.c` | every function by code address, per level program (`openrac_game_register_functions`), and, where `OPENRAC_REGS_THUNKS` is on, each one's thunk for a call with the EE's registers |
@@ -583,6 +583,20 @@ with C). A level function is one named `func_Lnn_...` or `FUN_Lnn_...`.
 
 Names other than `func_...` get a `game_` prefix in the generated C, so
 the game's own `memcpy` or `main` never meets the host's.
+
+### What the next translation keeps
+
+Three files in the output keep what a translation worked out ([reuse.py](translator/reuse.py)). To
+start from nothing, delete them (or the folder).
+
+| File | Keeps | A file is done again when |
+|---|---|---|
+| `prep.cache` | the prepared copies (`prep/`) | it, its copy, the options or the port's C for it changed |
+| `units-read.cache` | what each file defines | its text or a header it includes changed |
+| `units-written.cache` | what each file's C was written from | as above, or an answer of the program it asked for changed (a callee's signature, an address) |
+
+The last is recorded, not guessed: the lowering reads the program through tables that note each key asked of
+them. Another version of the translator, of Python or of Clang keeps nothing.
 
 ### Comparing copies across levels
 

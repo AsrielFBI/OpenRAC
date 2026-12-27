@@ -463,6 +463,14 @@ def checkout_commit() -> str | None:
     return commit if len(commit) == 40 else None
 
 
+def configured_games(build: Path, names: list[str], cache: dict[str, str]) -> str:
+    """OPENRAC_GAMES for this build: NAMES, what the folder was configured for and what it has built
+    (CMake has Ninja delete the files of a game it no longer knows), of the games in port/game."""
+    built = {path.parent.name for path in build.glob("games/*/gen")}
+    kept = set(cache.get("OPENRAC_GAMES", "").split(";"))
+    return ";".join(name for name in games() if name in {*names} | built | kept)
+
+
 def write_stamp(build: Path, names: list[str]) -> None:
     """openrac-build.json: what this build is of, for the launcher (port_build.rs). Games built
     before with the same version and commit stay listed."""
@@ -712,6 +720,8 @@ def main(argv: list[str] | None = None) -> int:
     })
     if any(name in trials() for name in names):
         defines["OPENRAC_TRIAL_GAMES"] = ";".join(name for name in names if name in trials())
+    # A target named with --target can be another game's: every game is configured then.
+    defines["OPENRAC_GAMES"] = "" if args.target else configured_games(build, names, cache)
     for command in commands(str(cmake), args.preset, build, names, source, cache, compilers, python, more,
                             disc, kept, defines):
         say("> " + " ".join(f'"{part}"' if " " in part else part for part in command))

@@ -25,15 +25,19 @@ from __future__ import annotations
 
 import argparse
 import bisect
+import gc
 import hashlib
 import json
+import multiprocessing
 import os
 import pickle
 import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
+from array import array
 from collections import Counter
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from pathlib import Path, PurePosixPath
@@ -51,6 +55,7 @@ from translator.links import addresses, facts  # noqa: E402
 from translator.mips import asmext  # noqa: E402
 from translator.csource import clangast  # noqa: E402
 from translator.csource import trees  # noqa: E402
+from translator import reuse  # noqa: E402
 from translator.catalogue import derived  # noqa: E402
 from translator.csource import decomp_view  # noqa: E402
 from translator.catalogue import release  # noqa: E402
@@ -64,7 +69,7 @@ from translator.csource import wide_c  # noqa: E402
 from translator.csource import prep  # noqa: E402
 from translator.match.release_hand import Shared  # noqa: E402
 from translator.lower.lower import FnReport, LEVEL_SHORT_MISS, OTHER_LEVEL, STALE_JUMP_TABLE, Unit, UnitReport  # noqa: E402
-from translator.catalogue.program import Function, Program, Signature, callers_of_unprototyped, foreign_level, is_varying, keep_place_levels, named_level, shared_without_c, users_of_unresolved_derived, users_of_vu0_assembly, vu0_moves, _vu0_op, canon, cname, index_unit, prototype, inherit_results, uninherit_void_results, unbacked_results, merge, read_call_copies, read_level_twins, read_places, read_split_places, read_symbols, read_catalogue, params_from_declarations, widen_forwarded, widen_returns  # noqa: E402
+from translator.catalogue.program import Function, Program, Signature, callers_of_unprototyped, foreign_level, is_varying, keep_place_levels, named_level, shared_without_c, users_of_unresolved_derived, users_of_vu0_assembly, vu0_moves, _vu0_op, canon, cname, index_unit, prototype, inherit_results, uninherit_void_results, unbacked_results, merge, settle_declared, read_call_copies, read_level_twins, read_places, read_split_places, read_symbols, read_catalogue, params_from_declarations, widen_forwarded, widen_returns  # noqa: E402
 from translator.catalogue import program as program_module  # noqa: E402  (its NAME_PREFIX)
 
 HERE = Path(__file__).resolve().parent
@@ -125,6 +130,17 @@ _DEFINED = re.compile(
 def _init(state: dict) -> None:
     _STATE.update(state)
     program_module.set_name_prefix(state.get("prefix", ""))
+    if "program" in state:
+        _STATE["watched"], _STATE["lookups"] = reuse.Watched(state["program"]), reuse.Lookups()
+
+
+def _init_from(path: Path) -> None:
+    """_init with the state start_lowering left in a file."""
+    gc.disable()  # hundreds of thousands of objects, all of them kept
+    with open(path, "rb") as f:
+        _init(pickle.load(f))
+    gc.freeze()
+    gc.enable()
 
 
 def _index_one(rel: str):
@@ -183,8 +199,22 @@ def _index_batch(rels: list[str]) -> dict[str, bytes]:
     return answers
 
 
+def _lower_one_watched(rel: str) -> tuple:
+    """_lower_one, with what a later translation needs to know that it can keep the result: the
+    worker's number, how many lookups it had made before and the new ones, the numbers of this unit's
+    (None: it is not to be kept) and the file as written."""
+    watched, lookups = _STATE["watched"], _STATE["lookups"]
+    watched.start()
+    report = _lower_one(rel)
+    before = len(lookups.asked)
+    kept = not watched.loose and report.fixes == _STATE["fixes"].get(rel, [])
+    numbers = lookups.numbers(watched.seen) if kept else None
+    return (pickle.dumps(report, protocol=4), os.getpid(), before, lookups.asked[before:], numbers,
+            reuse.stamp(_STATE["out"] / generated_name(rel)))
+
+
 def _lower_one(rel: str):
-    s = _STATE
+    s = {**_STATE, "program": _STATE["watched"].program}
     report = UnitReport(rel)
     unit, err = trees.load(s["out"] / trees.FOLDER, s["root"], rel), ""
     if unit is None:
@@ -199,7 +229,7 @@ def _lower_one(rel: str):
         return report
     report.fixes = s["fixes"].get(rel, unit.fixes)
     lowered = Unit(s["program"], rel, unit.ast, report, prep.first_unmatched_line(s["root"], rel))
-    text = protos_include(lowered.emit(), generated_name(rel))
+    text = own_protos(lowered.emit(), s["program"])
     report.problems += other_level_references(s["program"], text)
     out.parent.mkdir(parents=True, exist_ok=True)
     if not out.exists() or out.read_text() != text:
@@ -239,14 +269,35 @@ def other_level_references(program: Program, text: str) -> list[str]:
             for (fn, what), level in sorted(found.items())]
 
 
-def protos_include(text: str, name: str) -> str:
-    """A unit's TEXT with its game_protos.h named from the unit's own folder (NAME, generated_name)
-    when it is a second executable's ("prefix"): the game's library compiles it with the first
-    program's generated folder on its include path, whose game_protos.h is the first program's."""
-    depth = name.count("/")
-    if not program_module.NAME_PREFIX or not depth:
-        return text
-    return text.replace('#include "game_protos.h"', f'#include "{"../" * depth}game_protos.h"', 1)
+_NAME = re.compile(r"[A-Za-z_]\w*")
+_COMMENT = re.compile(r"/\*.*?\*/", re.S)
+_ANY_UNIT = frozenset("""int void float double char short long unsigned signed const volatile static extern struct union
+    enum return if else for while do switch case default break continue goto sizeof typedef inline include math h stdarg
+    openrac guest ps2float gaddr G GREF GFN GFRAME offsetof s8 u8 s16 u16 s32 u32 s64 u64 f32 frame_""".split())
+
+
+def own_protos(text: str, program: Program) -> str:
+    """A unit's TEXT with the prototypes of the functions it names in place of game_protos.h, which
+    has every function's: one signature that changed had the whole game compiled again."""
+    names = sorted(set(_NAME.findall(_COMMENT.sub(" ", text))) - _ANY_UNIT)
+    lines = [line for name in names if (line := program.c_protos.get(name)) is not None]
+    return text.replace('#include "game_protos.h"\n', "".join(f"{line}\n" for line in lines), 1)
+
+
+def c_protos(program: Program) -> dict[str, str]:
+    """Each declaration of game_protos.h by the C name it declares, in the header's order."""
+    out: dict[str, str] = {}
+    for sym in sorted(program.functions):
+        p = prototype(program.functions[sym], program.typedefs)
+        if p is None:
+            continue
+        name = cname(sym)
+        out[name] = p + ";"
+        if sym in program.wrap:
+            out[f"{name}__game"] = p.replace(f" {name}(", f" {name}__game(", 1) + ";"
+        if sym in program.hook and sym in program.wrap_host:
+            out[f"{name}__hooked"] = p.replace(f" {name}(", f" {name}__hooked(", 1) + ";"
+    return out
 
 
 def generated_name(rel: str) -> str:
@@ -1644,8 +1695,10 @@ def print_outputs(source: Path, cfg: dict) -> None:
 def is_up_to_date(out: Path, digest: str, source: Path, cfg: dict) -> bool:
     """Whether what a run reads is what the last one wrote from, and its files are all there."""
     stamp = out / "inputs.sha256"
+    if not stamp.is_file() or stamp.read_text().strip() != digest:
+        return False
     expected = [generated_name(u) for u in units_of(source, cfg)] + PROGRAM_FILES + ["report.json"]
-    return stamp.is_file() and stamp.read_text().strip() == digest and all((out / f).is_file() for f in expected)
+    return all((out / f).is_file() for f in expected)
 
 
 def warn_of_unresolved_derived(derived_table: Path | None, source: Path, cfg: dict, args: argparse.Namespace,
@@ -1802,6 +1855,9 @@ def prepare_sources(args: argparse.Namespace, cfg: dict, source: Path, root: Pat
     used: set[str] = set()
     overridden: set[str] = set()
     drafts = read_drafts(args.game.parent, cfg)
+    kept_at, tool = root.with_name(root.name + PREPARED_CACHE), tool_digest()
+    kept = reuse.load(kept_at, tool)
+    kept_at.unlink(missing_ok=True)  # until this run is through: one that is stopped leaves files half done
     for d in sorted(set(cfg["sources"] + cfg["includes"])):
         if (source / d).exists():
             candidates = scoped_candidates(replacements["candidates"], replacements.get("candidate_scopes", {}), d)
@@ -1814,7 +1870,8 @@ def prepare_sources(args: argparse.Namespace, cfg: dict, source: Path, root: Pat
                            overrides={**replacements["overrides"], **own},
                            overridden=overridden, release=RELEASE,
                            jobs=args.jobs, set_aside=cfg.get("set_aside_c"), doubles=cfg.get("doubles_as_integers"),
-                           second_w=cfg.get("second_w"), left_out=cfg.get("arguments_left_out"))
+                           second_w=cfg.get("second_w"), left_out=cfg.get("arguments_left_out"), kept=kept)
+    reuse.save(kept_at, tool, kept)
     if cfg.get("module_view"):
         view = args.out.resolve() / "view"
         cfg["module_view"].write(view, args.jobs)
@@ -2637,6 +2694,148 @@ def configure_program(program: Program, args: argparse.Namespace, cfg: dict, sou
 HEADER_ROUNDS = 4
 
 
+def tool_digest() -> bytes:
+    """hostgen's own code, the shared helpers' with it, and the Python that runs it."""
+    h = hashlib.sha256(f"{sys.platform} {sys.version}".encode())
+    for path in [*sorted(HERE.rglob("*.py")),
+                 *sorted(Path(tables.__file__).parent.glob("*.py"))]:
+        h.update(path.name.encode() + b"\0" + _file_sha256(path))
+    return h.digest()
+
+
+def made_by(state: dict) -> bytes:
+    """What every unit's result depends on beside its own text and the program: hostgen's code, the
+    Clang it reads with, and the settings the workers are given."""
+    h = hashlib.sha256(tool_digest())
+    h.update(subprocess.run([state["clang"], "--version"], capture_output=True).stdout)
+    h.update(json.dumps({k: v for k, v in state.items() if k not in ("program", "fixes")}, sort_keys=True, default=str).encode())
+    return h.digest()
+
+
+def unit_texts(state: dict, earlier: reuse.Texts | None = None) -> reuse.Texts:
+    """The prepared files as they are now, each to be hashed with what it includes."""
+    flags = state["flags"]
+    return reuse.Texts(state["root"], [flags[i + 1] for i, f in enumerate(flags) if f == "-I"], ["openrac_hostgen.h"], earlier)
+
+
+PREPARED_CACHE, READ_CACHE, WRITTEN_CACHE = ".cache", "units-read.cache", "units-written.cache"
+
+
+def workers_for(units: int, jobs: int) -> int:
+    """The processes worth starting for so many units: each takes a second or more to start."""
+    return min(jobs, -(-units // 24))
+
+
+def read_units_again(state: dict, units: list[str], jobs: int) -> list[bytes]:
+    """read_units, but a unit whose text and headers are those of an earlier translation has the
+    definitions found then (READ_CACHE). Reading can change the prepared copy: the unit's own text is
+    put back as the reading left it, and a unit that includes a header some reading changed is read
+    each time."""
+    path, tool = state["out"] / READ_CACHE, made_by(state)
+    kept = reuse.load(path, tool)
+    before = unit_texts(state)
+    keys = {rel: before.of(rel) for rel in units}
+    found = {rel: kept[rel] for rel in units if rel in kept and keys[rel] is not None and kept[rel][0] == keys[rel]}
+    todo = [rel for rel in units if rel not in found]
+    for rel, (_key, _blob, text) in found.items():
+        if text is not None:
+            clangast._write(state["root"] / rel, text)
+    print(f"hostgen: reads {len(todo)} of {len(units)} units, the others are as they were", file=sys.stderr, flush=True)
+    fresh = dict(zip(todo, read_units(state, todo, jobs))) if todo else {}
+    _init(state)
+    if todo:
+        after = unit_texts(state, before)
+        changed = before.changed(after)
+        new = {}
+        for rel in todo:
+            if keys[rel] is None or before.includes(rel) & changed or pickle.loads(fresh[rel])[1] is None:
+                continue
+            own = before.path(rel) in changed
+            text = (state["root"] / rel).read_text(encoding="utf-8", errors="surrogateescape") if own else None
+            new[rel] = (keys[rel], fresh[rel], text)
+        reuse.save(path, tool, {**found, **new})
+    return [found[rel][1] if rel in found else fresh[rel] for rel in units]
+
+
+def lower_units(state: dict, units: list[str], jobs: int, keep: bool) -> list[UnitReport]:
+    """Every unit's C, written under the output folder; their reports. KEEP: a unit whose text and
+    whose every lookup in the program answer as they did when it was last written is left as it is."""
+    program = state["program"]
+    path = state["out"] / WRITTEN_CACHE
+    tool = made_by(state) if keep else b""
+    kept = reuse.load(path, tool) if keep else {}
+    texts, answers = unit_texts(state), reuse.Answers(program)
+    lookups = reuse.Lookups(kept.get("asked", ()))
+    old = kept.get("units", {})
+    now = [answers.of(a) for a in lookups.asked]
+    keys = {rel: texts.of(rel) for rel in units} if keep else {}
+    for rel, made in state["fixes"].items():  # its report tells them
+        if keys.get(rel) is not None:
+            keys[rel] += hashlib.sha256(json.dumps(made).encode()).digest()
+    done = {}
+    for rel in units if old else ():
+        entry = old.get(rel)
+        if (entry is not None and keys[rel] is not None and entry[0] == keys[rel]
+                and entry[3] is not None and entry[3] == reuse.stamp(state["out"] / generated_name(rel))
+                and entry[2] == reuse.combined(now[n] for n in entry[1])):
+            done[rel] = entry
+    todo = [rel for rel in units if rel not in done]
+    if keep:
+        print(f"hostgen: writes {len(todo)} of {len(units)} units, the others would be the same", file=sys.stderr, flush=True)
+    results = write_units(state, todo, jobs) if todo else []
+    if keep and todo:
+        if len(done) < len(units) // 2:
+            # Most are new: only the lookups still made are kept.
+            before, lookups = lookups, reuse.Lookups()
+            done = {rel: (k, lookups.numbers(before.asked[n] for n in ns), *rest) for rel, (k, ns, *rest) in done.items()}
+        # Each worker's own numbers, in the order it gave them (not that of the units).
+        theirs: dict[int, list[int]] = {}
+        for _report, worker, _before, asked, *_ in sorted(results, key=lambda r: r[1:3]):
+            theirs.setdefault(worker, []).extend(lookups.numbers(asked))
+        entries = dict(done)
+        for rel, (report, worker, _before, _asked, numbers, stamp) in zip(todo, results):
+            mine = theirs[worker]
+            if numbers is None or keys[rel] is None:
+                continue
+            ours = array("I", (mine[n] for n in numbers))
+            together = reuse.combined(answers.of(lookups.asked[n]) for n in ours)
+            if together is not None:
+                entries[rel] = (keys[rel], ours, together, stamp, report)
+        reuse.save(path, tool, {"asked": lookups.asked, "units": entries})
+    fresh = dict(zip(todo, (r[0] for r in results)))
+    return [pickle.loads(done[rel][4] if rel in done else fresh[rel]) for rel in units]
+
+
+def write_units(state: dict, units: list[str], jobs: int) -> list[tuple]:
+    """_lower_one_watched of each unit: here when they are few, else in worker processes."""
+    jobs = workers_for(len(units), jobs)
+    if jobs == 1:
+        _init(state)
+        return [_lower_one_watched(rel) for rel in units]
+    # The largest first, so that no worker is left alone with one at the end.
+    root = state["root"]
+    largest = sorted(units, key=lambda rel: -(root / rel).stat().st_size)
+    if sys.platform == "linux":
+        # The workers are forked with the whole program: a collection there would write to every object it
+        # visits, and so give each worker its own copy of the program's pages (Deadlocked's are 5 GB).
+        # Python 3.14 no longer forks on Linux by default, and a worker started any other way reads a copy.
+        gc.collect()
+        gc.freeze()
+        with ProcessPoolExecutor(jobs, mp_context=multiprocessing.get_context("fork"),
+                                 initializer=_init, initargs=(state,)) as ex:
+            by_unit = dict(zip(largest, ex.map(_lower_one_watched, largest)))
+        return [by_unit[rel] for rel in units]
+    # Started any other way, a process given the state is started only once it has all been sent to it,
+    # one process after another: ten seconds each. From a file they all read it at once.
+    with tempfile.TemporaryDirectory(prefix="workers-", dir=state["out"]) as folder:
+        shared = Path(folder) / "state"
+        with open(shared, "wb") as f:
+            pickle.dump(state, f, protocol=5)
+        with ProcessPoolExecutor(jobs, initializer=_init_from, initargs=(shared,)) as ex:
+            by_unit = dict(zip(largest, ex.map(_lower_one_watched, largest)))
+        return [by_unit[rel] for rel in units]
+
+
 def settle_units(ex: ProcessPoolExecutor, state: dict, units: list[str]) -> dict[str, list[str]]:
     """Corrects the C of the units that Clang refuses, until it takes them all: unit -> the changes."""
     fixes: dict[str, list[str]] = {}
@@ -2663,7 +2862,7 @@ def read_units(state: dict, units: list[str], jobs: int) -> list[bytes]:
     _init(state)
     fixes: dict[str, list[str]] = {}
     answers: dict[str, bytes] = {}
-    with ProcessPoolExecutor(jobs, initializer=_init, initargs=(state,)) as ex:
+    with ProcessPoolExecutor(max(1, workers_for(len(units), jobs)), initializer=_init, initargs=(state,)) as ex:
         if command is not None:
             fixes = settle_units(ex, state, units)
             for part in ex.map(_index_batch, trees.batches(state["root"], units)):
@@ -2689,13 +2888,17 @@ def merge_units(program: Program, indexed: list[bytes], fixes: dict[str, list[st
     """The units' definitions (read_units) merged into the program; the problems found. FIXES: takes
     the changes made to each unit's C."""
     problems: list[str] = []
+    later: dict[str, Function] = {}
+    gc.disable()  # millions of objects that stay: each collection meanwhile would walk them all for nothing
     for blob in indexed:
         rel, part, probs, made = pickle.loads(blob)
         if fixes is not None and made:
             fixes[rel] = made
         problems += [f"{rel}: {p}" for p in probs]
         if part is not None:
-            problems += merge(program, part)
+            problems += merge(program, part, later)
+    settle_declared(program, later)
+    gc.enable()
     return problems
 
 
@@ -3484,7 +3687,7 @@ def translate(args: argparse.Namespace, cfg: dict, source: Path, address_view: b
         _init(state)
         indexed = first["indexed"]
     else:
-        indexed = read_units(state, units, args.jobs)
+        indexed = (read_units if args.only else read_units_again)(state, units, args.jobs)
     keep["indexed"] = indexed
     if cfg.get("vu0_assembly_from_retail") and vu0_refused is None:
         # The prepared copy as the units were read: a second translation takes their definitions
@@ -3529,7 +3732,10 @@ def translate(args: argparse.Namespace, cfg: dict, source: Path, address_view: b
         return 1
     interface_path = (cfg.get("asm") or {}).get("interface_path")
     before = asmext.snapshot(program, cfg.get("asm")) if args.asm_interface_out or interface_path else None
+    # What the stage makes stays, among gigabytes that do: a collection meanwhile finds next to nothing.
+    gc.disable()
     asm_stage, asm_results, inherited = translate_from_assembly(program, args, cfg, source)
+    gc.enable()
     if args.asm_interface_out:
         if asm_stage is None or asm_stage.translator is None:
             print("hostgen: error: --asm-interface-out needs the disc (no code was read from it)",
@@ -3559,11 +3765,14 @@ def translate(args: argparse.Namespace, cfg: dict, source: Path, address_view: b
         # The functions with C the table's words change: their literals, read as the units are.
         program.patched_c_probe = set(asmc.patched_rows(program)) & program.c_left_out
     state["program"] = program
-    with ProcessPoolExecutor(args.jobs, initializer=_init, initargs=(state,)) as ex:
-        # The largest first, so that no worker is left alone with one at the end.
-        largest = sorted(units, key=lambda rel: -(root / rel).stat().st_size)
-        by_unit = dict(zip(largest, ex.map(_lower_one, largest)))
-        reports = [by_unit[rel] for rel in units]
+    for f in program.functions.values():
+        # Every signature is settled. What the callers declared would be most of each worker's copy, and
+        # one more file declaring a function would have all its callers written again.
+        f.declared = None
+    program.c_protos = c_protos(program)
+    if clash := program.c_protos.keys() & _ANY_UNIT:
+        raise SystemExit(f"hostgen: functions named {sorted(clash)}: take them out of _ANY_UNIT")
+    reports = lower_units(state, units, args.jobs, keep=not args.only)
     if args.patched_c_out:
         if asm_stage is None or asm_stage.patched is None:
             print("hostgen: error: --patched-c-out needs the disc", file=sys.stderr)

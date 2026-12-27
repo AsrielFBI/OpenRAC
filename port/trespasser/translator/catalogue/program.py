@@ -409,7 +409,7 @@ class Program:
     def _any_place_owner(self) -> dict:
         """The catalogue's functions by every place they have: (overlay, address) -> name."""
         owner = getattr(self, "_any_owner_cache", None)
-        if owner is None or len(owner) == 0 and self.places:
+        if owner is None or not owner and self.places:
             owner = {}
             for sym, places in self.places.items():
                 for place in places:
@@ -420,7 +420,7 @@ class Program:
     def _place_owner(self) -> dict:
         """The catalogue's functions by their own address: (overlay, address) of the name."""
         owner = getattr(self, "_owner_cache", None)
-        if owner is None or len(owner) == 0 and self.places:
+        if owner is None or not owner and self.places:
             owner = {}
             for sym in self.places:
                 for pattern in self.code_names:
@@ -2012,8 +2012,10 @@ def read_split_places(path: Path, program: Program) -> int:
     return count
 
 
-def merge(into: Program, part: Program) -> list[str]:
-    """Adds one unit's index (made in another process) to the program's."""
+def merge(into: Program, part: Program, later: dict[str, Function] | None = None) -> list[str]:
+    """Adds one unit's index (made in another process) to the program's. LATER collects the functions whose
+    signature is still to be taken from their declarations (settle_declared), for a caller with many units to
+    merge: a function that thousands declare had all of them read again for each."""
     problems = []
     for sym, f in part.functions.items():
         have = into.functions.get(sym)
@@ -2034,7 +2036,10 @@ def merge(into: Program, part: Program) -> list[str]:
         else:
             have.declared.extend(f.declared)
             if have.unit is None and have.declared:
-                have.sig = best_declaration(have.declared)
+                if later is None:
+                    have.sig = best_declaration(have.declared)
+                else:
+                    later[sym] = have
     into.statics.update(part.statics)
     into.aliases.update(part.aliases)
     for sym, where in part.data_refs.items():
@@ -2044,6 +2049,13 @@ def merge(into: Program, part: Program) -> list[str]:
     for name, types in part.typedefs.items():
         into.typedefs.setdefault(name, set()).update(types)
     return problems
+
+
+def settle_declared(into: Program, later: dict[str, Function]) -> None:
+    """The signatures merge left for LATER, of the functions no unit turned out to define."""
+    for sym, f in later.items():
+        if into.functions.get(sym) is f and f.unit is None:
+            f.sig = best_declaration(f.declared)
 
 
 def canon(t: ctype.Type, typedefs: dict | None = None, depth: int = 0) -> str | None:

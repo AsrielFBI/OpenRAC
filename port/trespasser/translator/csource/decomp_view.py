@@ -14,16 +14,23 @@ changes. address_view makes a copy of the checkout with them put back.
 from __future__ import annotations
 
 import argparse
+import hashlib
+import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
 sys.path.insert(1, str(next(p for p in Path(__file__).resolve().parents if (p / "tools/openrac_common").is_dir()) / "tools"))
 from openrac_common import files  # noqa: E402
+
+sys.path.insert(0, str(next(p for p in Path(__file__).resolve().parents if p.name == "trespasser")))
+from translator import reuse  # noqa: E402
 
 # The games whose decompilation names its files.
 GAMES = ("rac2", "rac3")
@@ -90,6 +97,38 @@ def _export_names(source: Path, folder: Path) -> None:
                        check=True, stdout=subprocess.DEVNULL)
 
 
+KEPT = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "openrac/exported-names"
+
+
+def _exported_names(source: Path, folder: Path) -> Path:
+    """What _export_names writes for SOURCE, kept under KEPT for as long as its files hold what they do: the
+    exporter took half a minute of each translation. FOLDER: where to write it for a decompilation without an
+    exporter. One that nothing used for a day goes when the next is written. Its files are not to be changed."""
+    if not _exporter(source).is_file():
+        _export_names(source, folder)
+        return folder
+    paths = sorted(str(p) for top in source.iterdir() if not top.name.startswith(".") and top.name not in LINKED
+                   for p in ([top] if top.is_file() else top.rglob("*")) if "__pycache__" not in p.parts and p.is_file())
+    state = hashlib.sha256()
+    for path, data in reuse.read_all(paths).items():
+        state.update(f"{os.path.relpath(path, source)}\0{len(data)}\0".encode("utf-8", "surrogateescape") + data)
+    out = KEPT / state.hexdigest()[:24]
+    if not out.is_dir():
+        KEPT.mkdir(parents=True, exist_ok=True)
+        for old in KEPT.iterdir():
+            if old.stat().st_mtime < time.time() - 86400:
+                shutil.rmtree(old, ignore_errors=True)
+        with tempfile.TemporaryDirectory(prefix="new-", dir=KEPT) as directory:
+            _export_names(source, Path(directory) / "exported")
+            try:
+                (Path(directory) / "exported").rename(out)
+            except OSError:  # another translation wrote the same one meanwhile
+                if not out.is_dir():
+                    raise
+    os.utime(out)
+    return out
+
+
 def _point_at_commit(source: Path, view: Path) -> None:
     """The copy's HEAD is the checkout's: the tables say which commit they were made from."""
     found = subprocess.run(["git", "rev-parse", "--absolute-git-dir"], cwd=source, capture_output=True, text=True)
@@ -107,11 +146,11 @@ def address_view(source: Path, game: str) -> Iterator[Path]:
         yield source
         return
     with tempfile.TemporaryDirectory(prefix=f"{game}-addresses-") as directory:
-        exported, view = Path(directory) / "exported", Path(directory) / "view"
-        _export_names(source, exported)
+        exported, view = _exported_names(source, Path(directory) / "exported"), Path(directory) / "view"
         view.mkdir()
         _point_at_commit(source, view)
         moved = address_paths(source)
+        links: list[tuple[Path, Path]] = []
         for top in sorted(source.iterdir()):
             if top.name.startswith("."):
                 continue
@@ -122,8 +161,8 @@ def address_view(source: Path, game: str) -> Iterator[Path]:
                 if path.is_file():
                     rel = path.relative_to(source).as_posix()
                     changed, copy = exported / rel, view / moved.get(rel, rel)
-                    copy.parent.mkdir(parents=True, exist_ok=True)
-                    files.link_or_copy(changed if changed.is_file() else path, copy)
+                    links.append((changed if changed.is_file() else path, copy))
+        files.link_all(links)
         yield view
 
 

@@ -248,6 +248,19 @@ class Clean(unittest.TestCase):
             self.assertIn("-DOPENRAC_RAC1_PAL_SOURCE=C:/work/rac1-decomp", ran[0])
 
 
+class ConfiguredGames(unittest.TestCase):
+    def test_a_folder_is_configured_for_the_games_named_and_those_it_has_built(self):
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(build_port, "games", return_value=["rac1-pal", "rac2-pal", "rac3-pal", "rac4-ntsc"]):
+            build = Path(tmp)
+            self.assertEqual(build_port.configured_games(build, ["rac4-ntsc"], {}), "rac4-ntsc")
+            (build / "games" / "rac3-pal" / "gen").mkdir(parents=True)
+            (build / "games" / "gone" / "gen").mkdir(parents=True)
+            self.assertEqual(build_port.configured_games(build, ["rac4-ntsc"], {}), "rac3-pal;rac4-ntsc")
+            self.assertEqual(build_port.configured_games(build, ["rac4-ntsc"], {"OPENRAC_GAMES": "rac1-pal"}),
+                             "rac1-pal;rac3-pal;rac4-ntsc")
+
+
 class Commands(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()

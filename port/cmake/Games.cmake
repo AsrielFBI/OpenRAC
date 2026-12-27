@@ -46,6 +46,10 @@ set(OPENRAC_PARITY   "${CMAKE_CURRENT_LIST_DIR}/../trespasser/translator/match/p
 set(OPENRAC_GAME_DIR "${CMAKE_CURRENT_LIST_DIR}/../game")
 set(OPENRAC_REPO_DIR "${CMAKE_CURRENT_LIST_DIR}/../..")
 
+# Each game is up to eighteen thousand files to list and write rules for: all of them made every configure
+# minutes long. A folder that named fewer games than it has built would have Ninja delete the others' files
+# (its cleandead), so tools/build_port.py names those as well.
+set(OPENRAC_GAMES "" CACHE STRING "The games to configure, of port/game (empty: all)")
 set(OPENRAC_TRIAL_GAMES "" CACHE STRING "Games to build as well whose port is being tried (port/game/<id>/hostgen.trial.json)")
 
 # How the games' C is compiled: as the console's C expects (wrapping integers,
@@ -335,16 +339,11 @@ function(openrac_add_game config)
     message(FATAL_ERROR "hostgen could not list the sources of ${id}")
   endif()
   string(REPLACE "\n" ";" listing "${listing}")
-  set(outputs "")
-  set(sources "")
-  foreach(file IN LISTS listing)
-    if(file)
-      list(APPEND outputs "${gen}/${file}")
-      if(file MATCHES "\\.c$")
-        list(APPEND sources "${gen}/${file}")
-      endif()
-    endif()
-  endforeach()
+  # (At once: to append eighteen thousand names one by one took ten seconds a list.)
+  set(outputs ${listing})
+  list(TRANSFORM outputs PREPEND "${gen}/")
+  set(sources ${outputs})
+  list(FILTER sources INCLUDE REGEX "\\.c$")
 
   file(GLOB_RECURSE inputs CONFIGURE_DEPENDS
     "${game_source}/src/*.c" "${game_source}/src/*.h" "${game_source}/include/*.h"
@@ -984,9 +983,21 @@ function(openrac_touch_files out)
   set(${out} "${c}" PARENT_SCOPE)
 endfunction()
 
-# Every game in port/game/ (the directories with a hostgen.json), and the ones OPENRAC_TRIAL_GAMES names.
+# Every game in port/game/ (the directories with a hostgen.json) that OPENRAC_GAMES does not leave out, and the
+# ones OPENRAC_TRIAL_GAMES names.
 function(openrac_add_games)
   file(GLOB configs CONFIGURE_DEPENDS "${OPENRAC_GAME_DIR}/*/hostgen.json")
+  if(OPENRAC_GAMES)
+    set(every ${configs})
+    set(configs "")
+    foreach(config IN LISTS every)
+      get_filename_component(game "${config}" DIRECTORY)
+      get_filename_component(game "${game}" NAME)
+      if(game IN_LIST OPENRAC_GAMES)
+        list(APPEND configs "${config}")
+      endif()
+    endforeach()
+  endif()
   foreach(game IN LISTS OPENRAC_TRIAL_GAMES)
     list(APPEND configs "${OPENRAC_GAME_DIR}/${game}/hostgen.trial.json")
   endforeach()
