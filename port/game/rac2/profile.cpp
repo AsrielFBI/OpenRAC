@@ -181,8 +181,11 @@ constexpr std::int32_t kTeslaBarrierClass = 4498;
 // pack of the disc, the armour's unless one of four flags names another (func_00292078). The export
 // has each pack past the first as a class of its own (extractor/moby_class.py, HERO_LOOK_CLASSES).
 // He wears the last loaded armour (0x001A7290), not the owned one (0x001A7A18): the vendor
-// loads the armour under the cursor.
+// loads the armour under the cursor. Mods can add looks past the disc's eight in classes.json.
+// If the level lacks the requested class, the renderer draws Ratchet's own mesh.
 constexpr std::int32_t kHeroLookClasses = 6000;
+// Looks 1 to 1999 map to classes 6001 to 7999, except for the wrench and ship classes.
+constexpr std::int32_t kHeroLooks = 2000;
 
 // The wrench is loaded the same way, by the form the game has (func_00292408): the word at
 // wrench_form is the pack it loaded, the wrench's record's level (+4 of its row of the item table).
@@ -272,8 +275,18 @@ std::int32_t hero_class(std::span<const std::uint8_t> ram, const Release& r) {
         }
     }
 
-    // Packs 1 to 8 are exported as classes of their own; any other keeps the class's mesh.
-    return look > 0 && look <= 8 ? kHeroLookClasses + look : -1;
+    // Pack 0 and out-of-range values keep Ratchet's own mesh.
+    if (look <= 0 || look >= kHeroLooks) {
+        return -1;
+    }
+
+    const std::int32_t model = kHeroLookClasses + look;
+
+    const bool taken = (model > kWrenchFormClasses && model < kWrenchFormClasses + kWrenchForms)
+                       || (model > kShipBodyClasses && model < kShipBodyClasses + kShipBodies);
+
+    // The wrench's forms (6021-6022) and the ship's hulls (6031-6032) are not looks.
+    return taken ? -1 : model;
 }
 
 // Captures the position used by a callback-only moby's draw (nanotech's, the shield's) without
@@ -495,6 +508,7 @@ void read_mobys(
     // The table starts at the word before moby_first (the mobys the level places); moby_first is
     // where the spawned ones begin, as in Ratchet & Clank.
     const auto ram_size = static_cast<std::uint32_t>(ram.size());
+
     auto first = openrac_guest_ram_address_for_size(
         host::read_guest<std::uint32_t>(ram, a.moby_first), ram_size
     );

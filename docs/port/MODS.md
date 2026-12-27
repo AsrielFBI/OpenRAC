@@ -268,6 +268,12 @@ broken `classes.json` stops the level from loading, with the reason in the log.
 The original manifests are never changed. `package_mod.py` checks the folder
 and packs it whole (hidden files left out).
 
+In Going Commando, looks 1-8 come from the disc (1-4 are armour). To add a
+look from 9 to 1999, define moby class 6000 + the look number in `classes.json`.
+Write the look number to the word for the last loaded armour (for example,
+write 9 for class 6009). Classes 6021, 6022, 6031 and 6032 are reserved for
+the wrench and ship. If the level lacks the class, Ratchet uses his own mesh.
+
 ### Touch controls
 
 On a touch screen the pad can show action buttons with icons (drawer:
