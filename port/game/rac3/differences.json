@@ -157,6 +157,15 @@
       "original": "A 4:3 picture, or the game's own 16:9 option, which narrows the vertical view and leaves the television to stretch it.",
       "port": "A wider picture keeps the game's vertical field of view and shows more of the world to the sides. The port replaces the 16:9 switch with a Video page. Open it from Options on the title screen or from Pause > Options > Audio / Visual during a single-player game.",
       "refs": ["port/game/rac3-pal/host/view.c", "port/game/rac3-pal/host/options.c"]
+    },
+    {
+      "id": "split-screen-rate",
+      "kind": "port",
+      "name": "Smooth split screen",
+      "discs": ["pal", "ntsc"],
+      "original": "With two players on one screen the game draws 30 pictures a second and runs two ticks for each.",
+      "port": "The port draws a picture for every tick, as with one player, and more between the ticks when the frame rate allows. The game's speed is the same.",
+      "refs": ["port/game/rac3-pal/host/mp_maps.c", "port/game/common/frontend/split_views.cpp"]
     }
   ]
 }

@@ -261,7 +261,8 @@ static void ping_send(int local, int slot, int kind, PingPoint point) {
     coll,                                                                                          \
     rate,                                                                                          \
     list_init,                                                                                     \
-    list_swap                                                                                      \
+    list_swap,                                                                                     \
+    split_tick                                                                                     \
 )                                                                                                  \
     [m] = mp_func_L##m##_##coll,
 static const rac3_coll_line_fn ping_lines[56] = {

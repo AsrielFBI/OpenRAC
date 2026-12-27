@@ -54,7 +54,8 @@ int mp_func_L39_006D4ED8__game(int, int, int, int, int, int, int);
     coll,                                                                                          \
     rate,                                                                                          \
     list_init,                                                                                     \
-    list_swap                                                                                      \
+    list_swap,                                                                                     \
+    split_tick                                                                                     \
 )                                                                                                  \
     int mp_func_L##m##_##coll(int, int, int, int, int);
 #include "../game/rac3-pal/host/mp_maps.h"
@@ -62,6 +63,11 @@ int mp_func_L39_006D4ED8__game(int, int, int, int, int, int, int);
 /* Every name and chat string in the online handlers must be a value in a literal format. */
 #pragma GCC diagnostic push
 #pragma GCC diagnostic error "-Wformat-nonliteral"
+
+/* The split screen's loop (mp_maps.c) needs the game's: no wait is left out here. */
+int rac3_split_wait_left_out(void) {
+    return 0;
+}
 
 /* mp_playback.c has a test of its own. */
 void rac3_mp_playback_own_send(uint8_t* packet, size_t length) {

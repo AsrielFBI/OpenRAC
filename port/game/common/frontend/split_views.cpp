@@ -55,6 +55,31 @@ ViewPixels view_pixels(const std::array<float, 4>& share, int width, int height)
     return {at(share[0], width), at(share[1], height), at(share[2], width), at(share[3], height)};
 }
 
+// Returns where view `v`, which has a camera of its own, is seen from in this frame: part way from
+// the last tick's camera of the same view to this one's (a cut is not blended).
+CameraPose view_pose(const SceneFrame& frame, const renderer::FrameView& v) {
+    const CameraPose to{v.camera.position, v.camera.forward, v.camera.left, v.camera.up};
+
+    // A tick's own frame is seen from the tick's camera.
+    if (frame.output.alpha >= 1.0f) {
+        return to;
+    }
+
+    const std::vector<renderer::FrameView>& last = frame.scene.prev_views;
+    const auto from = std::ranges::find_if(last, [&v](const renderer::FrameView& p) {
+        return p.view == v.view && p.has_camera;
+    });
+
+    // A view the last tick did not have starts where it is.
+    if (from == last.end()) {
+        return to;
+    }
+
+    const renderer::FrameViewCamera& c = from->camera;
+
+    return blend_pose({c.position, c.forward, c.left, c.up}, to, frame.output.alpha);
+}
+
 // The camera of view `v`: the game's for that view (the tick's when the view ended with none),
 // its vertical field of view the game's, opened to the view's shape in the target.
 renderer::Camera view_camera(const SceneFrame& frame, const renderer::FrameView& v, float aspect) {
@@ -62,10 +87,12 @@ renderer::Camera view_camera(const SceneFrame& frame, const renderer::FrameView&
 
     // A view the game gave a camera of its own is drawn with that camera.
     if (v.has_camera) {
-        state.camera_position = v.camera.position;
-        state.forward = v.camera.forward;
-        state.left = v.camera.left;
-        state.up = v.camera.up;
+        const CameraPose pose = view_pose(frame, v);
+
+        state.camera_position = pose.position;
+        state.forward = pose.forward;
+        state.left = pose.left;
+        state.up = pose.up;
 
         // A view with no field of view keeps the tick's.
         if (v.camera.tan_half_fov_y > 0.0f) {
@@ -285,6 +312,17 @@ bool split_screen(const Kept& scene) {
     return std::any_of(scene.views.begin(), scene.views.end(), [](const auto& v) {
         return v.has_world;
     });
+}
+
+void keep_views(Kept& scene, std::vector<renderer::FrameView>&& views) {
+    scene.prev_views = std::move(scene.views);
+
+    // Only the tick right before this one is where the views move from.
+    if (!scene.has_prev_state) {
+        scene.prev_views.clear();
+    }
+
+    scene.views = std::move(views);
 }
 
 void draw_split_views(SceneFrame& frame) {

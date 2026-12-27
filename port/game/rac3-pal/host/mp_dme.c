@@ -22,6 +22,7 @@
 #include "mp_validate.h"
 #include "mp_world.h"
 #include "openrac/game_host.h"
+#include "split_view.h"
 
 /* DmeConn's fields the game reads (protocol.md, "In-game"). */
 #define CONN_SIZE 0x480
@@ -2403,6 +2404,12 @@ void rac3_mp_dpad_update(void); /* mp_fixes.c */
 int mp_func_00139E08(void) {
     mp_net_link_flush(&hub);
     mp_net_link_flush(&srv);
+
+    /* Two players' loop has waited for this picture already. */
+    if (rac3_split_wait_left_out()) {
+        return 1;
+    }
+
     rac3_mp_dpad_update();
     const int field = openrac_lib_sceGsSyncV(0);
 

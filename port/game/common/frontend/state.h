@@ -174,8 +174,9 @@ struct Kept {
     std::size_t splices_before_world = 0;
     // The split-screen views the game drew last (FrameRecorder::latest's), drawn by
     // frontend/split_views.cpp: not `recording`'s, which is the one the 2D path's list was built
-    // with and can be older.
-    std::vector<renderer::FrameView> views;
+    // with and can be older. The last tick's, when it came right before, are where the views'
+    // cameras move from in a frame between ticks.
+    std::vector<renderer::FrameView> views, prev_views;
     // The mods' heat haze (interface 1.12): each patch's place (x, y, z), radius and strength.
     std::vector<std::array<float, 5>> haze;
 

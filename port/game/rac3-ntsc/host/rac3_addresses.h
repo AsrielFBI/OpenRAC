@@ -550,6 +550,8 @@
 #define RAC3_LADDR_39_0x001A5810u 0x001A5990u
 /* the same instruction of the same code: func_L39_005EAE70 (NTSC-U func_L39_005E8900) +0x80, 1 of 1 places agree */
 #define RAC3_LADDR_39_0x002410F8u 0x00241278u
+/* the same instruction of the same code: func_L39_0056E140 (NTSC-U func_L39_0056D448) +0xA4, 8 of 8 places agree */
+#define RAC3_LADDR_39_0x0024111Cu 0x0024129Cu
 /* between the same code's 0x00245BB0 and 0x00245BCC, both moved by +0x180 (NTSC-U 0x00245D30, 0x00245D4C) */
 #define RAC3_LADDR_39_0x00245BB4u 0x00245D34u
 /* between the same code's 0x00245BD4 and 0x00245C08, both moved by +0x180 (NTSC-U 0x00245D54, 0x00245D88) */

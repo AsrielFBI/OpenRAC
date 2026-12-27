@@ -76,6 +76,9 @@ void retain_background(SceneFrame& frame);
 // ---- Split screen (frontend/split_views.cpp, openrac/frame.h's openrac_frame_view_begin) ----
 // Whether the tick recorded split-screen views: its world is then drawn per view.
 bool split_screen(const Kept& scene);
+// Keeps the tick's split-screen `views` in `scene`, whose own state is the tick's already, and the
+// last tick's as where their cameras move from.
+void keep_views(Kept& scene, std::vector<renderer::FrameView>&& views);
 // Draws each view the tick recorded into its kept picture, with its own camera; forgets them all
 // when the tick recorded none.
 void draw_split_views(SceneFrame& frame);

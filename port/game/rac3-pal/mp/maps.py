@@ -110,6 +110,9 @@ CARRIED = [
     ("005FCD78", "draw", "rac3ListSwapMap", "wrap",
      "swap_frame_lists (the catalogue's frontbin row func_003A9150): the real swap, then recorder "
      "ownership of the buffer it selected (host/mp_maps.c)", "void (void)"),
+    ("00577148", "timing", "rac3SplitTickMap", "wrap",
+     "a tick of the split screen's loop (func_L39_00577148): one a picture for two players, where the "
+     "console ran two", "void (void)"),
 ]
 
 # Level 39's 2D layer (the wrap rows ui2d.c's MP_MAP_UI stands for; "ref" ones it only calls). A

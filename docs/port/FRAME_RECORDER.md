@@ -96,6 +96,11 @@ full-screen frame: the kept views are forgotten. Temporal reconstruction and the
 which follow one camera's history, are off while views are drawn. rac3's maps 50 to 53 (NTSC-U's 54
 and 55 too) do this from their view layout (`host/mp_maps.c`).
 
+A frame between ticks moves each view's camera part way from the last tick's camera of the same view
+(`Kept::prev_views`), as it does the one camera of a full screen. The console's loop for two players
+ran two ticks for each picture. The port runs one (`split_loop_tick`, `host/mp_maps.c`), so split
+screen is as smooth as one player's.
+
 rac3's maps send each player's view in a display list of its own with no vertical blank between
 them, then the last list (the other player's view, both HUDs, the black corners, the divider), then
 wait for the blank. A send with no blank since the last one ends a tick (`openrac_game_dma_send`),

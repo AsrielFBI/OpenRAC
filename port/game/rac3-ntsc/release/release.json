@@ -1823,6 +1823,10 @@
       "is": "00241278",
       "why": "the same instruction of the same code: func_L39_005EAE70 (NTSC-U func_L39_005E8900) +0x80, 1 of 1 places agree"
     },
+    "L39:0024111C": {
+      "is": "0024129C",
+      "why": "the same instruction of the same code: func_L39_0056E140 (NTSC-U func_L39_0056D448) +0xA4, 8 of 8 places agree"
+    },
     "L39:001A5810": {
       "is": "001A5990",
       "why": "the same instruction of the same code: func_L39_005771D0 (NTSC-U func_L39_00576490) +0x424, 6 of 6 places agree"

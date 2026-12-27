@@ -35,6 +35,7 @@
 #include "game/common/frontend/input_latency.h"
 #include "game/common/frontend/menu_layers.h"
 #include "game/common/frontend/ram_words.h"
+#include "game/common/frontend/scene_frame_internal.h"
 #include "game/common/frontend/state.h"
 #include "mod_menu.h"
 #include "mod_ui.h"
@@ -691,7 +692,7 @@ void keep_packets(TickPackets& packets, bool under_menu) {
         splices_before_world(packets.recording, packets.splices, g->kept->before_world);
     g->kept->recording = std::move(packets.recording);
     g->kept->splices = std::move(packets.splices);
-    g->kept->views = std::move(packets.views);
+    keep_views(*g->kept, std::move(packets.views));
 }
 
 // Keeps effects and schedules the committed tick (`tick`) unless
