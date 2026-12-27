@@ -17,6 +17,10 @@
 #define HERO_POSITION 0xA0u
 #define HERO_ATTACKER 0x24CCu
 #define HERO_TEAM 0x2548u
+/* The vehicle or the manned turret a hero sits in, and that one's moby (seen in game code:
+ * vehicle_update_seats, vehicle_get_moby). */
+#define HERO_VEHICLE 0x2528u
+#define VEHICLE_MOBY 0x2D0u
 #define HERO_NET 0x2558u
 /* What a net player says of itself (mp_fairplay.c). */
 #define NET_DATA 0x4u
@@ -132,7 +136,8 @@ static void look_for(struct mind_foe* f, const float now[3]) {
     const float eyes[3] = {mind.at[0], mind.at[1], mind.at[2] + MIND_EYES};
     const float chest[3] = {now[0], now[1], now[2] + MIND_CHEST};
     const float away = mind_distance(mind.at, now);
-    const int seen = away < SIGHT && in_view(now) && mp_nav_clear(eyes, chest);
+    /* What the foe sits in is around it, and does not hide it. */
+    const int seen = away < SIGHT && in_view(now) && mp_nav_clear_past(eyes, chest, f->seat);
 
     /* The reaction time starts when the foe comes into view. */
     if (seen && !f->visible) {
@@ -196,6 +201,10 @@ static void notice(int slot) {
 
     mind_read_place(hero + HERO_POSITION, now);
     f->hero = hero;
+
+    const gaddr vehicle = GREF(gaddr, hero + HERO_VEHICLE);
+
+    f->seat = vehicle != 0 ? GREF(gaddr, vehicle + VEHICLE_MOBY) : 0;
     f->friend_of = mind.teams_play && GREF(int32_t, hero + HERO_TEAM) == mind.team;
     f->alive = GREF(float, data + DATA_HEALTH) > 0.0f;
     follow(f, now);

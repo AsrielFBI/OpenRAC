@@ -236,13 +236,21 @@ static int floor_under(float x, float y, float from, float to, float* z) {
 }
 
 int mp_nav_clear(const float from[3], const float to[3]) {
+    return mp_nav_clear_past(from, to, 0);
+}
+
+int mp_nav_clear_past(const float from[3], const float to[3], uint32_t skip) {
+    float hit[3];
+
     /* Without a map nothing is in the way, and nothing is seen either. */
     if (!rays_begin()) {
         return 0;
     }
 
-    const int clear = open_at(from, to, 0.0f);
+    const int inside = in_world(from) && in_world(to);
+    const int clear = inside && !mp_ray_cast(from, to, (int)skip, hit);
 
+    nav.rays -= inside;
     mp_ray_end();
 
     return clear;

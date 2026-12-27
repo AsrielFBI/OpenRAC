@@ -84,6 +84,7 @@ struct mind_traits {
 /* One other player, as this bot knows it. */
 struct mind_foe {
     gaddr hero;    /* Null for an empty slot or a friend. */
+    gaddr seat;    /* The moby of the vehicle or manned turret it sits in, 0 on foot. */
     int friend_of; /* 1 for a player of the bot's own team. */
     int alive;
     int visible;                /* In view with nothing between. */

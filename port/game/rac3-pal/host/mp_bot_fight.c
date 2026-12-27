@@ -26,6 +26,8 @@
 #define RAID_ROOM 7.0f
 /* How far out of a turret's reach to stand: it stays awake, and its shots fall short after one step. */
 #define TURRET_EDGE 0.7f
+/* A runner minds the vehicle or manned turret that hit it for this long. */
+#define SEAT_GUN_TICKS (3 * MIND_SECOND)
 /* How far such a runner turns to each side of its way, in radians. */
 #define WEAVE_ANGLE 0.7f
 
@@ -365,8 +367,9 @@ static int dodge(void) {
     return 1;
 }
 
-/* Finds a place nearby that the foe cannot see. Returns 0 when there is none. */
-static int find_cover(const float foe[3]) {
+/* Finds a place nearby that the foe cannot see. The foe sits in the moby `seat`, 0 on foot. Returns 0
+ * when there is none. */
+static int find_cover(const float foe[3], gaddr seat) {
     const float eyes[3] = {foe[0], foe[1], foe[2] + MIND_EYES};
     const float from[3] = {mind.at[0], mind.at[1], mind.at[2] + MIND_CHEST};
     const float turn = mind_chance() * 2.0f * (float)M_PI;
@@ -377,7 +380,7 @@ static int find_cover(const float foe[3]) {
         const float to[3] = {from[0] + cosf(angle) * far, from[1] + sinf(angle) * far, from[2]};
 
         /* A place the bot can reach and the foe cannot see is cover. */
-        if (mp_nav_clear(from, to) && !mp_nav_clear(eyes, to)
+        if (mp_nav_clear(from, to) && !mp_nav_clear_past(eyes, to, seat)
             && step_safe(cosf(angle), sinf(angle))) {
             memcpy(fight.cover, to, sizeof fight.cover);
             fight.cover[2] = mind.at[2];
@@ -388,8 +391,8 @@ static int find_cover(const float foe[3]) {
     return 0;
 }
 
-/* Hides while hurt. Returns 1 while it does. */
-static int hide(const float foe[3], float away) {
+/* Hides while hurt, from a foe that sits in the moby `seat`, 0 on foot. Returns 1 while it does. */
+static int hide(const float foe[3], float away, gaddr seat) {
     const float least = mind.traits->careful * (1.3f - 0.6f * mind.daring) * 15.0f;
 
     /* The bot is on its way to the cover it chose. */
@@ -414,7 +417,7 @@ static int hide(const float foe[3], float away) {
     fight.cover_again = mind.tick + mind_ticks(5, 9);
 
     /* No cover near: run, and shoot backwards while the foe is in sight. */
-    if (!find_cover(foe)) {
+    if (!find_cover(foe, seat)) {
         mind_flee(foe);
         fight.flee_until = mind.tick + mind_ticks(3, 5);
         return 0;
@@ -573,7 +576,7 @@ static int fight_turret(void) {
     }
 
     /* Staying alive comes first. */
-    if (dodge() || hide(place, away)) {
+    if (dodge() || hide(place, away, 0)) {
         return 1;
     }
 
@@ -590,11 +593,18 @@ static int fight_turret(void) {
     return 1;
 }
 
+/* Returns 1 when foe `f` hit the bot a moment ago from a vehicle or a manned turret. */
+static int seat_gun_hits(const struct mind_foe* f) {
+    return f->seat != 0 && mind.hurt_by == (int)(f - mind.foes)
+           && mind.tick - mind.hurt < SEAT_GUN_TICKS;
+}
+
 /* Returns 1 for one who runs for a flag past the foe `f`: a raid that stops for each foe never
  * gets there. */
 static int runs_past(const struct mind_foe* f) {
-    const int raids =
-        mind.task == TASK_CARRY || (mind.task == TASK_FETCH && mind.daring > MIND_RAID);
+    /* Such a gun reaches too far to run past, but who has the flag runs on. */
+    const int raids = mind.task == TASK_CARRY
+                      || (mind.task == TASK_FETCH && mind.daring > MIND_RAID && !seat_gun_hits(f));
 
     /* The thief of the own flag is worth a stop, and so is a foe right here. */
     return mind.mode == MODE_CTF && raids && GREF(gaddr, f->hero + HERO_FLAG) == 0
@@ -608,7 +618,7 @@ static int fight_unseen(const struct mind_foe* f) {
         return dodge();
     }
 
-    const int hidden = hide(f->place, f->distance);
+    const int hidden = hide(f->place, f->distance, f->seat);
 
     return hidden || hunt(f) || dodge();
 }
@@ -649,7 +659,7 @@ int mind_fight(void) {
     shoot(f->distance);
 
     /* Staying alive comes first. */
-    if (dodge() || hide(f->place, f->distance)) {
+    if (dodge() || hide(f->place, f->distance, f->seat)) {
         return 1;
     }
 

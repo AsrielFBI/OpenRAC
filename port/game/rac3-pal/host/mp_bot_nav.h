@@ -40,6 +40,8 @@ int mp_nav_grown(void);
 
 /* Returns 1 when nothing solid is between the two places. */
 int mp_nav_clear(const float from[3], const float to[3]);
+/* The same, but the moby at the game's address `skip` hides nothing, 0 for none. */
+int mp_nav_clear_past(const float from[3], const float to[3], uint32_t skip);
 
 /* Returns 1 when the way from `from` to `to` is open and a floor that does no harm is at most `fall`
  * under `to`. */

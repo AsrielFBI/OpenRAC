@@ -1004,6 +1004,11 @@ openrac_add_c_test(net_wire INCLUDES game/common/include runtime/include
 openrac_add_c_test(rac3_mp_bot_goal NO_STRICT_ALIASING MATH
   SOURCES tests/rac3_mp_bot_goal_test.c game/rac3-pal/host/mp_bot_goal.c
   INCLUDES tests/rac3_host game/rac3-pal/host game/common/include runtime/include)
+# A bot on its way to a flag, under fire from a manned turret.
+openrac_add_c_test(rac3_mp_bot_gunner NO_STRICT_ALIASING MATH
+  SOURCES tests/rac3_mp_bot_gunner_test.c game/rac3-pal/host/mp_bot_sense.c
+  game/rac3-pal/host/mp_bot_fight.c
+  INCLUDES tests/rac3_host game/rac3-pal/host game/common/include runtime/include .)
 openrac_add_c_test(rac3_mp_known INCLUDES game/rac3-pal/host game/common/include runtime/include)
 openrac_add_c_test(rac3_mp_text SOURCES tests/rac3_mp_text_test.c game/common/lib/mp_text.c
   INCLUDES . game/rac3-pal/host)
