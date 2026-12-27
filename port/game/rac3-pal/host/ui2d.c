@@ -3176,13 +3176,13 @@ static int port_labels;
     void mp_func_L##m##_##reticles(int local) {                                                    \
         mp_func_L##m##_##reticles##__game(local);                                                  \
         const MpHud hud =                                                                          \
-            {mp_func_L##m##_##marker,                                                              \
-             mp_func_L##m##_##select_font,                                                         \
-             mp_func_L##m##_##font_print,                                                          \
-             mp_func_L##m##_##text_width,                                                          \
-             mp_func_L##m##_##text_get,                                                            \
-             mp_func_L##m##_##team_colour,                                                         \
-             mp_func_L##m##_##flat_box_one};                                                       \
+            {.marker = mp_func_L##m##_##marker,                                                    \
+             .font = mp_func_L##m##_##select_font,                                                 \
+             .print = mp_func_L##m##_##font_print,                                                 \
+             .width = mp_func_L##m##_##text_width,                                                 \
+             .text = mp_func_L##m##_##text_get,                                                    \
+             .team = mp_func_L##m##_##team_colour,                                                 \
+             .box = mp_func_L##m##_##flat_box_one};                                                \
         port_labels = 1;                                                                           \
         rac3_split_part(RAC3_SPLIT_PANELS);                                                        \
         mp_ping_view(m, local, &hud);                                                              \

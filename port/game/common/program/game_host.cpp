@@ -843,7 +843,7 @@ float openrac_game_view_lens(void) {
     });
 }
 
-int openrac_game_free_camera(float eye[3], float forward[3]) {
+int openrac_game_free_camera([[maybe_unused]] float eye[3], [[maybe_unused]] float forward[3]) {
     return c_boundary::call("openrac_game_free_camera", 0, [&]() -> int {
 #ifdef OPENRAC_FRONTEND
         // Only the window has a free camera.

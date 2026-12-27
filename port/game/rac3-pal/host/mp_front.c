@@ -160,13 +160,13 @@ void rac3_front_spread(int on) {
 }
 
 static const openrac_front_host FRONT_HOST = {
-    front_glyph,
-    front_kerning,
-    rac3_ui_font_page,
-    rac3_front_picture,
-    rac3_front_shape,
-    rac3_front_spread,
-    OPENRAC_FRONT_LOOK_UP_YOUR_ARSENAL,
+    .glyph = front_glyph,
+    .kerning = front_kerning,
+    .page = rac3_ui_font_page,
+    .picture = rac3_front_picture,
+    .shape = rac3_front_shape,
+    .spread = rac3_front_spread,
+    .look = OPENRAC_FRONT_LOOK_UP_YOUR_ARSENAL,
 };
 
 /* ---- The input ---- */
