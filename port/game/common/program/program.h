@@ -33,6 +33,11 @@ extern long g_frame;
 // (openrac_game_dma_send), which the window draws from.
 extern gaddr g_chain;
 
+// Where the host's stack is as the game starts, and how far below it the last tick boundary was
+// (SavestateRuntime::stack_depth).
+extern std::uintptr_t g_game_stack;
+extern std::uint32_t g_boundary_depth;
+
 // A vertical blank was waited for since the last frame was sent: a frame sent with none ends at
 // the send instead (openrac_game_dma_send).
 extern bool g_vsync_since_kick;

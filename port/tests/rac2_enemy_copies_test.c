@@ -62,6 +62,33 @@ gaddr openrac_guest_static(uint32_t size) {
     return at;
 }
 
+/* One site's statics: its id and its address. */
+struct site {
+    uint64_t id;
+    gaddr at;
+};
+
+/* Hands out the statics of site `id`, the same ones each time it is asked for. */
+gaddr openrac_guest_static_site(uint32_t size, uint64_t id, int* fresh) {
+    static struct site sites[4];
+    size_t i = 0;
+
+    /* The site's own entry, or the first that is free. */
+    while (sites[i].id != 0 && sites[i].id != id) {
+        ++i;
+        CHECK(i < sizeof sites / sizeof sites[0]);
+    }
+
+    *fresh = sites[i].id == 0;
+
+    /* The first call takes the room. */
+    if (*fresh) {
+        sites[i] = (struct site){id, openrac_guest_static(size)};
+    }
+
+    return sites[i].at;
+}
+
 /* The value of the pool variable the test sets. */
 static const char* pool_env;
 

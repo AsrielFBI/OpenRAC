@@ -545,6 +545,23 @@ static FILE* files[MAX_FILES];
 /* Each open file's path and whether the game wrote to it, for the save mark below. */
 static char file_paths[MAX_FILES][1024];
 static int file_written[MAX_FILES];
+
+int openrac_mc_busy(void) {
+    /* The game has yet to ask for a command's result (sceMcSync). */
+    if (have_pending) {
+        return 1;
+    }
+
+    /* Any file open is a save being read or written. */
+    for (int i = 0; i < MAX_FILES; ++i) {
+        if (files[i] != NULL) {
+            return 1;
+        }
+    }
+
+    return 0;
+}
+
 /* What the card filter made of the open (below): 0 as asked. */
 static int file_fate[MAX_FILES];
 /* The bytes the game read from each open file: a save read whole is a save loaded. */

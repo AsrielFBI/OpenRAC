@@ -470,6 +470,8 @@ static void copy4(float out[4], gaddr a) {
 
 /* A ring for each moby slot, one block for each rocket (their rings start at different places). */
 static gaddr trail_block[2];
+/* Their ids (openrac_guest_static_site). */
+#define TRAIL_BLOCK_SITE 0x5241433254524C30ULL
 
 /* The trail ring of the game's for a rocket of `kind`, 0 for another kind. */
 static gaddr trail_rings(int kind) {
@@ -496,14 +498,13 @@ static void trail_own(gaddr m, int kind) {
     const int b = kind == RAC2_SHOT_RYNO;
 
     /* The block is taken the first time a rocket of this kind is made. */
-    if (trail_block[b] == 0) {
-        trail_block[b] = openrac_guest_static(SLOTS * TRAIL_SIZE + TRAIL_SIZE);
+    int fresh;
 
-        /* With no guest memory left the rocket keeps the game's ring. */
-        if (trail_block[b] == 0) {
-            return;
-        }
-    }
+    /* The rockets point into it, so a save-state keeps its address. */
+    trail_block[b] = openrac_guest_static_site(
+        SLOTS * TRAIL_SIZE + TRAIL_SIZE, TRAIL_BLOCK_SITE + (uint64_t)b, &fresh
+    );
+
     /* The block's first ring at the game ring's distance from it, a whole number of rings. */
     const gaddr first = trail_block[b] + ((rings - trail_block[b]) & (TRAIL_SIZE - 1u));
     const gaddr ring = first + (gaddr)slot * TRAIL_SIZE;
@@ -1667,6 +1668,10 @@ static void level_left(void) {
     memset(statuses, 0, sizeof statuses);
     ammo_item = -1;
     looks_ready = 0;
+}
+
+void rac2_shots_forget(void) {
+    level_left();
 }
 
 /* Tells the mods the tick's ended shots, the hero's new shots, and the rounds spent by a weapon

@@ -55,6 +55,13 @@ struct SavestateRuntime {
     bool reports_draws = false;     // True once the game has called openrac_game_draw.
     bool vsync_since_kick = false;  // True when a vertical blank was waited for since the send.
     int overlay = -1;               // The level overlay loaded; -1 for none.
+    // The bytes of the host's stack from the game's start to the tick boundary: the game goes on
+    // from the host functions it is in, so a state fits only where those are the same.
+    std::uint32_t stack_depth = 0;
+    // The player had control. Another build's stack is not as deep, so a state of one fits where
+    // this is true of both.
+    bool playing = false;
+    bool same_build = true;  // This build made it; set by the loader.
 };
 
 // What a developer menu item is: a press (1.10), or since 1.19 a switch or a choice the menu turns
@@ -152,6 +159,9 @@ struct Host {
     // The running game's essential host-side tick state and post-restore audio/renderer rebuild.
     bool (*capture_savestate_runtime)(SavestateRuntime* state) = nullptr;
     void (*restore_savestate_runtime)(const SavestateRuntime* state) = nullptr;
+    // Whether `state` may be restored now: the game is in the same loop, with nothing under way
+    // that a snapshot cannot carry. capture_savestate_runtime answers false for the last.
+    bool (*savestate_fits)(const SavestateRuntime* state) = nullptr;
     // The game's own state a snapshot carries past guest memory: its size, and its save and load
     // (0 when done). Then the level programs set up for `overlay` before a snapshot of another run
     // is loaded. Any of them null: no snapshots in this program.

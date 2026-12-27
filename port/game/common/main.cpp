@@ -418,6 +418,8 @@ namespace openrac::program {
 Options g_options;
 long g_frame = 0;
 gaddr g_chain = 0;
+std::uintptr_t g_game_stack = 0;
+std::uint32_t g_boundary_depth = 0;
 bool g_vsync_since_kick = true;
 PictureLists g_picture_lists;
 bool g_window = false;
@@ -576,6 +578,14 @@ void apply_early_mod_input() {
     }
 }
 #endif
+
+// Returns whether the player has control in a level now.
+bool player_has_control() {
+    std::int32_t level = -1;
+
+    return openrac_game_play_host != nullptr
+           && openrac_game_play_host->phase(&level) == OPENRAC_GAME_PHASE_PLAYING;
+}
 
 // The native mods the launcher's list has on (mods.h, docs/port/MODS.md), bound to this disc's hook
 // points (hostgen's hooks.c), once the game's functions are registered and before it runs; the
@@ -775,7 +785,20 @@ void load_mods() {
         state->reports_draws = program::g_reports_draws;
         state->vsync_since_kick = program::g_vsync_since_kick;
         state->overlay = openrac_game_loaded_overlay();
-        return true;
+        state->stack_depth = program::g_boundary_depth;
+        state->playing = player_has_control();
+        return openrac_game_snapshot_fits(state->overlay) != 0;
+    };
+    host.savestate_fits = [](const mods::SavestateRuntime* state) {
+        // No state.
+        if (state == nullptr) {
+            return false;
+        }
+
+        const bool same_loop = state->same_build ? state->stack_depth == program::g_boundary_depth
+                                                 : state->playing && player_has_control();
+
+        return same_loop && openrac_game_snapshot_fits(state->overlay) != 0;
     };
     // A mod's savestate load puts the program's frame state back and stops the old state's sounds.
     host.restore_savestate_runtime = [](const mods::SavestateRuntime* state) {
@@ -794,6 +817,7 @@ void load_mods() {
         openrac_game_restore_overlay(state->overlay);
         openrac_sound_stop_all();
         openrac_stream_stop(0);
+        openrac_game_snapshot_restored();
 #ifdef OPENRAC_FRONTEND
         frontend::savestate_restored(state->frame);
 #endif
@@ -915,7 +939,15 @@ namespace {
 int run_game_as_the_ee() {
     crash::prepare_thread();  // the game may run on a thread of its own (platform/pump.h)
     openrac_ee_float_mode(env::flag(env::Var::RoundNearest), env::flag(env::Var::Denormals));
-    return openrac_game_run();
+    // Aligned the same in every run, so that a savestate of one has the depths of another.
+    alignas(64) volatile char start[64];
+
+    start[0] = 0;
+    program::g_game_stack = reinterpret_cast<std::uintptr_t>(&start[0]);
+    const int result = openrac_game_run();
+
+    // The array stays in use past the call, which keeps this frame under the game's.
+    return result + start[0];
 }
 
 // Keep arena selection in step with lib/cdvd.c's virtual.tsv reader: only a usable row

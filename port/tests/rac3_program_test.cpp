@@ -18,6 +18,10 @@
 #include "pal60_data.h"
 #include "rac3_version.h"
 
+extern "C" {
+#include "exec.h"
+}
+
 // The functions of host/program.c under test, declared here as the game's C calls them.
 extern "C" {
 // NOLINTNEXTLINE(readability-identifier-naming): the decompilation's name of the game's function
@@ -75,12 +79,14 @@ struct Context {
     std::uint32_t kept_value = 0;              // Owned copy of the captured word.
     int before_overlay = OPENRAC_OVERLAY_EXE;  // Overlay observed inside the loader boundary.
 
-    gaddr gp = 0;               // Last configured small-data base.
-    gaddr low = 0;              // Last configured program range.
-    gaddr high = 0;             // Last configured program range.
-    int calls = 0;              // Requests to call a game routine.
-    int leaving = 0;            // Whether a flight was on inside level_switch.
-    bool change_level = false;  // Stress-tests capture of pre-load caller state.
+    gaddr gp = 0;                     // Last configured small-data base.
+    gaddr low = 0;                    // Last configured program range.
+    gaddr high = 0;                   // Last configured program range.
+    int calls = 0;                    // Requests to call a game routine.
+    int leaving = 0;                  // Whether a flight was on inside level_switch.
+    int executable = RAC3_EXEC_BOOT;  // The executable that runs.
+    int card_busy = 0;                // Whether a memory card command is on its way.
+    bool change_level = false;        // Stress-tests capture of pre-load caller state.
 };
 
 // The mocked C runtime callbacks have no user pointer.
@@ -332,6 +338,29 @@ void test_level_switch_flies_until_the_next_program() {
     CHECK(rac3_program_leaving() == 0);
 }
 
+// A savestate goes back only into the level it is of, in the single player game, with the card idle.
+void test_savestate_fits_only_its_own_level() {
+    Context context;
+
+    use(context);
+    rac3_program_set_overlay(3);
+    CHECK(openrac_game_snapshot_fits(3) == 1);
+    CHECK(openrac_game_snapshot_fits(4) == 0);
+    CHECK(openrac_game_snapshot_fits(OPENRAC_OVERLAY_EXE) == 0);
+
+    context.card_busy = 1;
+    CHECK(openrac_game_snapshot_fits(3) == 0);
+    context.card_busy = 0;
+
+    context.executable = RAC3_EXEC_MULTIPLAYER;
+    CHECK(openrac_game_snapshot_fits(3) == 0);
+    context.executable = RAC3_EXEC_BOOT;
+
+    // The title's program.
+    rac3_program_set_overlay(kFrontbin);
+    CHECK(openrac_game_snapshot_fits(kFrontbin) == 0);
+}
+
 }  // namespace
 
 extern "C" {
@@ -399,6 +428,15 @@ std::uint64_t openrac_guest_call_regs(gaddr, const std::uint64_t*, const float*,
     return 0;
 }
 
+// Answers which executable runs, and whether the card is at work, as the case has set them.
+int rac3_exec_program() {
+    return g_context->executable;
+}
+
+int openrac_mc_busy() {
+    return g_context->card_busy;
+}
+
 // Answers that no OPENRAC_* variable is set.
 const char* openrac_env_string(const char*) {
     return nullptr;
@@ -418,6 +456,7 @@ int main() {
     test_level_data_gets_ntsc_numbers();
     test_moby_settings_get_ntsc_numbers();
     test_level_switch_flies_until_the_next_program();
+    test_savestate_fits_only_its_own_level();
 
     return openrac::test::result();
 }

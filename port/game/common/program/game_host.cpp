@@ -358,6 +358,11 @@ int openrac_game_vsync(void) {
 
 void openrac_game_tick_boundary(void) {
     c_boundary::call("openrac_game_tick_boundary", [&] {
+        // One local's place is enough: this function is always as deep under its caller.
+        const char here = 0;
+
+        g_boundary_depth =
+            static_cast<std::uint32_t>(g_game_stack - reinterpret_cast<std::uintptr_t>(&here));
         mods::tick_boundary(static_cast<std::uint32_t>(g_frame));
     });
 }

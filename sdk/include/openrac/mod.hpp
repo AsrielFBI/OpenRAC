@@ -1548,6 +1548,14 @@ public:
         return m_api->savestate_size();
     }
 
+    // Since 1.43: the number of the snapshots this port makes (openrac_api.savestate_format): a kept
+    // one of another number never loads. 0 for a port or a game without.
+    std::uint32_t savestate_format() const {
+        return m_api->size >= offsetof(openrac_api, savestate_format) + sizeof(void*)
+                   ? m_api->savestate_format()
+                   : 0;
+    }
+
     // Save/load only inside on_tick_boundary. Loading may be refused if the runtime allocated new
     // guest statics or strings after capture, since translated call sites cache their addresses.
     // Throws when called outside that boundary or when the port refuses the supplied blob. Since 1.6.

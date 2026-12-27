@@ -189,3 +189,8 @@ void rac2_camera_guard(gaddr camera) {
 
     write_kept(data, moved);
 }
+
+void rac2_camera_guard_forget(void) {
+    s_kept_data = 0;
+    s_bad_ticks = 0;
+}

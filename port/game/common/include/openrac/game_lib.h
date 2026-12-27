@@ -271,7 +271,22 @@ void openrac_snd_request(
     OpenracSndAnswer answer_of, const int32_t* args, int count, gaddr callback, long long argument
 );
 int openrac_snd_request_sync(OpenracSndAnswer answer_of, const int32_t* args);
+/* Gives an answering call its name in a save-state. OPENRAC_SND_ANSWER(answer_play), after the
+ * function, does it as the program starts; a call given to openrac_snd_request needs it, and keeps
+ * its name for good. */
+void openrac_snd_name_answer(const char* name, OpenracSndAnswer answer_of);
+#define OPENRAC_SND_ANSWER(fn)                                                                     \
+    __attribute__((constructor)) static void fn##_name_(void) {                                    \
+        openrac_snd_name_answer(#fn, fn);                                                          \
+    }
 void openrac_snd_client_reset(void);
+/* The requests taken and not yet called back, for a save-state: writes them to `out` or takes them
+ * back from `in` (either may be NULL). Returns their size in bytes, always the same. */
+size_t openrac_snd_snapshot(void* out, const void* in);
+
+/* Whether the memory card is in use: a command whose result the game has not asked for, or a file
+ * open. A save-state cannot carry either. */
+int openrac_mc_busy(void);
 
 /* The IOP's memory from an address on, as sceSifSetDma left it, and how many bytes follow; NULL
  * past its end. A host accessor, not a library function. */

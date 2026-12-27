@@ -269,6 +269,11 @@ int openrac_guest_snapshot_metadata_load(
     const void* data, size_t size, const openrac_guest_allocation_state* expected
 );
 
+/* Keeps the statics below `end` (an address of the statics region) allocated: after a snapshot of
+ * another run is loaded, the ones this process had taken before it, whose addresses the port's own C
+ * still holds. Returns 0, or -1 when they would reach the static sites. */
+int openrac_guest_reserve_statics(gaddr end);
+
 /* Diagnostic count of guest strings/statics allocated during this process. */
 uint64_t openrac_guest_allocation_generation(void);
 

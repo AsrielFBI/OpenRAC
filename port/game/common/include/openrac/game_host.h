@@ -53,6 +53,18 @@ int openrac_game_loaded_overlay(void);
  * with "overlay_hook" provides it beside openrac_game_loaded_overlay; otherwise it is generated as
  * doing nothing. */
 void openrac_game_restore_overlay(int overlay);
+/* Returns whether a save-state may be taken now or, with `overlay` the program it was taken in,
+ * loaded now: the game's own C goes on from the loop it is in, so that has to be the loop of the
+ * same kind of program. Provided or generated as openrac_game_restore_overlay is. */
+int openrac_game_snapshot_fits(int overlay);
+/* A save-state has replaced game memory: what the game's host C keeps of the level that was there is
+ * of another one, as after a level load (a new count of loads). Provided or generated as
+ * openrac_game_restore_overlay is. */
+void openrac_game_snapshot_restored(void);
+/* What the game's host C keeps outside game memory and a save-state has to carry: writes it to
+ * `out` or takes it back from `in` (either may be NULL). Returns its size in bytes, always the
+ * same. Provided or generated as openrac_game_restore_overlay is. */
+size_t openrac_game_snapshot_state(void* out, const void* in);
 /* The library state a save-state keeps beside game memory (lib/kernel.c): the handlers, the IOP's
  * memory, the RPC clients and the sound. Returns its size in bytes; saves it into `out`, which must
  * hold exactly that many (0, or -1 when it does not or no copy could be made); loads it from `in`

@@ -252,3 +252,4 @@ menu_rows_take	menus	1.43	experimental
 sound_play_at	sound	1.43	experimental
 sound_move	sound	1.43	experimental
 sound_effect_set	sound	1.43	experimental
+savestate_format	saves	1.43	experimental

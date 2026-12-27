@@ -72,6 +72,8 @@ static int answer_reverb(const int32_t* a) {
     return 0;
 }
 
+OPENRAC_SND_ANSWER(answer_reverb)
+
 /* Queues the reverb settings as a request; the native reverb takes them when it is sent. */
 void func_00133710(int core, int type, int depth, int delay, int feedback) {
     const int32_t args[5] = {core, type, depth, delay, feedback};

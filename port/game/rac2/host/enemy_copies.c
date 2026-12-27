@@ -755,6 +755,11 @@ gaddr func_L00_00300618(int reload) {
 #define GROUP_MEMBERS_MAX 1024
 #define GROUP_ROOM_BYTES 0x40000u
 
+/* The ids of the port's two rooms (openrac_guest_static_site): the groups' lists and the copies'
+ * pvars. */
+#define GROUP_ROOM_SITE 0x5241433243505931ULL
+#define COPY_ROOM_SITE 0x5241433243505932ULL
+
 /* The lists the copies' groups were moved to, in room of the port's (one load's). */
 static struct {
     /* The program load the moved lists belong to, their room, and the bytes of it taken. */
@@ -806,15 +811,11 @@ static int join_group(const rac2_moby_table* t, gaddr m) {
 
     /* The room is taken on the first join of the program. */
     if (lists.room == 0) {
-        /* Taken once for the program: the statics are never given back, and each level load asks again. */
-        static gaddr block;
+        /* Taken once for the program, whichever load asks; the level's lists point into it, so a
+         * save-state keeps its address. */
+        int fresh;
 
-        /* The block is asked for once and kept for every load after. */
-        if (block == 0) {
-            block = openrac_guest_static(GROUP_ROOM_BYTES);
-        }
-
-        lists.room = block;
+        lists.room = openrac_guest_static_site(GROUP_ROOM_BYTES, GROUP_ROOM_SITE, &fresh);
     }
 
     /* No room left: the copy stays off the list. */
@@ -1640,14 +1641,9 @@ gaddr rac2_copy_make(const rac2_moby_table* t, gaddr orig, int index) {
         /* The room is taken on the first copy of the program that needs it. */
         if (made.room == 0) {
             /* Taken once for the program, as the groups' room is. */
-            static gaddr block;
+            int fresh;
 
-            /* The block is asked for once and kept for every load after. */
-            if (block == 0) {
-                block = openrac_guest_static(ROOM_BYTES);
-            }
-
-            made.room = block;
+            made.room = openrac_guest_static_site(ROOM_BYTES, COPY_ROOM_SITE, &fresh);
         }
 
         /* No room left for these pvars: no copy. */
@@ -1862,4 +1858,36 @@ void func_002A6C58(gaddr moby, int flags, int arg) {
         GREF(uint8_t, collected) = kept[1];
         GREF(uint8_t, checkpoint) = kept[2];
     }
+}
+
+/* The copies and their groups' lists as a save-state carries them. The room both take is the
+ * port's, at an address the state keeps (openrac_guest_static_site). */
+typedef struct {
+    int of_this_load[2]; /* Whether each was of the load running: its count starts over each run. */
+    __typeof__(made) made;
+    __typeof__(lists) lists;
+} CopiesSnapshot;
+
+size_t rac2_copies_snapshot(void* out, const void* in) {
+    static CopiesSnapshot s; /* too large for the stack */
+
+    /* Taking the save-state. */
+    if (out != NULL) {
+        s.of_this_load[0] = made.loads == this_load();
+        s.of_this_load[1] = lists.loads == this_load();
+        s.made = made;
+        s.lists = lists;
+        memcpy(out, &s, sizeof s);
+    }
+
+    /* Loading it: the records are of the load running now if they were of theirs. */
+    if (in != NULL) {
+        memcpy(&s, in, sizeof s);
+        made = s.made;
+        lists = s.lists;
+        made.loads = this_load() - (s.of_this_load[0] ? 0u : 1u);
+        lists.loads = this_load() - (s.of_this_load[1] ? 0u : 1u);
+    }
+
+    return sizeof s;
 }

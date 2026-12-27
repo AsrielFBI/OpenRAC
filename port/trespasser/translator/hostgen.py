@@ -1027,7 +1027,12 @@ def write_game_info(program: Program, out: Path, cfg: dict) -> None:
         lines += ["", "/* The game has no overlay hook (hostgen.json): code addresses are the executable's. */",
                   "int openrac_game_loaded_overlay(void) {", "    return OPENRAC_OVERLAY_EXE;", "}", "",
                   "/* Nor a level to set back when a warm save-state is restored. */",
-                  "void openrac_game_restore_overlay(int overlay) {", "    (void)overlay;", "}"]
+                  "void openrac_game_restore_overlay(int overlay) {", "    (void)overlay;", "}", "",
+                  "int openrac_game_snapshot_fits(int overlay) {",
+                  "    return overlay == OPENRAC_OVERLAY_EXE;", "}", "",
+                  "void openrac_game_snapshot_restored(void) {", "}", "",
+                  "size_t openrac_game_snapshot_state(void* out, const void* in) {",
+                  "    (void)out;", "    (void)in;", "    return 0;", "}"]
     _write(out / "game_info.c", "\n".join(lines) + "\n")
 
 

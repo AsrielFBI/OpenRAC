@@ -53,6 +53,20 @@ void openrac_game_restore_overlay(int overlay) {
     openrac_guest_set_overlay(overlay);
 }
 
+/* No save-states yet. */
+int openrac_game_snapshot_fits(int overlay) {
+    (void)overlay;
+    return 0;
+}
+
+void openrac_game_snapshot_restored(void) {}
+
+size_t openrac_game_snapshot_state(void* out, const void* in) {
+    (void)out;
+    (void)in;
+    return 0;
+}
+
 /* The number of the module in the file `path`: 0 for FRONTEND.REL, NN for LEVEL_NN.REL, else the
  * executable's. */
 static int number_of(const char* path) {

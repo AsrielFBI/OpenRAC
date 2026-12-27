@@ -138,6 +138,29 @@ void test_empty_requests_and_reset() {
     CHECK(g_events.size() == before);
 }
 
+// A savestate keeps the answers whose callbacks are still to run, and a load brings them back.
+void test_a_savestate_keeps_the_requests() {
+    const std::int32_t args[1] = {9};
+    std::vector<std::uint8_t> state(openrac_snd_snapshot(nullptr, nullptr));
+
+    openrac_snd_name_answer("answer", answer);
+    openrac_snd_client_reset();
+    openrac_snd_request(answer, args, 1, kCallback, kArgument);
+    CHECK(openrac_snd_snapshot(state.data(), nullptr) == state.size());
+
+    // The callback runs, and never again.
+    g_events.clear();
+    openrac_lib_snd_Pump();
+    openrac_lib_snd_Pump();
+    CHECK(g_events == std::vector<Event>({{true, 9, kArgument}}));
+
+    // Loaded, it is still to run.
+    openrac_snd_snapshot(nullptr, state.data());
+    openrac_lib_snd_Pump();
+    CHECK(g_events == std::vector<Event>({{true, 9, kArgument}, {true, 9, kArgument}}));
+    openrac_snd_client_reset();
+}
+
 }  // namespace
 
 // Registers the callback at its guest address, runs the tests, then unregisters it.
@@ -150,6 +173,7 @@ int main() {
     test_taking_a_request_pumps_the_previous_one();
     test_synchronous_requests_wait_for_callbacks();
     test_empty_requests_and_reset();
+    test_a_savestate_keeps_the_requests();
     CHECK(snd_test_rac2_movie_results() == 0);
     openrac_snd_client_reset();
     openrac_guest_unregister_all();

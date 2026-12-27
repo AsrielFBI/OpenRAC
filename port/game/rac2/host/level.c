@@ -5,6 +5,7 @@
  * main (0x00131D98) runs a program's loop, then ParseBin installs the next program over the
  * executable and returns its entry, and the loop goes round. */
 #include "openrac/game_host.h"
+#include "openrac/game_lib.h"
 #include "openrac/guest.h"
 #include "rac2.h"
 
@@ -90,4 +91,21 @@ int openrac_game_loaded_overlay(void) {
 void openrac_game_restore_overlay(int overlay) {
     /* A number outside the levels means the executable's own program was in memory. */
     loaded_level = overlay >= 0 && overlay < LEVELS ? overlay : OPENRAC_OVERLAY_EXE;
+}
+
+/* Only in the level it was taken in: the level's own data and what the host C keeps of it are the
+ * same there. The title has no save-states. */
+int openrac_game_snapshot_fits(int overlay) {
+    return overlay >= 0 && overlay == loaded_level && !openrac_mc_busy();
+}
+
+/* The same load of the same level goes on; only what follows things from tick to tick starts
+ * over. */
+void openrac_game_snapshot_restored(void) {
+    rac2_shots_forget();
+    rac2_camera_guard_forget();
+}
+
+size_t openrac_game_snapshot_state(void* out, const void* in) {
+    return rac2_copies_snapshot(out, in);
 }

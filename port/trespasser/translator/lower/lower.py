@@ -1170,8 +1170,9 @@ class Unit:
                     f"__builtin_va_end(ap_); }}")
         for vid, var in fn.statics.items():
             d = self.decls[vid]
-            loc = d.get("loc", {})
-            site_key = f"{self.unit}\0{fn.name}\0{fn.home}\0{loc.get('offset', 0)}\0{var}"
+            # Its place in the source stays out of it: a savestate of an older build finds its static
+            # after an edit above it. `var` tells the function's own statics apart.
+            site_key = f"{self.unit}\0{fn.name}\0{fn.home}\0{var}"
             site = int.from_bytes(hashlib.blake2b(site_key.encode(), digest_size=8).digest(), "little")
             generation = f"{var}cache_generation_"
             fresh = f"{var}fresh_"

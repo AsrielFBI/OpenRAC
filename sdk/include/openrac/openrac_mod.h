@@ -2344,18 +2344,20 @@ typedef struct openrac_api {
      * Since 1.6. */
     int (*on_tick_boundary)(openrac_mod* mod, openrac_tick_boundary_fn fn, void* user);
 
-    /* The byte size of this port build's warm, same-process snapshot; 0 where the running game
-     * has none (Ratchet & Clank PAL and NTSC have one). Since 1.6. */
+    /* The byte size of this port build's snapshot; 0 where the running game has none (Ratchet &
+     * Clank, Going Commando and Up Your Arsenal's single player have one). Since 1.6. */
     size_t (*savestate_size)(void);
 
     /* Captures a snapshot into `out`, `size` being savestate_size(). Only inside on_tick_boundary;
-     * returns 0 on success. The bytes are private to this process and build, not for a cold
-     * restore or another version. Since 1.6. */
+     * returns 0 on success. The bytes are private to this port, game and disc: a later run may load
+     * them, and another build of the port with the same savestate_format. Since 1.6. */
     int (*savestate_save)(void* out, size_t size);
 
     /* Restores a snapshot savestate_save made, under the same constraints; returns 0 on success.
-     * It may refuse when the runtime allocated new guest statics or strings since the snapshot,
-     * because translated call sites cache those addresses in process memory. Since 1.6. */
+     * Refused with nothing changed when the game is not where the snapshot can go on: another
+     * level in Going Commando and Up Your Arsenal, another loop of the game (a scene, the title),
+     * or a memory card command on its way. Go to the level first (play_travel, play_start) and try
+     * again at a later tick. Since 1.6. */
     int (*savestate_load)(const void* data, size_t size);
 
     /* Makes a page of the game's own menus (OPENRAC_UI_OWN_BACK or 0 in `flags`), with nothing on
@@ -3836,6 +3838,13 @@ typedef struct openrac_api {
      * OPENRAC_E_UNKNOWN for a voice that has ended or is not the mod's, or no such effect.
      * Since 1.43. */
     int (*sound_effect_set)(openrac_mod* mod, uint32_t voice, int effect, float amount);
+
+    /* A number for the snapshots this port makes (savestate_save), the same in every build that
+     * loads them: a mod that keeps one in a file keeps this with it. After an update of the port
+     * that still gives the number, the file loads; after one that gives another it never will, and
+     * the mod should tell the player so. It is another number for each game and disc's kind of
+     * snapshot too, and 0 where savestate_size is 0. Since 1.43. */
+    uint32_t (*savestate_format)(void);
 } openrac_api;
 
 /* ------------------------------------------------------------------------------------------ *

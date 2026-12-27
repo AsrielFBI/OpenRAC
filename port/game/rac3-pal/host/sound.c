@@ -125,6 +125,8 @@ static int answer_still_playing(const int32_t* args) {
     return live ? (int)handle : 0;
 }
 
+OPENRAC_SND_ANSWER(answer_still_playing)
+
 /* snd_SoundIsStillPlaying_CB (0x0013C200): (handle, callback, argument); the callback is told the
  * handle while it plays and 0 once it has ended, at the next pump. */
 int func_0013C200(int handle, int callback, long long argument) {
@@ -138,6 +140,8 @@ int func_0013C200(int handle, int callback, long long argument) {
 static int answer_track_count(const int32_t* args) {
     return openrac_stream_track_count((uint32_t)args[0]);
 }
+
+OPENRAC_SND_ANSWER(answer_track_count)
 
 /* The music tick's question of each stream (0x0013CC70, func_003A2120): (handle, callback, argument),
  * the callback told how many tracks the stream holds at the next pump, kept at the stream's +0x14
@@ -157,6 +161,8 @@ static int answer_stop_streams(const int32_t* args) {
     openrac_lib_snd_StopAllStreams();
     return 0;
 }
+
+OPENRAC_SND_ANSWER(answer_stop_streams)
 
 /* snd_StopAllStreams (0x0013CAE8): a request of no words, so at once when nothing is waiting. */
 int func_0013CAE8(void) {
@@ -197,6 +203,8 @@ static int answer_reverb(const int32_t* a) {
     openrac_sound_set_reverb(a[0], a[1], a[2], a[3], a[4]);
     return 0;
 }
+
+OPENRAC_SND_ANSWER(answer_reverb)
 
 /* Sends the reverb settings to the native reverb as a request. */
 int func_0013CF80(int core, int type, int depth, int delay, int feedback) {
@@ -253,6 +261,8 @@ static int answer_stop(const int32_t* args) {
     openrac_lib_snd_StopSound(args[0]);
     return 0;
 }
+
+OPENRAC_SND_ANSWER(answer_stop)
 
 /* snd_StopSound as a request (the multiplayer program's 0x00193D98, which the port leaves to its
  * library as retail does): the sound ends when its request is sent. */

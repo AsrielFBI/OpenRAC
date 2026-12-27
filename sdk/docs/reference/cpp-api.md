@@ -266,6 +266,7 @@ One of the mod's pages of the game's own menus (Mod::ui_page): set what it shows
 | `template <class F> void on_tick_boundary(F&& callable)` | Calls `callable(tick)` after vertical-blank handlers. Snapshot calls are valid only here. Since 1.6; only during load. |
 | `bool has_savestates() const` | Since 1.6: returns whether the port offers tick-boundary and warm-snapshot calls. |
 | `std::size_t savestate_size() const` | The exact size of this build's warm, same-process snapshot. Since 1.6. |
+| `std::uint32_t savestate_format() const` | Since 1.43: the number of the snapshots this port makes (openrac_api.savestate_format): a kept one of another number never loads. 0 for a port or a game without. |
 | `void savestate_save(void* out, std::size_t size) const` | Save/load only inside on_tick_boundary. Loading may be refused if the runtime allocated new guest statics or strings after capture, since translated call sites cache their addresses. Throws when called outside that boundary or when the port refuses the supplied blob. Since 1.6. |
 | `void savestate_load(const void* data, std::size_t size) const` |  |
 | `template <class F> void on_pad(F&& callable)` | Calls `callable(port, report, size)` for each pad report, before the game reads it: the callable may change the report's bytes. Throws openrac::Error when refused. Only during load. |

@@ -226,6 +226,8 @@ struct Allocations {
     gaddr static_sites_begin = GUEST_STATICS + GUEST_STATICS_SIZE;
     // Each translated static, by its call-site id.
     std::map<std::uint64_t, StaticSite> static_sites;
+    // Whether they came from a snapshot, which an older build may have made.
+    bool sites_loaded = false;
     // Each mod's block, by its owner's id, a NUL and its name.
     std::map<std::string, Block> blocks;
     gaddr blocks_next = GUEST_MOD_BLOCKS;  // Where the next block goes, filling upward.
@@ -678,6 +680,19 @@ gaddr openrac_guest_static(uint32_t size) {
     return at;
 }
 
+int openrac_guest_reserve_statics(gaddr end) {
+    const std::scoped_lock hold(g_allocations.lock);
+
+    // The static sites fill downward and must stay clear of what is reserved.
+    if (end < GUEST_STATICS || end > g_allocations.static_sites_begin) {
+        return -1;
+    }
+
+    g_allocations.statics_next = std::max(g_allocations.statics_next, end);
+
+    return 0;
+}
+
 void openrac_guest_get_allocation_state(openrac_guest_allocation_state* state) {
     // No state to fill.
     if (state == nullptr) {
@@ -702,14 +717,19 @@ gaddr openrac_guest_static_site(uint32_t size, uint64_t site, int* fresh) {
     const auto found = g_allocations.static_sites.find(site);
 
     // The site has its static already, from this run or from a snapshot.
+    if (found != g_allocations.static_sites.end() && found->second.size == size) {
+        *fresh = 0;
+        return found->second.address;
+    }
+
+    // One site always asks for one size in a run: another is a static of a snapshot of an older
+    // build, which starts over at a new place. With no snapshot loaded the C and the map disagree.
     if (found != g_allocations.static_sites.end()) {
-        // One site always asks for one size; a change means the C and the map disagree.
-        if (found->second.size != size) {
+        if (!g_allocations.sites_loaded) {
             fatalf("a translated static call-site changed size");
         }
 
-        *fresh = 0;
-        return found->second.address;
+        g_allocations.static_sites.erase(found);
     }
 
     // Translated statics are 16-byte aligned too, and placed from the region's top down.
@@ -1176,6 +1196,7 @@ int openrac_guest_snapshot_metadata_load(
 
     g_allocations.strings = std::move(maps.strings);
     g_allocations.static_sites = std::move(maps.sites);
+    g_allocations.sites_loaded = true;
     g_allocations.blocks = std::move(maps.blocks);
     g_allocations.strings_next = header.allocations.strings_end;
     g_allocations.statics_next = header.allocations.statics_end;
@@ -1606,6 +1627,7 @@ gaddr openrac_link(const uint32_t* targets, int count) {
 
     // The programs mostly follow one another: the target is where the first one's number says.
     const int guess = program + 1 - static_cast<int>(targets[0] >> 24);
+
     const auto is_program = [&](int i) {
         return static_cast<int>(targets[i] >> 24) == program + 1;
     };
@@ -3906,6 +3928,7 @@ gaddr openrac_relocate_level_data(int from, gaddr address) {
     }
 
     KeptPlace& kept = kept_place(address);
+
     // Levels are numbered from 0 and the executable is -1, so with one added each fits a byte.
     const std::uint64_t key = static_cast<std::uint64_t>(address)
                               | static_cast<std::uint64_t>((from + 1) & 0xFF) << 32
