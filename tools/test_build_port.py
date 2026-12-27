@@ -617,6 +617,20 @@ class CommandLine(unittest.TestCase):
                 for key, value in zip(("OPENRAC_TRACY", "OPENRAC_TRACY_SYSTEM", "OPENRAC_TRACY_SAMPLING"), expected):
                     self.assertEqual(resolved[key], value)
 
+    def test_only_an_official_build_is_marked(self):
+        # A folder kept from a release (its cache says ON) must not mark the next build.
+        for flags, expected in (([], "OFF"), (["--official"], "ON")):
+            for cached in ({}, {"OPENRAC_OFFICIAL_BUILD": "ON"}):
+                with self.subTest(flags=flags, cached=cached), \
+                        mock.patch.object(build_port, "read_cache", return_value=cached), \
+                        mock.patch.object(build_port, "prepare", return_value=({}, Path("cmake"), None)), \
+                        mock.patch.object(build_port, "write_stamp"), \
+                        mock.patch.object(build_port.subprocess, "run", return_value=mock.Mock(returncode=0)) as run, \
+                        contextlib.redirect_stdout(io.StringIO()):
+                    self.assertEqual(build_port.main(["rac1-pal", *flags]), 0)
+                    configure = run.call_args_list[0].args[0]
+                    self.assertIn(f"-DOPENRAC_OFFICIAL_BUILD={expected}", configure)
+
     def refused(self, argv):
         with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
             build_port.main(argv)

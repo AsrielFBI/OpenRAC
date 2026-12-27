@@ -87,6 +87,7 @@ endif()
 option(OPENRAC_PORT_WINDOW "Build the programs that open a window (needs SDL3)" ON)
 option(OPENRAC_GPU_MARKERS "Compile opt-in Vulkan GPU profiler labels" OFF)
 option(OPENRAC_PORT_GAMES "Build the games from their decompilations (needs Clang and Python 3)" ON)
+option(OPENRAC_OFFICIAL_BUILD "Mark the games as an official build on the player's card (release packaging only)" OFF)
 option(OPENRAC_PORT_GAMES_IN_ALL "Build the games' programs with the default target, not only when named" ON)
 
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")

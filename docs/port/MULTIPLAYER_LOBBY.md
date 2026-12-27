@@ -445,7 +445,8 @@ the live scores, speaker levels and the controls for each input. The desktop
 menu and touch drawer share the same groups while connected to a game server.
 
 A card describes the player's reported setup and confers no privileges. The build defaults
-to custom. Only release packaging that sets `OPENRAC_OFFICIAL_BUILD=ON` marks it official.
+to custom. Only the dev release's builds (`release/dev`, `.crow/scripts/dev-build.sh`) set
+`OPENRAC_OFFICIAL_BUILD=ON`, and a stable release carries those games.
 Launcher Settings > Controls > Multiplayer hotkeys shares the five keyboard bindings with
 the in-game Controls > Hotkeys panel. The defaults are Enter, T, Y, B for push to talk and
 G for team ping.

@@ -642,6 +642,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--tracy", action="store_true", help="build optional Tracy CPU and Vulkan GPU profiling")
     parser.add_argument("--tracy-system", action="store_true", help="enable Tracy system tracing (implies --tracy)")
     parser.add_argument("--tracy-sampling", action="store_true", help="enable Tracy sampling (implies system tracing)")
+    parser.add_argument("--official", action="store_true",
+                        help="mark the games as an official build on the player's card (release packaging only)")
     parser.add_argument("--clean", action="store_true",
                         help="delete what the build folder holds first and build everything again (its --source "
                              "and --disc kept, and the dependencies it downloaded)")
@@ -705,6 +707,8 @@ def main(argv: list[str] | None = None) -> int:
         "OPENRAC_TRACY": "ON" if args.tracy or args.tracy_system or args.tracy_sampling else "OFF",
         "OPENRAC_TRACY_SYSTEM": "ON" if args.tracy_system or args.tracy_sampling else "OFF",
         "OPENRAC_TRACY_SAMPLING": "ON" if args.tracy_sampling else "OFF",
+        # Always given: a build folder kept from a release must not mark the next build.
+        "OPENRAC_OFFICIAL_BUILD": "ON" if args.official else "OFF",
     })
     if any(name in trials() for name in names):
         defines["OPENRAC_TRIAL_GAMES"] = ";".join(name for name in names if name in trials())

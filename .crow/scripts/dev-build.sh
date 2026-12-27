@@ -146,6 +146,12 @@ do_version() {
     echo "version $base-dev.$number from $(git rev-parse HEAD)"
 }
 
+# Whether this build is the dev release's (release/dev), whose games a stable release carries
+# too: only those say "Official" on the player's card. Any other build stays "Custom".
+official_build() {
+    [ "${CI_COMMIT_BRANCH:-}" = release/dev ]
+}
+
 # The draft a dev build's files wait on (forge_release.py stage): one for the dev release
 # (release/dev), one per branch for a build uploaded by hand, so that one never mixes into the
 # other. Only letters, digits and "-": a "." would clash with the ".meta" drafts.
@@ -361,11 +367,13 @@ do_game() {
     if [ "$system" = android ]; then
         keep_build_trees port/build/android-arm64 build/android/embree
         # The libraries, SDL's Java and the copy, in the launcher's Android project.
+        local build_args=(--no-apk)
+        if official_build; then build_args+=(--official); fi
         tools_python=$(python_tools)
-        logged game "$tools_python" tools/build_android.py --no-apk || {
+        logged game "$tools_python" tools/build_android.py "${build_args[@]}" || {
             echo "building again with a fresh configuration"
             rm -rf port/build/android-arm64/CMakeCache.txt port/build/android-arm64/CMakeFiles
-            logged game "$tools_python" tools/build_android.py --no-apk
+            logged game "$tools_python" tools/build_android.py "${build_args[@]}"
         }
     else
         keep_build_trees port/build/standalone port/build/embree
@@ -382,14 +390,16 @@ do_game() {
             cat "$out/tar-cache.txt"
             if grep -q '^sources=hit' "$out/tar-cache.txt"; then export OPENRAC_CI_DEPENDENCY_SOURCES=1; fi
         fi
+        local build_args=(--preset standalone --require-baker --no-install-deps)
+        if official_build; then build_args+=(--official); fi
         # A configuration the cache brought that CMake cannot use is made afresh, once.
         # $games is a word list on purpose.
         # shellcheck disable=SC2086
-        logged game "$tools_python" tools/build_port.py $games --preset standalone --require-baker --no-install-deps || {
+        logged game "$tools_python" tools/build_port.py $games "${build_args[@]}" || {
             echo "building again with a fresh configuration"
             rm -rf port/build/standalone/CMakeCache.txt port/build/standalone/CMakeFiles
             # shellcheck disable=SC2086
-            logged game "$tools_python" tools/build_port.py $games --preset standalone --require-baker --no-install-deps
+            logged game "$tools_python" tools/build_port.py $games "${build_args[@]}"
         }
         local bundled=$out/python/python/bin/python3
         [ -x "$bundled" ] || bundled=$out/python/python/python.exe
