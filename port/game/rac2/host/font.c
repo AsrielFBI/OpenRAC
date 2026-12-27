@@ -17,6 +17,7 @@
 #include <string.h>
 
 #include "gui_texts.h"
+#include "hud.h"
 #include "openrac/game_host.h"
 #include "openrac/guest.h"
 #include "rac2.h"
@@ -60,7 +61,19 @@ void func_0027F538(int x, int y, int style, gaddr text, int length) {
     record_print(
         x, y, (uint32_t)style, text, length, func_0027F178(text, length), OPENRAC_DATA(FONT_LARGE)
     );
+    const int panel = rac2_hud_panel_text(x);
+
+    /* The line in a ship level's middle panel stays with the panel (hud.c). */
+    if (panel) {
+        rac2_hud_leave_stretch();
+    }
+
     func_0027F2A8(x, y, style, (int)text, length, func_0027C878(1), (int)OPENRAC_DATA(FONT_LARGE));
+
+    /* What the HUD draws after it is stretched again. */
+    if (panel) {
+        rac2_hud_resume_stretch();
+    }
 }
 
 gaddr rac2_save_score_text(gaddr text); /* save_marks.c */

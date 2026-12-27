@@ -249,6 +249,8 @@ func_0027E820	draw	DrawTexturedQuad2d	wrap	the 2D layer's quad with float corner
 func_L00_003A1E28	hud	VisibombStatic	wrap	The Visibomb's signal-loss tiles cover the whole picture (host/hud.c)	void (gaddr)
 func_0034F240	hud	DrawHudWidgets	wrap	the HUD's widgets (weapon, ammunition, health, bolts): with "HUD: Edges" two markers have the window draw them out at the sides of a wider picture (host/hud.c)
 func_0034BA50	hud	DrawHudPanel	wrap	the top middle panel: with "HUD: Edges" it stays in the middle (host/hud.c)
+func_003017F8	hud	SpriteDraw2	wrap	a sprite scaled on each axis: a ship level's panel in the top middle stays there with "HUD: Edges" (host/hud.c)	void (gaddr, int, float, float, float, float, float)
+func_00339F98	hud	MessageBoxDraw	wrap	the HUD's message box: with "HUD: Edges" it is not stretched with a ship level's HUD (host/hud.c)	void (gaddr)
 func_L05_0041F478	hud	ShipHud5	wrap	the ship level's own HUD, a callback of func_0029B758: with "HUD: Edges" two markers have the window draw it out at the sides of a wider picture (host/hud.c)	int (void)
 func_L10_00422CA8	hud	ShipHud10	wrap	the ship level's own HUD, a callback of func_0029B758: with "HUD: Edges" two markers have the window draw it out at the sides of a wider picture (host/hud.c)	int (void)
 func_L15_0042F6D0	hud	ShipHud15	wrap	the ship level's own HUD, a callback of func_0029B758: with "HUD: Edges" two markers have the window draw it out at the sides of a wider picture (host/hud.c)	int (void)
