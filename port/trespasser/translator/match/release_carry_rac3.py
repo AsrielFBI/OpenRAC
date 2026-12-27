@@ -12,7 +12,8 @@ does for Going Commando's releases, from what rac3-decomp proves:
   NTSC-U name; `match` (the same code), `differs` (NTSC-U's own code in that place), `none`;
 - release/release_names.json (release_rac3.py): every global's NTSC-U address;
 - release/release.json (by hand): the release's facts and the pairs and addresses checked by hand,
-  each with its evidence, its own result_allow rows ("caller callee": why) and overrides of one line.
+  each with its evidence, its own result_allow rows ("caller callee": why, or null to leave PAL's
+  row out) and overrides of one line.
 
 It writes, in port/game/rac3-ntsc:
 
@@ -790,10 +791,13 @@ def carry(args: argparse.Namespace, source: Path) -> int:
             # A caller NTSC-U takes from its disc is no C that reads the result.
             if new[0] in out.get("from_assembly", ()) or any(absent(c, names) for c in new):
                 continue
+            # null in release.json: a row of PAL's that NTSC-U's call does not need.
+            if hand.get("result_allow", {}).get(" ".join(new), "") is None:
+                continue
             allow.append("\t".join([*new, *cols[2:]]))
         # release.json's own rows (caller, callee: why), for NTSC-U's calls PAL has no row for.
         for pair, why in hand.get("result_allow", {}).items():
-            if not pair.startswith("about"):
+            if why is not None and not pair.startswith("about"):
                 allow.append("\t".join([*pair.split(" ", 1), why]))
         put(primary["result_allow"], "\n".join(allow) + "\n")
 

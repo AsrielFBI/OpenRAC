@@ -222,6 +222,8 @@ class NtscLevelNames(unittest.TestCase):
         """release.json's own result_allow rows join PAL's in checks/result_allow.tsv."""
         rows = (self.game / "checks/result_allow.tsv").read_text(encoding="utf-8").splitlines()
         self.assertTrue(any(r.startswith("func_L39_00519E98\tfunc_1488A8\t") for r in rows))
+        # null there: PAL's row is left out.
+        self.assertFalse(any(r.startswith("func_L01_00420340\t") for r in rows))
 
 
 class MisnamedCalls(unittest.TestCase):
@@ -454,7 +456,8 @@ class CarryEncoding(unittest.TestCase):
                 "hand": "hand/hand.tsv", "overrides": "hand/overrides.tsv", "own_units": "hand/units.tsv",
                 "result_allow": "checks/result_allow.tsv",
                 "from_assembly": ["func_00100000"]}),
-            self.primary / "checks/result_allow.tsv": "func_00100200\tfunc_00100000\twhy\nfunc_00100500\tfunc_00100200\twhy\n",
+            self.primary / "checks/result_allow.tsv": "func_00100200\tfunc_00100000\twhy\nfunc_00100500\tfunc_00100200\twhy\n"
+                                                         "func_00100500\tfunc_00100600\twhy\n",
             self.primary / "hand/hand.tsv": "", self.primary / "hand/checks.tsv": "", self.primary / "hand/units.tsv": "",
             self.primary / "hand/c_checks.tsv": "func_00100200\t4\nfunc_00100300__frontbin\t4\tp\tseed.h\nfunc_L01_00100400\t4\n"
                                                 "func_00100500\t5\t\t\t\t5 of its 9 instructions; its new numbers are "
@@ -466,6 +469,7 @@ class CarryEncoding(unittest.TestCase):
             self.release / "tables/frontbin_copies.tsv": "func_00100C00\tfunc_00100300\ta.c\n",
             self.release / "release/release.json": json.dumps({
                 "hostgen": {"from_assembly": ["func_00100200"]},
+                "result_allow": {"about": "", "func_00100500 func_00100600": None},
                 "overrides": {"func_L01_00100A00": {"c": "int func_L01_00100A00(void) { return 1; }", "why": "its own", "in": "src/us/levels"}},
                 "own_units": {"func_L02_00100E00": {"c": "levels_100E00.c", "why": "no row of the map"}},
                 "c_checks_ran": {"func_00100700": {"ran": 7, "of": 9}, "func_00100800": {"ran": 8, "of": 8, "seed": "a.h"},
