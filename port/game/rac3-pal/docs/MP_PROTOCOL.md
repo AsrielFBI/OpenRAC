@@ -2715,7 +2715,8 @@ The game keeps a fixed small buffer for each remote player: empty means a stop, 
   it stands. So a turn that is not known yet takes it less far off.
 - **Place.** The game moves a player on foot by at most 0.15 units a tick to where the owner is. A player
   who is further off now gets there within one packet.
-- **State changes.** One whose packet was played already counts at once.
+- **State changes.** One whose packet was played already counts at once. One that is over two seconds late is
+  dropped, or it would count when the one-byte packet number comes round again.
 - **Wrong jumps.** The game never corrects the height of a player in the air. A player who stands on the
   owner's screen but is more than a unit higher here for two packets goes to the owner's place.
 - **The place that is sent.** A packet's place belongs to five ticks before its last buttons, as the game

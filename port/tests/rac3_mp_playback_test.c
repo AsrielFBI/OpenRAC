@@ -50,6 +50,7 @@ int mp_net_send_part(const uint8_t* packet, size_t length, int spare) {
     g_part.length = length;
     g_part.spare = spare;
     g_part.count++;
+
     return 1;
 }
 
@@ -410,6 +411,7 @@ static void play_correction(gaddr player) {
     float* move = &GREF(float, player + PLAYER_CORRECTION);
     float* place = &GREF(float, player + PLAYER_PLACE);
     float* measured = &GREF(float, player + PLAYER_PLAYED_PLACE);
+
     const int follows = packet
                         && GREF(int32_t, player + PLAYER_PLAYED_PACKET)
                                == (uint8_t)(GREF(uint8_t, packet + ENTRY_SEQUENCE) - 1);
@@ -540,12 +542,18 @@ static void check_state_changes(void) {
 
     CHECK(seen.packet == due);
 
-    /* Far too old: it must not be taken for a new one. */
+    /* Far too old: it must not count now, nor when its number comes round again. */
     GREF(uint8_t, PLAYER + PLAYER_CHANGE_PACKET) = (uint8_t)(seen.packet - 100);
     GREF(uint8_t, PLAYER + PLAYER_CHANGE_TICK) = 0;
-    receive(number++);
-    frame();
-    CHECK(seen.state == 2);
+
+    for (const int end = seen.packet + 300; seen.packet < end;) {
+        if (GREF(int32_t, NET + QUEUE_COUNT) < 3) {
+            receive(number++);
+        }
+
+        frame();
+        CHECK(seen.state == 2);
+    }
 }
 
 /* Plays 20 packets with these heights. Returns how often the player was put on the ground. */
@@ -632,6 +640,7 @@ static void check_own_place(void) {
     for (int i = 0; i < 20; i++) {
         place += 0.125f;
         const float sent = own_tick(place, 5, packet, i & 1 ? full : part);
+
         CHECK(sent == place - (i < 4 ? 0 : 5) * 0.125f);
     }
 
@@ -751,5 +760,6 @@ int main(void) {
     check_own_place();
     check_parts();
     free(openrac_guest_base);
+
     return 0;
 }
