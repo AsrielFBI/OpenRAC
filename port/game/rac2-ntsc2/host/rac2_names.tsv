@@ -237,6 +237,8 @@ func_00302848	func_00303640
 func_00302848__game	func_00303640__game
 func_003136D0	func_003144C8
 func_003136D0__hooked	func_003144C8__hooked
+func_003286D0	func_003294F0
+func_003286D0__game	func_003294F0__game
 func_00335E10	func_00336C18
 func_00335E20	func_00336C28
 func_00335E38	func_00336C40
