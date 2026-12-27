@@ -6,7 +6,7 @@ to Live and the game runs on under it, for filming.
 ## Start
 
 - Menu: Game tab, **Photo mode** (the first row).
-- Key: `Ctrl+F12` (Controls, Hotkeys: `shortcut_photo_mode`).
+- Key: `Ctrl+F11`, or `Ctrl+F12` where the desktop does not take it, as KDE does (Controls, Hotkeys: `shortcut_photo_mode`).
 - Developer mode: L3+R3 on a controller.
 
 It needs the level on screen. With the game's own pause menu open it says "Close the game's menu
