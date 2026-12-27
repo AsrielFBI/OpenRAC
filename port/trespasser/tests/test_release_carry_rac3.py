@@ -288,7 +288,7 @@ class CarryEncoding(unittest.TestCase):
             self.primary / "host/options.c": "/* " + self.note + " */\n",
             self.primary / "profile.cpp": "RAC3_ADDR(0x00123456u)\n",
             self.primary / "mp/hostgen.json": json.dumps(
-                {"prefix": "mp_", "asm": {"wide": "wide.json", "wide_c": "wide_c.tsv"}}),
+                {"prefix": "mp_", "asm": {}}),
             self.primary / "mp/libraries.tsv": "func_00100000\tlibc\tsample\thost\t" + self.note + "\n",
             self.release / "release/release.json": json.dumps({"addresses": {
                 "0x00123456": {"is": "0x00123458", "why": self.note}}}, ensure_ascii=False),
@@ -340,11 +340,6 @@ class CarryEncoding(unittest.TestCase):
         for path in self.release.rglob("*"):
             if path.is_file():
                 self.assertNotIn(b"\r\n", path.read_bytes(), str(path))
-
-    def test_the_wide_rooms_stay_with_pal(self):
-        self.assertEqual(carry.main(["--source", str(self.source)]), 0)
-        asm = json.loads((self.release / "mp/hostgen.json").read_text(encoding="utf-8"))["asm"]
-        self.assertEqual({"wide", "wide_c"} & set(asm), set())
 
     def test_stub_allow_rows_are_carried_in_ntsc_names(self):
         (self.primary / "hostgen.json").write_text(json.dumps({"stub_allow": "checks/stub_allow.tsv"}),

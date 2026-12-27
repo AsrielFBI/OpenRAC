@@ -9,6 +9,7 @@
 
 #include "mp_hud_panel.h"
 #include "mp_net_internal.h"
+#include "mp_wide.h"
 #include "openrac/game_host.h"
 #include "openrac/social.h"
 
@@ -46,15 +47,18 @@ void mp_ping_clear(void) {
 static int ping_slot(int32_t session, int local) {
     for (int i = 0; i < PING_SLOTS; i++) {
         const struct openrac_online_seat* seat = openrac_online.seats + i;
+
         if (seat->session == session && seat->local == local) {
             return i;
         }
     }
+
     return -1;
 }
 
 void mp_ping_forget(int32_t session, int local) {
     const int slot = ping_slot(session, local);
+
     if (slot >= 0) {
         memset(pings.live + slot * PING_LIMIT, 0, PING_LIMIT * sizeof(PingMarker));
     }
@@ -68,12 +72,16 @@ static int ping_team(int overlay) {
         || overlay > 55 || (overlay % 10 != pings.map % 10)) {
         return -1;
     }
+
     const int first = ping_slot(srv.session, 0);
+
     if (first < 0) {
         return -1;
     }
+
     const int team = openrac_online.seats[first].team;
     const int second = ping_slot(srv.session, 1);
+
     return (mp_net_local_players() == 2) == (second >= 0)
                    && (second < 0 || openrac_online.seats[second].team == team)
                ? team
@@ -83,6 +91,7 @@ static int ping_team(int overlay) {
 static void ping_expire(int64_t now) {
     for (int i = 0; i < PING_SLOTS * PING_LIMIT; i++) {
         PingMarker* m = pings.live + i;
+
         if (m->id && now >= m->expires) {
             ping_log("expire", m->session, i / PING_LIMIT, m->id);
             m->id = 0;
@@ -94,15 +103,19 @@ void mp_ping_tick(void) {
     if (!pings.generation) {
         return;
     }
+
     const int overlay = openrac_game_loaded_overlay();
+
     if (pings.overlay && pings.overlay != overlay) {
         mp_ping_clear();
     }
+
     if (ping_team(overlay) < 0) {
         memset(&openrac_online.ping, 0, sizeof openrac_online.ping);
         memset(pings.live, 0, sizeof pings.live);
         return;
     }
+
     pings.overlay = overlay;
     openrac_online.ping.players = (1u << mp_net_local_players()) - 1;
     ping_expire(mp_net_host_ms());
@@ -113,25 +126,31 @@ void mp_ping_tick(void) {
 static void ping_announce(reader r) {
     const uint32_t generation = (uint32_t)mp_net_rd_i32(&r);
     const int map = mp_net_rd_u8(&r);
+
     if (pings.generation == generation && pings.map == map) {
         return;
     }
+
     mp_ping_clear();
+
     if (generation && map >= 40 && map <= 55 && openrac_online.host) {
         pings.generation = generation;
         pings.map = map;
     }
+
     ping_log("generation", srv.session, -1, 0);
 }
 
 static int ping_audible(int32_t session, int local, int team) {
     for (int i = 0; i < openrac_online.count; i++) {
         const struct openrac_chat_member* member = openrac_online.members + i;
+
         if (member->session == session) {
             return !mp_filters_blocked(session) && member->team == team
                    && !(member->ping_muted & (1u << local));
         }
     }
+
     return 0;
 }
 
@@ -142,10 +161,12 @@ void mp_ping_receive(reader r) {
         ping_announce(r);
         return;
     }
+
     if (r.n != 16) {
         ping_log("drop=size", 0, -1, 0);
         return;
     }
+
     const int32_t session = mp_net_rd_i32(&r);
     const uint32_t generation = (uint32_t)mp_net_rd_i32(&r);
     const int id = mp_net_rd_u8(&r);
@@ -153,36 +174,47 @@ void mp_ping_receive(reader r) {
     const int local = flags >> 3;
     const int slot = ping_slot(session, local);
     const int team = ping_team(openrac_game_loaded_overlay());
+
     if (generation != pings.generation || local >= PING_LOCALS || !id || session <= 0 || slot < 0
         || team < 0 || openrac_online.seats[slot].team != team
         || !ping_audible(session, local, team)) {
         ping_log("drop=audience", session, slot, id);
         return;
     }
+
     PingPoint point;
+
     for (int i = 0; i < 3; i++) {
         point.xyz[i] = (uint16_t)mp_net_rd_u16(&r);
+
         if (point.xyz[i] > 1024 * PING_SCALE) {
             ping_log("drop=point", session, slot, id);
             return;
         }
     }
+
     const int64_t now = mp_net_host_ms();
+
     ping_expire(now);
     PingMarker* oldest = pings.live + slot * PING_LIMIT;
+
     for (int i = 0; i < PING_LIMIT; i++) {
         PingMarker* m = pings.live + slot * PING_LIMIT + i;
+
         if (m->id == id) {
             if (flags & PING_CANCEL) {
                 m->id = 0;
                 ping_log("cancel", session, slot, id);
             }
+
             return;
         }
+
         if (oldest->id && (!m->id || m->expires < oldest->expires)) {
             oldest = m;
         }
     }
+
     /* Arrival jitter can compress six seconds of server time. Retire the oldest
      * at the fourth confirmed add even if the local expiry is slightly later. */
     if (!(flags & PING_CANCEL)) {
@@ -193,10 +225,13 @@ void mp_ping_receive(reader r) {
 
 static int same_spot(PingPoint a, PingPoint b) {
     int64_t distance = 0;
+
     for (int i = 0; i < 3; i++) {
         const int64_t d = (int)a.xyz[i] - (int)b.xyz[i];
+
         distance += d * d;
     }
+
     return distance <= PING_SCALE * PING_SCALE;
 }
 
@@ -205,13 +240,17 @@ static void ping_send(int local, int slot, int kind, PingPoint point) {
         ping_log("drop=link", srv.session, slot, 0);
         return;
     }
+
     if (!++pings.next) {
         ++pings.next;
     }
+
     int id = pings.next;
     int flags = kind;
+
     for (int i = 0; i < PING_LIMIT; i++) {
         const PingMarker* m = pings.live + slot * PING_LIMIT + i;
+
         if (m->id && same_spot(m->point, point)) {
             id = m->id;
             flags = m->kind | PING_CANCEL;
@@ -219,14 +258,17 @@ static void ping_send(int local, int slot, int kind, PingPoint point) {
             break;
         }
     }
+
     mp_net_srv_begin(PACKET_PING, -1);
     mp_net_srv_i32((int32_t)pings.generation);
     mp_net_srv_u8(id);
     mp_net_srv_u8(flags | (local << 3));
+
     for (int i = 0; i < 3; i++) {
         mp_net_srv_u8(point.xyz[i] >> 8);
         mp_net_srv_u8(point.xyz[i] & 255);
     }
+
     mp_net_srv_end();
     ping_log(flags & PING_CANCEL ? "send-cancel" : "send-add", srv.session, slot, id);
 }
@@ -281,29 +323,38 @@ void mp_ping_view(int map, int local, const MpHud* hud) {
         || map != pings.overlay || map != openrac_game_loaded_overlay() || ping_team(map) < 0) {
         return;
     }
+
     const int slot = ping_slot(srv.session, local);
     const int choice = openrac_online.ping.release[local];
+
     openrac_online.ping.release[local] = 0;
     PingCamera camera;
+
     if (slot < 0 || !mp_ping_camera(&camera)) {
         return;
     }
+
     const int64_t now = mp_net_host_ms();
+
     ping_expire(now);
+
     if (choice > 0 && choice <= 4) {
         const gaddr hero = rac3_mp_wide_player(slot);
         PingPoint point;
-        if (hero && hero < GUEST_RAM_SIZE - 0x2528u && ping_lines[map]
+
+        if (rac3_mp_wide_readable(hero, 0x2528u) && ping_lines[map]
             && mp_ping_trace(&camera, ping_lines[map], GREF(int, hero + 0x2524u), &point)) {
             ping_send(local, slot, choice - 1, point);
         } else {
             ping_log("drop=miss", srv.session, slot, 0);
         }
     }
+
     if (!openrac_online.hud.visible || openrac_online.hud.editor[local].open
         || openrac_online.hud.scores[local] || mp_panel_scores(local)) {
         return;
     }
+
     mp_ping_draw(
         &camera,
         pings.live,

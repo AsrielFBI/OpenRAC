@@ -39,10 +39,12 @@
 #include "mp_front_local.h"
 #include "mp_hits.h"
 #include "mp_log.h"
+#include "mp_names.h"
 #include "mp_net_internal.h"
 #include "mp_ping.h"
 #include "mp_playback.h"
 #include "mp_probe.h"
+#include "mp_protected.h"
 #include "mp_wide.h"
 #include "openrac/game_host.h"
 #include "openrac/guest.h"
@@ -72,10 +74,10 @@
 
 /* A player is the game's hero struct, one per player (seen in game code: the hero's update,
  * func_L39_00656F28, and the gadget equip, func_L39_0063FDA8). Offsets from its address. */
-#define PLAYER_Z 0xA8u            /* its position's height (a float) */
-#define PLAYER_NO_INPUT 0x320u    /* frames left with no input (a short) */
-#define PLAYER_HAND_STATE 0x474u  /* 2 equipped, 3 leaving, 0 empty */
-#define PLAYER_FIRE_LAYER 0x748u  /* the upper-body firing animation */
+#define PLAYER_Z 0xA8u           /* its position's height (a float) */
+#define PLAYER_NO_INPUT 0x320u   /* frames left with no input (a short) */
+#define PLAYER_HAND_STATE 0x474u /* 2 equipped, 3 leaving, 0 empty */
+#define PLAYER_FIRE_LAYER 0x748u /* the upper-body firing animation */
 #define PLAYER_LAYER_FADE 0x754u
 #define PLAYER_FIRE_LOOP 0x1A05u
 #define PLAYER_FIRING 0x1A07u
@@ -250,9 +252,12 @@ static gaddr g_equip_player;
 
 static int fix_equip(int hero, int (*game)(int)) {
     const gaddr outer = g_equip_player;
+
     g_equip_player = (gaddr)hero;
     const int result = game(hero);
+
     g_equip_player = outer;
+
     return result;
 }
 
@@ -285,6 +290,7 @@ static void log_missing_gadget(int map, int oclass) {
 
     if (!(seen[id / 8] & bit)) {
         const gaddr net = GREF(gaddr, g_equip_player + PLAYER_NET);
+
         seen[id / 8] |= bit;
         rac3_mp_log(
             "[warning] rac3: gadget_moby_drop map=%d slot=%d client=%d type=%04x reason=class\n",
@@ -308,6 +314,7 @@ static int fix_create_moby(int map, int oclass, int vars_size, int (*game)(int, 
     }
 
     fixed(FIX_GADGET_CLASS, map);
+
     return 0;
 }
 
@@ -332,6 +339,7 @@ static int fix_player_hit(int map, int player, int source, int (*game)(int, int)
     GREF(int32_t, p + PLAYER_ATTACKER) = attacker;
     GREF(int32_t, p + PLAYER_WEAPON) = weapon;
     fixed(FIX_KILL_STEALING, map);
+
     return result;
 }
 
@@ -494,6 +502,7 @@ void rac3_mp_dpad_update(void) {
     if (free != openrac_online.dpad && mp_net_log()) {
         rac3_mp_log("[info] rac3: d-pad in play: %u\n", free);
     }
+
     openrac_online.dpad = free;
 }
 
@@ -710,6 +719,7 @@ static int fix_state_fresh(int map, int player, int (*game)(int), int (*in_sessi
 
     GREF(uint32_t, NET_TIME) = now - (MP_RELAY_FRESH_MS - MP_STOCK_FRESH_MS);
     const int fresh = game(player);
+
     GREF(uint32_t, NET_TIME) = now;
 
     if (fresh) {
@@ -744,6 +754,7 @@ static int fix_net_apply(int map, int player, int (*game)(int), int (*in_session
     }
 
     const int32_t stamp = GREF(int32_t, data + NET_DATA_RECEIVED);
+
     GREF(int32_t, data + NET_DATA_RECEIVED) = oldest;
     const int result = game(player);
 
@@ -753,6 +764,7 @@ static int fix_net_apply(int map, int player, int (*game)(int), int (*in_session
     }
 
     fixed(FIX_LAG_OUT, map);
+
     return result;
 }
 
@@ -801,6 +813,7 @@ static float fix_local_update(int map, int player, float (*game)(int)) {
 
     rac3_mp_playback_own_begin((gaddr)player, removed_delay(GREF(gaddr, player + PLAYER_PAD)));
     const float result = game(player);
+
     rac3_mp_playback_own_end();
 
     /* Put back, unless the update heard from the host meanwhile. */
@@ -911,23 +924,30 @@ static void droid_handover_seen(int map, gaddr msg, int (*find_unit)(int)) {
         || GREF(int32_t, msg + UNIT_CLASS) != DROID_ATTACK) {
         return;
     }
+
     const int32_t uid = GREF(int32_t, msg + UNIT_UID);
     const gaddr unit = (gaddr)find_unit(uid);
     const gaddr moby = unit ? GREF(gaddr, unit + UNIT_MOBY) : 0;
     const int32_t target = GREF(int32_t, msg + UNIT_DATA);
+
     if (!moby || GREF(uint16_t, moby + MOBY_OCLASS) != SHOCK_DROID_CLASS || target == -1) {
         return;
     }
+
     for (int slot = 0; slot < HANDOVER_SLOTS; slot++) {
         const gaddr hero = rac3_mp_wide_hero(slot);
+
         if (!hero || GREF(int32_t, hero + HERO_UID) != target) {
             continue;
         }
+
         const gaddr net = GREF(gaddr, hero + PLAYER_NET);
+
         /* The target's own console takes the droid in the game's code. */
         if (!net || GREF(uint8_t, hero + PLAYER_IS_LOCAL)) {
             return;
         }
+
         if (g_handover_count < HANDOVER_MAX) {
             g_handovers[g_handover_count].unit = unit;
             g_handovers[g_handover_count].uid = uid;
@@ -936,6 +956,7 @@ static void droid_handover_seen(int map, gaddr msg, int (*find_unit)(int)) {
             g_handovers[g_handover_count].map = map;
             g_handover_count++;
         }
+
         return;
     }
 }
@@ -944,15 +965,19 @@ static void droid_handover_seen(int map, gaddr msg, int (*find_unit)(int)) {
 static void droid_handovers_due(int map) {
     const int32_t now = GREF(int32_t, NET_TIME);
     int kept = 0;
+
     for (int i = 0; i < g_handover_count; i++) {
         const gaddr unit = g_handovers[i].unit;
+
         if (g_handovers[i].map != map) {
             continue; /* another map's: dropped */
         }
+
         if (g_handovers[i].time > now) {
             g_handovers[kept++] = g_handovers[i];
             continue;
         }
+
         if (GREF(int32_t, unit) == g_handovers[i].uid && GREF(uint8_t, unit + UNIT_ACTIVE) == 1) {
             GREF(int32_t, unit + UNIT_CLAIM_TIME) = g_handovers[i].time;
             GREF(int32_t, unit + UNIT_OWNER) = g_handovers[i].client;
@@ -960,6 +985,7 @@ static void droid_handovers_due(int map) {
             fixed(FIX_DROID_HANDOVER, map);
         }
     }
+
     g_handover_count = kept;
 }
 
@@ -977,6 +1003,7 @@ static int fix_unit_receive(
 ) {
     const gaddr msg = (gaddr)message;
     const int type = GREF(int32_t, msg + UNIT_TYPE);
+
     g_receive_head = 0;
     const int result = game(a0, a1, a2, message);
 
@@ -1353,9 +1380,11 @@ static float fix_gadget_event(
 
     if (!fixes_on()) {
         const float result = game(gadgets, type, time, gadget, slot, message);
+
         if (message && type == 8) {
             mp_fairplay_fire(player, gadget, (uint32_t)time);
         }
+
         return result;
     }
 
@@ -1388,9 +1417,11 @@ static float fix_gadget_event(
     /* Allocation scans the ten slot bytes, independent of the list. Give the game an empty
      * head so its insert yields exactly the new node, with the final weapon-specific stamp. */
     const gaddr head = GREF(gaddr, box + GADGET_HEAD);
+
     GREF(gaddr, box + GADGET_HEAD) = 0;
     const float result = game(gadgets, type, time, gadget, slot, message);
     const gaddr event = GREF(gaddr, box + GADGET_HEAD);
+
     GREF(gaddr, box + GADGET_HEAD) = head;
 
     if (lead > 0) {
@@ -1410,6 +1441,7 @@ static float fix_gadget_event(
         }
 
         insert_gadget_event(box, event);
+
         if (message && type == 8) {
             mp_fairplay_fire(
                 player, GREF(int16_t, event), GREF(uint32_t, event + GADGET_EVENT_TIME)
@@ -1888,7 +1920,7 @@ static int fix_camera_commit(int map, int (*game)(void)) {
  * where the first one did, or a player hit from close by would not be hurt.
  *
  * Clients: every copy lies in the thrower's place, which is what the event is for. */
-#define MINE_PLAYERS 8
+#define MINE_PLAYERS 24
 #define MINE_EVENT_TYPE 0x10u  /* a mine event's kind; its position is at +0 */
 #define MINE_EVENT_QUIET 0x14u /* of an explosion: 1 for a mine only taken away */
 #define MINE_EVENT_KEY 0x18u   /* the thrower's slot << 16 | the shot's id */
@@ -2399,14 +2431,15 @@ static void fix_hero_construct(gaddr hero, void (*game)(gaddr)) {
 
     for (size_t i = 0; i < sizeof k_hero_values / sizeof k_hero_values[0]; i++) {
         const hero_values* v = &k_hero_values[i];
-        const gaddr pool = OPENRAC_LDATA(39, v->pool);
+        /* The constructor cleared the handles, so select the hero's bank explicitly. */
+        const gaddr pool = rac3_mp_protected_of(hero, OPENRAC_LDATA(39, v->pool));
 
         for (uint32_t at = v->first; pool != 0 && at <= v->last; at++) {
             const uint8_t handle = before[at - HERO_VALUES_FIRST];
             const gaddr address = hero + at;
 
             /* A handle the pool does not have is from a map before this one. */
-            if (handle == 0 || handle > GREF(uint8_t, pool)) {
+            if (handle == 0 || handle > *(const uint8_t*)G(pool)) {
                 continue;
             }
 
@@ -2414,7 +2447,7 @@ static void fix_hero_construct(gaddr hero, void (*game)(gaddr)) {
             for (uint32_t byte = 0; byte < 8; byte++) {
                 const uint32_t row = (address - handle + byte * v->step) & 7;
 
-                GREF(uint8_t, pool + handle + 1 + row * v->stride) =
+                *(uint8_t*)G(pool + handle + 1 + row * v->stride) =
                     byte < 4 ? (uint8_t)(address >> (8 * byte)) : 0;
             }
 
@@ -2483,6 +2516,8 @@ static void fix_hero_construct(gaddr hero, void (*game)(gaddr)) {
     turret_think,                                                                                  \
     moby_guber,                                                                                    \
     weapon_give,                                                                                   \
+    spawn_point,                                                                                   \
+    player_names,                                                                                  \
     ...                                                                                            \
 )                                                                                                  \
     int mp_func_L##m##_##equip(int a0) {                                                           \
@@ -2566,6 +2601,7 @@ static void fix_hero_construct(gaddr hero, void (*game)(gaddr)) {
     int mp_func_L##m##_##player_update(int a0) {                                                   \
         rac3_mp_hits_update(&k_hits_L##m, (gaddr)a0);                                              \
         rac3_mp_probe_arm((gaddr)a0, mp_func_L##m##_##weapon_give, mp_func_L##m##_##gadget_equip); \
+        rac3_mp_probe_spawns((gaddr)a0, mp_func_L##m##_##spawn_point);                             \
         rac3_mp_probe_flags(m, (gaddr)a0, mp_func_L##m##_##damage_add##__game);                    \
         return fix_player_update(m, a0, mp_func_L##m##_##player_update##__game);                   \
     }                                                                                              \
@@ -2574,6 +2610,12 @@ static void fix_hero_construct(gaddr hero, void (*game)(gaddr)) {
     }                                                                                              \
     float mp_func_L##m##_##head_point(int a0) {                                                    \
         return fix_head_point(m, a0, mp_func_L##m##_##head_point##__game);                         \
+    }                                                                                              \
+    void mp_func_L##m##_##player_names(gaddr a0) {                                                 \
+        mp_names_draw(a0, mp_func_L##m##_##player_names##__game);                                  \
+    }                                                                                              \
+    void mp_func_L##m##_##spawn_point(gaddr a0, gaddr a1, gaddr a2, int a3) {                      \
+        rac3_mp_wide_spawn(a0, a1, a2, a3, mp_func_L##m##_##spawn_point##__game, mp_ping_line(m)); \
     }                                                                                              \
     int mp_func_L##m##_##end_results(int a0) {                                                     \
         return fix_end_results(                                                                    \

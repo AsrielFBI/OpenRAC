@@ -83,6 +83,10 @@ member* mp_net_room_member_at(int index) {
     return &room.m[index];
 }
 
+void mp_net_fought(int client) {
+    (void)client;
+}
+
 void mp_net_send_claim(int32_t target, const uint8_t* claim, size_t length) {
     CHECK(target == 10 && length == sizeof(struct claim) && g_console == 1);
     wire[g_sent].due = g_now + g_way;
@@ -300,6 +304,21 @@ static void check_vehicle(void) {
     GREF(gaddr, HERO(0) + HERO_VEHICLE) = 0;
     frames(20, 130);
     CHECK(queued.hits == 10 && !hits.count);
+}
+
+/* Leaves a hit on an empty vehicle to the game on both consoles without sending a rider claim. */
+static void test_empty_vehicle_hit(void) {
+    begin("empty vehicle", 0, HIT_BULLET);
+
+    /* The shooter and the other console see the same bullet and no riders. */
+    for (int c = 0; c < 2; ++c) {
+        turn_to(c);
+        GREF(gaddr, CAR + VEHICLE_MOBY) = CAR_BODY;
+        GREF(gaddr, RECORD + RECORD_SOURCE) = GUN;
+        GREF(float, RECORD + RECORD_DAMAGE) = 1.0f;
+        CHECK(rac3_mp_hits_queue(&k_map, CAR_BODY, RECORD));
+        CHECK(!hits.count && !g_sent);
+    }
 }
 
 /* Two players of one console in a vehicle: a hit on it is one hit. */
@@ -591,6 +610,7 @@ int main(void) {
     check_both();
     check_older();
     check_vehicle();
+    test_empty_vehicle_hit();
     check_riders();
     check_changes();
     check_while_hurt();
@@ -599,5 +619,6 @@ int main(void) {
     check_refused();
     check_stream();
     check_forms();
+
     return 0;
 }

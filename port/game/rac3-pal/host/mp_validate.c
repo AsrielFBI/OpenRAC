@@ -31,6 +31,7 @@ static int finite_words(const uint8_t* p, int count) {
             return 0;
         }
     }
+
     return 1;
 }
 
@@ -52,27 +53,50 @@ static int pad_stream(const uint8_t* p, size_t n) {
         if (!(mask & 1)) {
             continue;
         }
+
         for (int i = 0; i < 3; i++) {
             bits += 4;
+
             if (32 + bits / 8 >= n) {
                 return 0;
             }
+
             const int stop = p[32 + bits / 8] & (0x80 >> (bits % 8));
+
             bits++;
+
             if (stop) {
                 break;
             }
+
             if (i == 2) {
                 bits += 4;
             }
         }
     }
+
     const size_t end = 32 + (bits + 7) / 8;
+
     return p[23] & 1 ? n == end + 17 && finite_words(p + end + 5, 3) : n == end;
 }
 
 static int moby_or_spawn(unsigned index) {
     return index < 4096 || index == UINT32_MAX;
+}
+
+/* The client that made an id. Past 16 players bit 23 is its fifth bit (mp_wide.c). */
+static unsigned uid_creator(uint32_t uid, unsigned width) {
+    return uid >> 28 | (width > 16 && (uid & 0x800000u) ? 16u : 0u);
+}
+
+/* The slot a shot's (14) or a push's (15) message names: four bits and, past 16 players, a fifth
+ * in the shot's own byte. A push has the whole slot in its last byte. */
+static unsigned named_slot(int channel, const uint8_t* p, unsigned width) {
+    if (channel == 14) {
+        return p[2] & (width > 16 ? 31u : 15u);
+    }
+
+    return width > 16 ? p[15] : p[13] & 15u;
 }
 
 /* func_L39_0066C280 writes the 24-byte header. func_L39_0066BBB8
@@ -81,27 +105,34 @@ static int unit_message(const uint8_t* p, size_t n, unsigned width) {
     if (n < 24 || n > 128 || relay_le(p) != n || relay_le(p + 4) >= width) {
         return 0;
     }
-    const unsigned op = relay_le(p + 8), uid = relay_le(p + 12), arg = relay_le(p + 20);
 
-    if ((uid >> 24 & 15) != 2 || uid >> 28 >= width) {
+    const unsigned op = relay_le(p + 8), uid = relay_le(p + 12), arg = relay_le(p + 20);
+    const unsigned creator = uid_creator(uid, width);
+
+    if ((uid >> 24 & 15) != 2 || creator >= width) {
         return 0;
     }
+
     if (op == 3) {
-        if (arg > 10 || n != 24 + 4 * arg || uid >> 28 != relay_le(p + 4)) {
+        if (arg > 10 || n != 24 + 4 * arg || creator != relay_le(p + 4)) {
             return 0;
         }
+
         for (unsigned i = 0; i < arg; i++) {
-            if (p[27 + 4 * i] != p[15]) {
+            if (p[27 + 4 * i] != p[15] || uid_creator(relay_le(p + 24 + 4 * i), width) != creator) {
                 return 0;
             }
         }
+
         return 1;
     }
+
     switch (op) {
         case 0:
-            if (uid >> 28 != relay_le(p + 4)) {
+            if (creator != relay_le(p + 4)) {
                 return 0;
             }
+
             switch (arg) {
                 case 0x109A:
                     return n == 52 && finite_words(p + 24, 3) && moby_or_spawn(relay_le(p + 48));
@@ -122,15 +153,19 @@ static int unit_message(const uint8_t* p, size_t n, unsigned width) {
             if (n == 24) {
                 return 1;
             }
+
             if (arg == 0) {
                 return n == 28 || n == 36 || n == 40;
             }
+
             if (arg == 1 || arg == 2) {
                 return n == 28 || (arg == 2 && n == 76);
             }
+
             if (arg == 3) {
                 return n == 28 || n == 32;
             }
+
             return (arg == 5 && n == 36) || (arg == 7 && n == 40);
         case 2:
             return n == 24 && arg == uid;
@@ -146,16 +181,20 @@ static int unit_message(const uint8_t* p, size_t n, unsigned width) {
 
 static int join_message(const uint8_t* p) {
     const unsigned count = relay_le(p);
+
     if (count < 1 || count > 2 || !memchr(p + 80, 0, 5)) {
         return 0;
     }
+
     for (unsigned i = 0; i < count; i++) {
         const unsigned team = relay_u16(p + 40 + 2 * i), skin = relay_u16(p + 44 + 2 * i);
+
         if ((team > 7 && team != 255 && team != 65535) || (skin >= 22 && skin != 65535)
             || !memchr(p + 48 + 16 * i, 0, 16)) {
             return 0;
         }
     }
+
     return 1;
 }
 
@@ -165,6 +204,7 @@ static int slot_message(const uint8_t* p) {
     if (relay_le(p) > 1) {
         return 0;
     }
+
     switch (p[6]) {
         case 0:
         case 6:
@@ -186,19 +226,22 @@ static int slot_message(const uint8_t* p) {
  * credit vector of either eight bytes or the negotiated width. */
 static int directed_size(const uint8_t* p, unsigned count, unsigned width) {
     const int type = p[11] & 15, event = p[0] & 15;
+
     if (type == 3) {
         return count == 4;
     }
+
     if (type == 0 && event >= 5 && event <= 8) {
         return count == 2;
     }
+
     if (count == 0 || count == 1 || count == 2 || count == 4 || count == 5 || count == 6
         || count == 7 || count == 8 || count == 12 || count == 13 || count == 16 || count == 28
         || count == 40) {
         return 1;
     }
-    return (event == 1 || event == 2) && width > 8
-           && (count == width || count == width + 4 || (width == 24 && count >= 9 && count <= 28));
+
+    return (event == 1 || event == 2) && width > 8 && (count == width || count == width + 4);
 }
 
 static int application(int channel, const uint8_t* p, size_t n, unsigned width) {
@@ -229,11 +272,13 @@ static int application(int channel, const uint8_t* p, size_t n, unsigned width) 
             return n >= 12 && n == 12 + ((relay_le(p) >> 4) & 63)
                    && directed_size(p, n - 12, width);
         case CHANNEL_HIT_CLAIM:
-            return p[0] < width && p[1] < width && rac3_mp_hits_valid(p, n);
+            return rac3_mp_hits_valid(p, n) && p[0] < width && p[1] < width;
         case 14:
-            return n == 36 && relay_u16(p) < 25 && (p[2] & 15) < width && !(p[2] & 0x30);
+            return n == 36 && relay_u16(p) < 25 && named_slot(channel, p, width) < width
+                   && !(p[2] & (width > 16 ? 0x20 : 0x30));
         case 15:
-            return n == 16 && (p[13] & 15) < width && finite_words(p, 3);
+            return n == 16 && named_slot(channel, p, width) < width
+                   && (named_slot(channel, p, width) & 15) == (p[13] & 15u) && finite_words(p, 3);
         case 16:
             return n == 88 && join_message(p);
         case 17:
@@ -253,17 +298,22 @@ static int room_state(const uint8_t* p, size_t n, unsigned width) {
         || (n != 3u + 30u * p[2] && n != 3u + 38u * p[2])) {
         return 0;
     }
+
     uint32_t seen[2] = {0};
+
     for (int i = 0; i < p[2]; i++) {
         const uint8_t* r = p + 3 + 30 * i;
         const unsigned c = r[0] & 127, local = r[0] >> 7;
+
         if (c >= width || c >= p[1] || (seen[local] & (1u << c)) || r[1] > 1
             || relay_u16(r + 2) >= 24 || relay_u16(r + 4) >= 22 || !memchr(r + 6, 0, 5)
             || !memchr(r + 14, 0, 16)) {
             return 0;
         }
+
         seen[local] |= 1u << c;
     }
+
     return !(seen[1] & ~seen[0]);
 }
 
@@ -273,6 +323,7 @@ int mp_validate_body(int kind, int flags, const uint8_t* p, size_t n, int width)
     if (width < 1 || width > 24) {
         return 0;
     }
+
     switch (kind) {
         case RELAY_ROOM_PACKET:
             return !(flags & ~0xD0) && n >= 2 && p[0] == 2
@@ -282,18 +333,22 @@ int mp_validate_body(int kind, int flags, const uint8_t* p, size_t n, int width)
                 || relay_be(p + 4) != (n == 160 ? 0u : 1u) || relay_be(p + 12) >= (unsigned)width) {
                 return 0;
             }
+
             if (n == 160) {
                 return relay_be(p + 8) == relay_be(p + 12)
                        && relay_le(p + 16 + 0x54) < (unsigned)width && finite_words(p + 16, 3)
                        && finite_words(p + 32, 3);
             }
+
             return (relay_be(p + 8) == relay_be(p + 12) || relay_be(p + 8) == UINT32_MAX)
                    && relay_u16(p + 16 + 0x17C) >= 40 && relay_u16(p + 16 + 0x17C) <= 55
                    && relay_le(p + 16 + 0x180) < 3 && relay_le(p + 16 + 0x178) <= (unsigned)width;
         case RELAY_OBJECT_RELEASE:
             return n == 4 && relay_be(p) > 0 && p[0] < 128;
         case RELAY_OBJECT_WIDE:
-            return (n == 740 || n == 744) && relay_be(p) > 0 && p[0] < 128;
+            /* A room of more than 16 has eight bytes more (rac3_mp_wide_object_size). */
+            return (width > 16 ? n == 748 || n == 752 : n == 740 || n == 744) && relay_be(p) > 0
+                   && p[0] < 128;
         case RELAY_MATCH_END_WIDE:
             return n >= 1 && p[0] > 8 && p[0] <= 24 && n == 1u + 9u * (p[0] - 8);
         case RELAY_ROOM_STATE:
@@ -315,6 +370,22 @@ int mp_validate_body(int kind, int flags, const uint8_t* p, size_t n, int width)
         default:
             return 0;
     }
+}
+
+int mp_validate_any(int kind, int flags, const uint8_t* p, size_t n) {
+    const size_t header = 2 + 12; /* Class, channel and directed event header. */
+
+    /* Before SLOTS, a directed event can carry any room's credit vector, with or
+     * without the leading float. Delivery checks the actual room width. */
+    if (kind == RELAY_ROOM_PACKET && n > header + 8 && n <= header + RAC3_ROOM_MAX + 4
+        && p[1] == 12) {
+        const int count = (int)(n - header);
+
+        return mp_validate_body(kind, flags, p, n, count > RAC3_ROOM_MAX ? count - 4 : count);
+    }
+
+    return mp_validate_body(kind, flags, p, n, 16)
+           || mp_validate_body(kind, flags, p, n, RAC3_ROOM_MAX);
 }
 
 /* The two immediate operands of each map's func_L39_0066C428
@@ -362,12 +433,15 @@ int mp_validate_unit_class(int map, int id) {
     if (map < 40 || map > 55) {
         return 0;
     }
+
     for (int i = 0; i < 10; i++) {
         const gaddr at = unit_classes[map - 40] + 16 * i;
+
         if (GREF(int32_t, at) == id && GREF(gaddr, at + 12)) {
             return 1;
         }
     }
+
     return 0;
 }
 
@@ -388,26 +462,35 @@ int mp_validate_unit_class(int map, int id) {
 static int unit_sender(const uint8_t* p, int map, int client) {
     const int op = (int)relay_le(p + 8);
     const int arg = (int)relay_le(p + 20);
+
     if (relay_le(p + 4) != (unsigned)client) {
         return 0;
     }
+
     if (!dme.heroes_ready) {
         return 1;
     }
+
     if (map < 40 || map > 55) {
         return 0;
     }
+
     const int group = map == 41 || map == 42 || map == 44 || map == 51 || map == 52 || map == 54;
+
     if (op == 3) {
         return group;
     }
+
     if (op != 0) {
         return 1;
     }
+
     if ((arg == 0x109D && !group) || (map >= 46 && map <= 49 && arg != 0x109F)) {
         return 0;
     }
+
     const unsigned index = relay_le(p + (arg == 0x109A ? 48 : arg == 0x109D ? 64 : 24));
+
     return index == UINT32_MAX || mp_map_moby(map, index, arg);
 }
 
@@ -417,14 +500,17 @@ static int sender_slot(int client, int slot, int ordinal) {
     if (!GREF(gaddr, RAC3_MADDR(0x00241640u))) {
         return 0;
     }
+
     for (int i = 0; i < room.capacity; i++) {
         if (GREF(int16_t, rac3_mp_wide_settings(0xE0, i)) != client) {
             continue;
         }
+
         if (slot >= 0 ? slot == i : ordinal-- == 0) {
             return 1;
         }
     }
+
     return 0;
 }
 
@@ -433,45 +519,61 @@ int mp_validate_sender(int kind, const uint8_t* body, size_t bytes, int client, 
         || !mp_validate_body(kind, 0, body, bytes, room.capacity)) {
         return 0;
     }
+
     if (kind == RELAY_OBJECT && bytes == 160) {
-        return relay_be(body) >> 16 == (unsigned)client && body[16 + 0x3B] == client << 4;
+        const uint32_t uid = relay_le(body + 16 + 0x38);
+
+        return relay_be(body) >> 16 == (unsigned)client && (uid >> 24 & 15) == 0
+               && uid_creator(uid, (unsigned)room.capacity) == (unsigned)client;
     }
+
     if (kind == RELAY_KINDS) {
         return !bytes || host;
     }
+
     /* A late player asks the host, and only the host answers. */
     if (kind == RELAY_WORLD_REQUEST) {
         return room.host == srv.session && mp_net_match_locked();
     }
+
     if (kind == RELAY_WORLD) {
         return host;
     }
+
     if (kind == RELAY_ROOM_STATE) {
         if (!host || (body[1] != room.capacity && !(body[1] == 8 && room.capacity < 8))) {
             return 0;
         }
+
         const unsigned tail = 3 + 30 * body[2];
+
         for (int i = 0; i < body[2]; i++) {
             const int tag = body[3 + 30 * i];
             const member* m = mp_net_room_member_at(tag & 127);
+
             if (!m || m->away || m->excluded
                 || (bytes > tail && relay_le(body + tail + 8 * i) != (unsigned)m->id)) {
                 return 0;
             }
         }
+
         return 1;
     }
+
     if (kind == RELAY_ROOM_REQUEST) {
         /* After a match a guest's request asks the host to open the room again. */
         return !host && room.host == srv.session
                && (!mp_net_match_locked() || rac3_room_after_match())
                && sender_slot(client, -1, body[1]);
     }
+
     if (kind != RELAY_ROOM_PACKET) {
         return 1;
     }
+
     const uint8_t* p = body + 2;
     const int map = openrac_game_loaded_overlay();
+
     switch (body[1]) {
         case 0:
         case 10:
@@ -492,11 +594,12 @@ int mp_validate_sender(int kind, const uint8_t* body, size_t bytes, int client, 
         case CHANNEL_HIT_CLAIM:
             return sender_slot(client, p[1], 0);
         case 14:
-            return sender_slot(client, p[2] & 15, 0);
+            return sender_slot(client, (int)named_slot(14, p, (unsigned)room.capacity), 0);
         case 17:
             if (p[6] >= 2 && p[6] <= 4) {
                 return host;
             }
+
             return room.host == srv.session && sender_slot(client, -1, (int)relay_le(p))
                    && (p[6] != 8 || mp_net_match_locked());
         case 18:

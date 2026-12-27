@@ -536,10 +536,9 @@ void mp_match_listed(void) {
     match.progress.step = MP_MATCH_CREATE;
     mp_custom_choose(0);
     memset(lobby.create_req, 0, sizeof lobby.create_req);
-    const int max = mp_net_max_players();
 
     lobby.own = (game_advert){.min_players = 2,
-                              .max_players = max < 8 ? max : 8,
+                              .max_players = mp_net_max_players(),
                               .level = 40,
                               .field3 = 8 | ((match.mode < 0 ? 0 : match.mode) << 11),
                               .name = "Quick Match"};

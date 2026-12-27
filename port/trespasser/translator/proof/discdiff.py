@@ -43,7 +43,7 @@ The seed file of a level's copy of a front-end function (tables/frontbin_copies.
 
 Where the game's tables of 8 players get more slots (hostgen.json "asm" "wide": Up Your Arsenal's multiplayer),
 the disc's instructions run with the edits the table of sites gives them, and the C with hostgen's, in rooms of 8
-to 16 players on both sides (tests/discdiff_wide.h). It lists the sites no trial took past the game's slots.
+to 24 players on both sides (tests/discdiff_wide.h). It lists the sites no trial took past the game's slots.
 
 A release that reads its primary's hand C in its own names (hostgen.json "hand_shared") has its own
 checks.tsv: the C and the seed files are read in those names too, and run beside its own disc.
@@ -182,6 +182,7 @@ class Disc:
         self.wide_table = asm.get("wide")
         self.wide = asmc.parse_wide(self.wide_table)
         self.wide_source = game / self.wide_table["source"] if self.wide_table else None
+        self.host = game / cfg.get("host_dir", "host")  # rac3_version.h: which disc's addresses that has
 
     def place(self, name: str) -> Place:
         """A function's place. A level's name has its level and address; NAME:BYTES says the size itself."""
@@ -425,8 +426,8 @@ def wide_object(disc: Disc, work: Path) -> Path:
     out = work / "wide.o"
     sections = work / "wide_sections.h"
     sections.write_text('#pragma clang section bss="wide_bss" data="wide_data"\n')
-    shell(["clang", "-std=gnu11", "-O1", "-w", "-fno-strict-aliasing", "-fwrapv", "-fno-pic", "-DRAC3_PAL", "-include", sections,
-           "-I", disc.wide_source.parent, "-I", REPO / "sdk/include", "-I", PORT / "game/common/include",
+    shell(["clang", "-std=gnu11", "-O1", "-w", "-fno-strict-aliasing", "-fwrapv", "-fno-pic", "-include", sections,
+           "-I", disc.host, "-I", disc.wide_source.parent, "-I", REPO / "sdk/include", "-I", PORT / "game/common/include",
            "-I", PORT / "runtime/include", "-I", PORT, "-c", disc.wide_source, "-o", out])
     return out
 
@@ -633,14 +634,14 @@ def compile_case(check: Check, disc: Disc, gen: Path, unit: Path, seed: Path | N
     protos = {p[1]: (p[0], p[2]) for p in
               re.findall(r"^(\w[\w *]*?)\s*\b(func_\w+)\(([^)]*)\);", (gen / "game_protos.h").read_text(), re.M)}
     include = ["-I", gen, "-I", REPO / "sdk/include", "-I", PORT / "game/common/include", "-I", PORT / "runtime/include",
-               "-I", PORT]
+               "-I", PORT, "-I", PORT / "game/rac3-pal/host"]
     groups = SEARCH.get(name, [])
     (work / "literals.h").write_text("extern const char openrac_literal_is[]; extern const double openrac_literal[];\n"
                                      "#define OPENRAC_LITERAL(k, v) "
                                      "(openrac_literal_is[k] ? (__typeof__(v))openrac_literal[k] : (v))\n")
     include += ["-include", work / "literals.h"]
     shell(["clang", "-std=gnu11", "-O1", "-w", "-fno-strict-aliasing", "-fwrapv", "-fsigned-char", "-ffp-contract=off",
-           "-fno-pic", *include, "-c", unit, "-o", work / "c.o"])
+           "-fno-pic", "-DOPENRAC_GAMES_OWN_POOLS", *include, "-c", unit, "-o", work / "c.o"])
     callees, bodies, pointers, called = [], [], [], set()
 
     # The functions it calls through their addresses too (openrac_guest_call_regs).

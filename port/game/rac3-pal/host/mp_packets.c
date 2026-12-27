@@ -12,7 +12,6 @@
 #include "mp_custom_map.h"
 #include "mp_known.h"
 #include "mp_net_internal.h"
-#include "mp_repeat.h"
 #include "mp_replay.h"
 #include "mp_rules.h"
 #include "mp_score_pings.h"
@@ -560,6 +559,7 @@ static void login_offer(net_link* link, reader* r) {
     link->quick_match = link->chat = link->notices = 0;
     int rebind = 0;
     size_t flags_after = 0;
+
     /* A server that repeats says before that byte how many of our frames it has. */
     if (link == &srv && mp_resume_repeating()
         && r->n == OFFER_RESUME_BYTES + OFFER_POLICY_BYTES + 4 + 1) {
@@ -569,10 +569,12 @@ static void login_offer(net_link* link, reader* r) {
         flags_after = 4;
         r->n -= 4;
     }
+
     if (link == &srv
         && (r->n == OFFER_RESUME_BYTES + 1
             || r->n == OFFER_RESUME_BYTES + OFFER_POLICY_BYTES + 1)) {
         const unsigned offer = r->p[--r->n + flags_after];
+
         link->chat = offer & OFFER_CHAT;
         link->filters = !!(offer & OFFER_FILTERS);
         link->quick_match = link->filters && (offer & OFFER_QUICK_MATCH);
@@ -981,7 +983,8 @@ static void on_frame(int id, reader* r) {
                 srv.state_relay = r->n == 81 && version == 1 && session == srv.session
                                   && (extensions & required) == required;
                 srv.state_repeat = srv.state_relay && (extensions & EXT_STATE_REPEAT);
-                mp_repeat_reset();
+                srv.state_compact = srv.state_repeat && (extensions & EXT_STATE_COMPACT);
+                openrac_net_repeat_reset(&repeats);
 
                 if (srv.state_repeat) {
                     mp_resume_repeats();
@@ -1005,7 +1008,15 @@ static void on_frame(int id, reader* r) {
                     if (!generation || !dme.state_generation) {
                         dme.state_first = generation;
                         memset(dme.movement, 0, sizeof dme.movement);
-                        mp_repeat_reset();
+                        dme.wanted = (struct openrac_net_wanted){0};
+                        dme.fought = 0;
+                        openrac_net_repeat_reset(&repeats);
+                    }
+
+                    /* A reconnect can still bring the other copy of a hit. Only a
+                     * confirmed end separates identical events of successive matches. */
+                    if (!generation) {
+                        mp_net_events_clear();
                     }
 
                     dme.state_generation = generation;

@@ -194,33 +194,49 @@ void mp_net_party_leave(void) {
     }
 }
 
-/* Offer live successors in stable slot order. This agrees with the server's
- * fallback election even when a smaller client number was recently reused. */
+int mp_net_party_can_refresh(void) {
+    /* Keep the latest state local while the transport retries a blocked write. */
+    return room.in && room.host == srv.session && tx == &srv && srv.stream && !mp_resume_active()
+           && !srv.partial && srv.out_len <= LINK_OUT - LINK_FRAME_MAX
+           && mp_net_host_ms() >= srv.party_full_ms;
+}
+
 void mp_net_party_successors(void) {
-    if (!room.in || room.host != srv.session || srv.stream == NULL) {
+    room.successors_due = room.in && room.host == srv.session;
+}
+
+/* Offers live successors in stable slot order, as in the server's fallback election. */
+static void send_successors(void) {
+    /* A burst of joins, departures or reconnects needs only the last roster. */
+    if (!room.successors_due || !mp_net_party_can_refresh()) {
         return;
     }
 
     int32_t next[ROOM_MAX];
     int n = 0;
 
+    /* A reused slot can precede earlier arrivals. */
     for (int i = 0; i < room.capacity; i++) {
         const member* m = mp_net_room_member_at(i);
 
+        /* A newcomer still loading cannot take over the match. */
         if (m && m->id != room.host && !m->away && !m->excluded && !m->late) {
             next[n++] = m->id;
         }
     }
 
+    /* An empty list withdraws the last offer. A decline uses a separate flag. */
     mp_net_srv_begin(PACKET_PARTY, PARTY_HOST_CHANGED);
     mp_net_srv_u8(0);
     mp_net_srv_u8(n);
 
+    /* The server identifies successors by session even after a slot changes hands. */
     for (int i = 0; i < n; i++) {
         mp_net_srv_i32(next[i]);
     }
 
     mp_net_srv_end();
+    room.successors_due = 0;
 }
 
 /* func_0019A6F8 refuses new players at START. Preserve this boundary even while
@@ -307,13 +323,15 @@ void mp_net_loading(int active) {
     }
 }
 
-/* Poll the game's actual START sentinel, including the path through the stock GUI. */
 void mp_net_party_frame(void) {
     const gaddr gs = GREF(gaddr, RAC3_MADDR(0x00241640u));
 
+    /* Membership can settle before the game installs its settings. */
     if (!room.in || !gs) {
+        send_successors();
         return;
     }
+
     /* The START sentinel stays up through Game Over, back in the menu level, until the room
      * returns to staging; the match itself ended with its map. Integrity challenges need the map
      * (mp_net_integrity_ready), so a match left STARTED there would be voted out as missing. */
@@ -337,6 +355,11 @@ void mp_net_party_frame(void) {
         }
 
         for (int i = 0; i < room.count; i++) {
+            /* Staging restores eligibility even for a late player who never finished loading. */
+            if (room.m[i].late || (!room.m[i].away && room.m[i].excluded)) {
+                mp_net_party_successors();
+            }
+
             room.m[i].late = 0;
 
             if (!room.m[i].away && room.m[i].excluded) {
@@ -368,6 +391,7 @@ void mp_net_party_frame(void) {
 
     mp_net_results_tick();
     mp_net_lobby_refresh_advert();
+    send_successors();
 }
 
 /* The initial SLOTS on servers with an extended JOINED can omit capacity.
@@ -569,7 +593,9 @@ static void admit_roster(void) {
     if (!first) {
         mp_net_party_successors();
 
-        if (locked && !previous.controls && room.controls) {
+        /* Reconnect replays only relays. A new host already published in elect_host. */
+        if (previous.host == room.host
+            && (restoring || (locked && !previous.controls && room.controls))) {
             publish_match();
         }
 

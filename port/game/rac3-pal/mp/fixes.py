@@ -113,6 +113,10 @@ NETWORK = [
     ("0055E2E0", "", "", "ref", "a node turret's think", "int (unsigned int, int)"),
     ("0061D7B0", "", "", "ref", "a moby's network object", "unsigned int (unsigned int)"),
     ("00673540", "", "", "ref", "a weapon given to a player", "void (unsigned int, int, int)"),
+    ("00671448", "gameplay", "rac3SpawnPointMap", "wrap", "a player's place to spawn",
+     "void (unsigned int, unsigned int, unsigned int, int)"),
+    ("00635270", "draw", "rac3PlayerNamesMap", "wrap", "the names over the players' heads",
+     "void (unsigned int)"),
     ("40:003F52E0", "gameplay", "rac3DroidMotionMap", "wrap", "Shock Droid movement",
      "void (unsigned int)"),
 ]
@@ -185,6 +189,10 @@ def build(source: Path) -> tuple[list[str], list[str]]:
             places.append(place)
             if port != "ref":
                 why = "the keyboard and mouse's hook" if key in KEYBOARD_ROWS else "a stock bug fixed"
+                if key == "00671448":
+                    why = "places for the players past eight"
+                if key == "00635270":
+                    why = "names kept apart in a room wider than eight"
                 if key in {"40:0053F570", "40:0053F6E0"}:
                     why = "unit diagnostics"
                 lines.append(f"func_L{m}_{place}\t{lib}\t{name}{m}\t{port}\tmap {m}'s copy of {what} "

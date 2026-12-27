@@ -479,7 +479,7 @@ unknown or oversized closes the connection.
 
 | Id | Name | Horizon name | Dir | What it does (sender → receiver) | Payload (big-endian) | Port uses | Mark |
 |---|---|---|---|---|---|---|---|
-| 0 | `PACKET_HELLO` | - | C→S | Both connections send the trailer. Legacy readers stop after flags. | version string `rac3-online-1`, name string, [flags u8 (254 discovery, 255 game)](#discovery-and-chat-negotiation), protocol u16 (1), build commit string, region u8 (PAL 1, NTSC-U 2), supported width u8 (8 or 16), mod state string, [extensions u32](#secure-udp-and-party-voice) | yes | C |
+| 0 | `PACKET_HELLO` | - | C→S | Both connections send the trailer. Legacy readers stop after flags. | version string `rac3-online-1`, name string, [flags u8 (254 discovery, 255 game)](#discovery-and-chat-negotiation), protocol u16 (1), build commit string, region u8 (PAL 1, NTSC-U 2), supported width u8 (24; older builds 8 or 16), mod state string, [extensions u32](#secure-udp-and-party-voice) | yes | C |
 | 0 | `PACKET_HELLO` | - | S→C | Assigns a session. Login waits for the offer and any negotiated challenge. | session id `s32` (from 1) | yes | V |
 | 1 | `PACKET_PARTY` | — | both | Party requests and notices: `u8` opcode ([table](#l1-party)), then its payload |  | yes | V |
 | 2 | `PACKET_CHAT` | - | C→S / S→members | Legacy party text including sender echo | C→S message string (1 to 128 UTF-8 bytes), S→C sender session `s32` then message string | yes | C |
@@ -521,14 +521,17 @@ launch shows their names locally and sends no HELLO.
 Both discs send HELLO **254** for discovery and **255** on the game link. After the mod string
 `none` the big-endian u32 is **48** on the first connection (signed results plus
 room policies, because the configured address may be a locked standalone game
-server; a hub can ignore it) and **131071** (`00 01 ff ff`, including Quick Match, with
+server; a hub can ignore it) and **1048575** (`00 0f ff ff`, including Quick Match, with
 [lobby rooms and invitations](MP_LOBBY.md)) on the game link.
 Older clients can send 126 without the word, or 254 with mask 15, 31 or 1039.
-TCP 20 grants up to **32775** (bits 1, 2, 4 and 32768).
+TCP 20 grants up to **557063** (bits 1, 2, 4, 32768 and 524288).
 TCP 24 announces pings independently, even when UDP is unavailable.
 
 Read numbers within their own field. Flag values are masks in decimal unless marked
 hexadecimal. Packet IDs, relay kinds and datagram kinds are ordinal values.
+
+The server's docs/protocol.md has the one list of the HELLO bits, for every game. A new bit gets its
+row there first and then here, also when another game uses it.
 
 | Field | Value | Name | Purpose or requirement |
 |---|---:|---|---|
@@ -589,6 +592,8 @@ hexadecimal. Packet IDs, relay kinds and datagram kinds are ordinal values.
 | HELLO u32 | 65536 | EXT_MAPS | [Custom maps](#custom-maps) on TCP 32. Works without keys. |
 | HELLO u32 | 131072 | EXT_LATE_JOIN | [Join running matches](#late-joins) and take players who do |
 | HELLO u32 | 262144 | EXT_BOTS | Run [bots](MP_ROOMS.md#6-bots) for this console's own game |
+| HELLO u32 | 524288 | EXT_STATE_COMPACT | Requires EXT_STATE_REPEAT. The short form of [repeated movement](#repeated-movement) |
+| HELLO u32 | 1048576 | EXT_CAMPAIGN | Ratchet: Deadlocked's campaign together. This game does not send it |
 | TCP 6 features u8 | 1 | FEATURE_KICK | Host kick |
 | TCP 6 features u8 | 2 | FEATURE_RESUME | Server supports session return |
 | TCP 6 features u8 | 4 | FEATURE_ADVERT | Party adverts |
@@ -1620,8 +1625,8 @@ keeps their account fields at +0x150. A compacted staging row can move when
 another player leaves and is never a relay identity.
 
 Player and moby UIDs use four creator bits. Channels 1, 3 and 4 compare the full
-UID. Channels 14 and 15 mask player targets to four bits. See [7.1](#71-player-count-limits-in-the-games-net-code-for-rooms-larger-than-8)
-for the limit this imposes on both index spaces.
+UID. Channels 14 and 15 mask player targets to four bits. Rooms past 16 add a fifth bit to all three
+([MP_ROOMS.md](MP_ROOMS.md#48-identity-and-packet-audit)).
 
 | Ch | Off | Size | Type | Field | Values / units |
 |---|---|---|---|---|---|
@@ -2106,12 +2111,9 @@ How the port routes the game onto the OpenRAC server is in the rac3 [README](../
 
 ### 7.1 Player-count limits in the game's net code (for rooms larger than 8)
 
-`RAC3_ROOM_LIMIT` defaults to 8. A PAL build can set it to 16. NTSC-U stays at
-8 even with that build setting. HELLO reports this disc and build ceiling. The
-server description and `OPENRAC_RAC3_MAX_PLAYERS` can lower it for the lobby,
+A room holds up to 24 (`RAC3_ROOM_MAX`) on either disc. HELLO reports it. The server description and `OPENRAC_RAC3_MAX_PLAYERS` can lower it for the lobby,
 never raise the selected size. A negotiated room can be smaller than the
-physical eight-row minimum. `RAC3_ROOM_MAX` reserves 24 storage rows for
-compatible layouts. The following addresses refer to PAL.
+physical eight-row minimum. The following addresses refer to PAL.
 
 | Where | Address | Size | What it bounds |
 | --- | --- | --- | --- |
@@ -2582,7 +2584,7 @@ for older receivers that cannot distinguish it from the next TCP 7 record.
 
 A movement packet is a piece of the pad's history, so a lost one makes the player jump on the other
 consoles. With bit 32768 granted in packet 20, both sides send movement over UDP in bundles that
-repeat each packet until it is confirmed (`host/mp_repeat.c`). A bundle is a secure kind 2 body that
+repeat each packet until it is confirmed (`common/net/repeat.c`). A bundle is a secure kind 2 body that
 starts with a zero, which is never a generation:
 
 | Field | Type |
@@ -2607,6 +2609,25 @@ A body is at most 1162 bytes. A malformed bundle is dropped whole.
 - **Backlog.** The game keeps up to 32 packets and parts a player for a busy inbox, not only the newest.
 - **Held units.** Movement and player events pass a unit message that waits for its create.
 
+**The short form.** In a room of 24 the stamps and acks were most of a datagram. With bit 524288 granted
+in packet 20 (`EXT_STATE_COMPACT`) a player is his seat, a generation a byte and a sequence two
+(`common/net/compact.c`). An upload:
+
+| Bytes | Field |
+|---|---|
+| 4, 1, 1 | zero, 0x81, the low byte of the generation the acks are of |
+| 4 | the seats whose movement is wanted at the full rate, a bit each |
+| 4, then 2 each | the seats with an ack, a bit each, then their sequences, the lowest seat first |
+| the rest | packets: length u16, seat u8 (0xFF for everybody), generation u8, sequence u16, flags u8, channel u8, message |
+
+The server's has 0x82, the generation, one byte that is 1 with an ack, and the sequence of this console's
+packet it confirms (u16), then packets whose seat is the source. An ack goes into two uploads after it
+moved. The older bundle is still read.
+
+**The full rate.** `host/mp_wanted.c` names the eight players who matter most: near, in view, or for two
+seconds after they carried a flag, hit this console's player, were hit by it, or came. Of the others
+the server sends whole packets only, 15 a second. With eight players or fewer everybody is wanted.
+
 **Events.** Copies of some reliable events travel in the bundles too, so a lost TCP segment does not
 hold them up: channels 0, 1, 3, 14 and 15, and hit claims. The event itself goes over TCP as ever.
 The game takes the first of the two and drops the other (`event_done` in `mp_dme.c`). An event of channel 0 or 3 that
@@ -2622,8 +2643,8 @@ message). In byte 0x17 its bits 0x0C are 0x08, and the top bits tell the ticks: 
 its ack, unless the part has a full state (bit 0x01), which no other has.
 
 A part with one or three ticks and no full state is spare: it only saves a tick of waiting. It goes
-only while one way, UDP or TCP, carries the movement, in rooms for up to 8, and not while the line
-is crowded: acks that take 60 ms more than the best one for 150 ms stop them for a minute, then four
+only while one way, UDP or TCP, carries the movement, with up to 8 consoles in the room, whatever it could hold, and not while the line
+is crowded: a second in which every ack takes 100 ms more than the best one stops them for a minute, then four
 times as long, up to 10 minutes. Meanwhile packets older than 160 ms are not repeated, and the state
 goes with the part of two ticks. The server decides the same for each recipient. It sends parts only
 to games with repeats, and counts them as movement in fair play and reports.

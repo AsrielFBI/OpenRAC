@@ -110,7 +110,7 @@ How a host writes one, and gives it a program of their own, is in the server's
 | `schema` | 3. Schemas 1 and 2 are read too ([below](#older-descriptions)) |
 | `name`, `revision` | the server's name for it (40 bytes), and its number |
 | `text.motd`, `text.announcements` | the message of the day and the announcements (8), each of 512 bytes, which the online menus and the game's ANNOUNCEMENTS page show |
-| `limits.max_players` | the most players of a game made here, from 2 to 24. The lobby takes the smallest of this, `RAC3_ROOM_LIMIT` (8 by default) and the disc's own limit (16 on PAL, 8 on NTSC-U) |
+| `limits.max_players` | the most players of a game made here, from 2 to 24. The lobby takes the smaller of this and what the game holds |
 | `screens` | the server's own pages, at most 16 |
 | `show` | the page that opens when the description arrives, once for each `revision` of a session |
 | `hide` | commands the online menu leaves out: `quick_match`, `find`, `create`, `lobby`, `clan`, `stats`. This changes the menu, not what the server allows |

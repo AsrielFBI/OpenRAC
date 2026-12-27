@@ -126,15 +126,18 @@ def pair(source: Path, level: int, targets: list[int], baserom: Path | None = No
     pal_seg, us_seg = elf_segments(pal_file), elf_segments(us_file)
     pal_cat = catalogue(source / "config/levels/functions.tsv")
     us_cat = catalogue(source / "config/us/levels/functions.tsv")
-    twins = {}
+    twins: dict[str, str] = {}
+    differs = set()  # NTSC-U has other code there: read only for what the same code does not form
     for line in (source / "config/us/map.tsv").read_text(encoding="utf-8").splitlines():
         cols = line.split("\t")
         # A function every level carries is named by its frontbin copy when that has it too.
         if not line.startswith("#") and len(cols) >= 7 and cols[1] in ("levels", "frontbin") \
-                and cols[6] in ("match", "asm"):
+                and cols[6] in ("match", "asm", "differs"):
+            if cols[0] not in twins and cols[6] == "differs":
+                differs.add(cols[0])
             twins.setdefault(cols[0], cols[2])
     pal_gp, us_gp = level_gp(source, "pal", level), level_gp(source, "us", level)
-    codes, starts = [], {}
+    codes, other, starts = [], [], {}
     for name, us_name in twins.items():
         size, places = pal_cat.get(name, (0, {}))
         us_size, us_places = us_cat.get(us_name, (0, {}))
@@ -142,11 +145,17 @@ def pair(source: Path, level: int, targets: list[int], baserom: Path | None = No
             continue
         a, b = words(pal_seg, places[level], size), words(us_seg, us_places[level], size)
         if a is not None and b is not None:
-            codes.append((f"{name} (NTSC-U {us_name})", a, b))
-            starts[places[level]] = (us_places[level], f"the start of the same code: {name} (NTSC-U {us_name})")
+            (other if name in differs else codes).append((f"{name} (NTSC-U {us_name})", a, b))
+            if name not in differs:
+                starts[places[level]] = (us_places[level], f"the start of the same code: {name} (NTSC-U {us_name})")
     # The level program's entry (its ELF header's): the other disc's entry.
     pal_entry, us_entry = (struct.unpack_from("<I", file.read_bytes(), 24)[0] for file in (pal_file, us_file))
-    out = pair_code(codes, pal_gp, us_gp, set(targets) - {pal_entry, *starts})
+    want = set(targets) - {pal_entry, *starts}
+    out = pair_code(codes, pal_gp, us_gp, want)
+    # Code of NTSC-U's own with the same instructions but for other numbers in them: an address it forms at the
+    # same instruction, never one between two of its addresses (its numbers are not all addresses).
+    out |= {target: found for target, found in pair_code(other, pal_gp, us_gp, want - set(out)).items()
+            if not found[1].startswith("between")}
     out.update((target, starts[target]) for target in targets if target in starts)
     if pal_entry in targets:
         out[pal_entry] = (us_entry, f"the level program's entry (its ELF header: PAL 0x{pal_entry:08X}, "

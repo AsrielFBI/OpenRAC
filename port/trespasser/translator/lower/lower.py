@@ -3658,6 +3658,11 @@ class Unit:
             return LV(f"({obj.text}.{name})")
         text = f"((({obj.rec} *)G({obj.addr}))->{name})"
         addr = None if bitfield else f"((gaddr)({obj.addr}) + (gaddr)offsetof({obj.rec}, {name}))"
+        # The game's GREF can observe an access (rac3 multiplayer selects the hero's
+        # bank on a handle read). A direct field must go through it just like *p.
+        members = getattr(self.program, "gref_members", ())
+        if addr is not None and members and (name in members or f"{obj.rec}.{name}" in members):
+            text = self.gref(self.ty(n), addr)
         return LV(text, addr)
 
     def object_of(self, base: dict, arrow: bool) -> LV:

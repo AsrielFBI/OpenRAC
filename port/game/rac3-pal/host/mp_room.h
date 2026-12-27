@@ -13,14 +13,9 @@
 
 #include "openrac/guest.h"
 
-/* Storage shared with the native scoreboard. The wire extension also keeps
- * its original 24-row layout. This is independent of online admission. */
+/* The players of the largest room. The disc, the server and an optional test setting can only make
+ * it smaller. */
 #define RAC3_ROOM_MAX 24
-/* Deployment ceiling. A PAL test build can opt into 16. The disc, server
- * and optional test setting can only reduce the number admitted. */
-#ifndef RAC3_ROOM_LIMIT
-#define RAC3_ROOM_LIMIT 8
-#endif
 #define RAC3_ROOM_NAME 16 /* a name as the game keeps it: 15 characters and the end */
 #define RAC3_ROOM_CLAN 8  /* a clan tag: the game prints 4 */
 

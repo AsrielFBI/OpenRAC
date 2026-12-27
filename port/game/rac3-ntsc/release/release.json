@@ -1597,11 +1597,11 @@
     },
     "L39:0024BA00": {
       "is": "0024BB00",
-      "why": "level 39's effect texture count D_L39_0024BA00 (config/us/levels/names.tsv)"
+      "why": "the same instruction of the same code: func_L39_00589538 (NTSC-U func_L39_005883C8) +0x24, 1 of 1 places agree"
     },
     "L39:0025DDC0": {
       "is": "0025DEC0",
-      "why": "level 39's effect texture table D_L39_0025DDC0 (config/us/levels/names.tsv)"
+      "why": "the same instruction of the same code: func_L39_00589538 (NTSC-U func_L39_005883C8) +0x4C, 1 of 1 places agree"
     },
     "L39:0025D9C0": {
       "is": "0025DAC0",
@@ -1814,6 +1814,66 @@
     "L53:00360120": {
       "is": "003602A0",
       "why": "the same instruction of the same code: func_L39_0055E2E0 (NTSC-U func_L39_0055D868) +0x138, 31 of 31 places agree"
+    },
+    "L39:00310900": {
+      "is": "00310A00",
+      "why": "the same instruction of the same code: func_L39_00666518 (NTSC-U func_L39_00663C40) +0x48, 1 of 1 places agree"
+    },
+    "L40:00315040": {
+      "is": "003151C0",
+      "why": "the same instruction of the same code: func_L39_00666518 (NTSC-U func_L39_00663C40) +0x48, 1 of 1 places agree"
+    },
+    "L41:00315180": {
+      "is": "00315300",
+      "why": "the same instruction of the same code: func_L39_00666518 (NTSC-U func_L39_00663C40) +0x48, 1 of 1 places agree"
+    },
+    "L42:0030D080": {
+      "is": "0030D200",
+      "why": "the same instruction of the same code: func_L39_00666518 (NTSC-U func_L39_00663C40) +0x48, 1 of 1 places agree"
+    },
+    "L43:0030CF00": {
+      "is": "0030D080",
+      "why": "the same instruction of the same code: func_L39_00666518 (NTSC-U func_L39_00663C40) +0x48, 1 of 1 places agree"
+    },
+    "L44:0030CF40": {
+      "is": "0030D0C0",
+      "why": "the same instruction of the same code: func_L39_00666518 (NTSC-U func_L39_00663C40) +0x48, 1 of 1 places agree"
+    },
+    "L45:0030CF00": {
+      "is": "0030D080",
+      "why": "the same instruction of the same code: func_L39_00666518 (NTSC-U func_L39_00663C40) +0x48, 1 of 1 places agree"
+    },
+    "L46:0031DAC0": {
+      "is": "0031DC40",
+      "why": "the same instruction of the same code: func_L39_00666518 (NTSC-U func_L39_00663C40) +0x48, 1 of 1 places agree"
+    },
+    "L47:0031DC00": {
+      "is": "0031DD80",
+      "why": "the same instruction of the same code: func_L39_00666518 (NTSC-U func_L39_00663C40) +0x48, 1 of 1 places agree"
+    },
+    "L48:0031DC40": {
+      "is": "0031DDC0",
+      "why": "the same instruction of the same code: func_L39_00666518 (NTSC-U func_L39_00663C40) +0x48, 1 of 1 places agree"
+    },
+    "L49:0031DBC0": {
+      "is": "0031DD40",
+      "why": "the same instruction of the same code: func_L39_00666518 (NTSC-U func_L39_00663C40) +0x48, 1 of 1 places agree"
+    },
+    "L50:00326040": {
+      "is": "003261C0",
+      "why": "the same instruction of the same code: func_L39_00666518 (NTSC-U func_L39_00663C40) +0x48, 1 of 1 places agree"
+    },
+    "L51:00326180": {
+      "is": "00326300",
+      "why": "the same instruction of the same code: func_L39_00666518 (NTSC-U func_L39_00663C40) +0x48, 1 of 1 places agree"
+    },
+    "L52:0031E080": {
+      "is": "0031E200",
+      "why": "the same instruction of the same code: func_L39_00666518 (NTSC-U func_L39_00663C40) +0x48, 1 of 1 places agree"
+    },
+    "L53:0031DF00": {
+      "is": "0031E080",
+      "why": "the same instruction of the same code: func_L39_00666518 (NTSC-U func_L39_00663C40) +0x48, 1 of 1 places agree"
     },
     "L01:001EAA00": {
       "is": "001EAA80",
@@ -2251,6 +2311,74 @@
       "is": "0024DFE0",
       "why": "the same instruction of the same code: func_L01_003E4428 (NTSC-U func_L01_003E2638) +0x14, 7 of 7 places agree"
     },
+    "L39:002461F0": {
+      "is": "00246370",
+      "why": "the same instruction of the same code: func_L39_00662528 (NTSC-U func_L39_0065FC50) +0x74, 5 of 5 places agree"
+    },
+    "L39:002461F4": {
+      "is": "00246374",
+      "why": "the same instruction of the same code: func_L39_00662678 (NTSC-U func_L39_0065FDA0) +0x0, 5 of 5 places agree"
+    },
+    "L39:002C2840": {
+      "is": "002C2940",
+      "why": "the same instruction of the same code: func_L39_00554D98 (NTSC-U func_L39_00554440) +0x8, 5 of 5 places agree"
+    },
+    "L39:002FB000": {
+      "is": "002FB100",
+      "why": "the same instruction of the same code: func_L39_005D72E8 (NTSC-U func_L39_005D4D78) +0x8, 3 of 3 places agree"
+    },
+    "L39:00387240": {
+      "is": "00387340",
+      "why": "the lui and addiu of the paired function, whose code differs elsewhere: func_L39_00522328 (NTSC-U func_L39_00521E88)"
+    },
+    "L39:00396C40": {
+      "is": "00396D40",
+      "why": "the lui and addiu of the paired function, whose code differs elsewhere: func_L39_00522328 (NTSC-U func_L39_00521E88)"
+    },
+    "L39:0039B240": {
+      "is": "0039B340",
+      "why": "the lui and addiu of the paired function, whose code differs elsewhere: func_L39_00522328 (NTSC-U func_L39_00521E88)"
+    },
+    "L39:003B5140": {
+      "is": "003B5240",
+      "why": "the same instruction of the same code: func_L39_00526280 (NTSC-U func_L39_00525DD8) +0x5C, 2 of 2 places agree"
+    },
+    "L39:003B5740": {
+      "is": "003B5840",
+      "why": "the lui and addiu of the paired function, whose code differs elsewhere: func_L39_00526FC0 (NTSC-U func_L39_00526B18)"
+    },
+    "L39:003B5D40": {
+      "is": "003B5E40",
+      "why": "the lui and addiu of the paired function, whose code differs elsewhere: func_L39_00526FC0 (NTSC-U func_L39_00526B18)"
+    },
+    "L39:003B6340": {
+      "is": "003B6440",
+      "why": "the lui and addiu of the paired function, whose code differs elsewhere: func_L39_00526FC0 (NTSC-U func_L39_00526B18)"
+    },
+    "L39:00480760": {
+      "is": "00480820",
+      "why": "the same instruction of the same code: func_L39_00628760 (NTSC-U func_L39_00625F88) +0x210, 30 of 30 places agree"
+    },
+    "L39:004814A8": {
+      "is": "00481568",
+      "why": "the same instruction of the same code: func_L39_00635DE8 (NTSC-U func_L39_006335A0) +0x1F4, 22 of 22 places agree"
+    },
+    "L39:00483A00": {
+      "is": "00483AC0",
+      "why": "the same instruction of the same code: func_L39_00560330 (NTSC-U func_L39_0055F880) +0x17C, 88 of 88 places agree"
+    },
+    "L39:004997E0": {
+      "is": "004998A0",
+      "why": "the same instruction of the same code: func_L39_00524E00 (NTSC-U func_L39_00524958) +0xAC, 188 of 188 places agree"
+    },
+    "L39:0049AAC0": {
+      "is": "0049AB80",
+      "why": "the same instruction of the same code: func_L39_00628760 (NTSC-U func_L39_00625F88) +0x520, 3 of 3 places agree"
+    },
+    "L39:0049C340": {
+      "is": "0049C400",
+      "why": "the same instruction of the same code: func_L39_005DAEB8 (NTSC-U func_L39_005D8910) +0x134, 11 of 11 places agree"
+    },
     "L39:00246674": {
       "is": "002467F4",
       "why": "the same instruction of the same code: func_L39_006793D8 (NTSC-U func_L39_006769E0) +0xE8, 5 of 5 places agree"
@@ -2287,10 +2415,6 @@
       "is": "0024BB04",
       "why": "between the same code's 0x0024BA00 and 0x0024BA08, both moved by +0x100 (NTSC-U 0x0024BB00, 0x0024BB08)"
     },
-    "L39:0025DDC0": {
-      "is": "0025DEC0",
-      "why": "the same instruction of the same code: func_L39_00589538 (NTSC-U func_L39_005883C8) +0x4C, 1 of 1 places agree"
-    },
     "L39:0024667C": {
       "is": "002467FC",
       "why": "the same instruction of the same code: func_L39_00679630 (NTSC-U func_L39_00676C38) +0x68, 8 of 8 places agree"
@@ -2306,14 +2430,6 @@
     "L39:0024D014": {
       "is": "0024D114",
       "why": "the same instruction of the same code: func_L39_00679630 (NTSC-U func_L39_00676C38) +0x38, 2 of 2 places agree"
-    },
-    "L39:004814A8": {
-      "is": "00481568",
-      "why": "+0xC0 as its neighbours 0x00480760 and 0x00483A00"
-    },
-    "L39:0024BA00": {
-      "is": "0024BB00",
-      "why": "the same instruction of the same code: func_L39_00589538 (NTSC-U func_L39_005883C8) +0x24, 1 of 1 places agree"
     },
     "L39:0024BF40": {
       "is": "0024C040",
@@ -2354,30 +2470,6 @@
     "L39:00275030": {
       "is": "00275130",
       "why": "the same instruction of the same code: func_00399D68 (NTSC-U func_00394F78) +0xA4, 3 of 3 places agree"
-    },
-    "L39:002FB000": {
-      "is": "002FB100",
-      "why": "the same instruction of the same code: func_L39_005D72E8 (NTSC-U func_L39_005D4D78) +0x8, 3 of 3 places agree"
-    },
-    "L39:00480760": {
-      "is": "00480820",
-      "why": "the same instruction of the same code: func_L39_00628760 (NTSC-U func_L39_00625F88) +0x210, 30 of 30 places agree"
-    },
-    "L39:00483A00": {
-      "is": "00483AC0",
-      "why": "the same instruction of the same code: func_L39_00560330 (NTSC-U func_L39_0055F880) +0x17C, 88 of 88 places agree"
-    },
-    "L39:004997E0": {
-      "is": "004998A0",
-      "why": "the same instruction of the same code: func_L39_00524E00 (NTSC-U func_L39_00524958) +0xAC, 188 of 188 places agree"
-    },
-    "L39:0049AAC0": {
-      "is": "0049AB80",
-      "why": "the same instruction of the same code: func_L39_00628760 (NTSC-U func_L39_00625F88) +0x520, 3 of 3 places agree"
-    },
-    "L39:0049C340": {
-      "is": "0049C400",
-      "why": "the same instruction of the same code: func_L39_005DAEB8 (NTSC-U func_L39_005D8910) +0x134, 11 of 11 places agree"
     },
     "L39:004B2500": {
       "is": "004B2300",
@@ -3184,6 +3276,195 @@
     "D_001159B0": {
       "is": "0x001159B0",
       "why": "the block func_L39_005F3A08 hands to its first call: 0x001159B0 in the instructions of both discs"
+    }
+  },
+  "wide": {
+    "about": "The rooms past 8 players (release_wide.py): what of rac3-pal's mp/wide.json and mp/wide_c.tsv the two discs' code does not give by itself. \"twins\": a function's twin neither rac3-decomp's map nor the same code pairs; \"sites\": all the sites of a function NTSC-U has other code for, at NTSC-U's offsets; \"c\": its rows of wide_c.tsv, where its C is NTSC-U's own.",
+    "twins": {
+      "func_L40_00425BF0": {
+        "is": "func_L40_004252F8",
+        "why": "the HUD's update of a map (src/us/levels/shared: 3,924 bytes for 3,944): the only function of the maps 0.76 alike word for word, the same instructions but for the registers of its first half, between the same neighbours; the three loads of the team's colour are the same 34 instructions"
+      }
+    },
+    "sites": {
+      "func_L39_006D4ED8": {
+        "why": "a slot's change by its own console (func_L39_006D2750): NTSC-U's clears the clan's first byte before it looks for a tag (+0x128), PAL's only without one, so the clan's sites come in another order. Read from its code, against rac3-decomp's src/us/levels/39_multiplayer_menu/network/mp_room_slot_update.c.",
+        "sites": {
+          "+0x8C": "bound",
+          "+0xA4": "ea GS_CLIENT",
+          "+0x100": "arg GS_NAME r4",
+          "+0x114": "ea GS_NAME",
+          "+0x128": "ea GS_CLAN",
+          "+0x140": "arg GS_CLAN r4",
+          "+0x154": "ea GS_CLAN",
+          "+0x168": "ea GS_TEAM",
+          "+0x174": "ea GS_SKIN",
+          "+0x17C": "ea GS_STATE"
+        }
+      },
+      "func_L39_006761D0": {
+        "why": "the quick select's draw (func_L39_00673838): 0x1C times the hero's slot is added to 0x00484160 (SLOT_D) at 0x00673BE4 as PAL adds it to 0x004840A0 at 0x0067657C; the registers around it differ",
+        "sites": {
+          "+0x3AC": "value SLOT_D r3"
+        }
+      }
+    },
+    "c": {
+      "func_L39_00522328": {"why": "its C is NTSC-U's own, with other names", "rows": [
+        ["value LAVA_SPLATS", "D_L39_0039B340"],
+        ["value LAVA_TRAIL", "D_L39_00387340"],
+        ["value LAVA_POINTS", "D_L39_00396D40"]]},
+      "func_L39_00526340": {"why": "its C is NTSC-U's own, with other names", "rows": [
+        ["value MORPH_BEAMS", "D_L39_003B5240"],
+        ["value MORPH_STRAND_A", "D_L39_003B5840_00525E98"],
+        ["value MORPH_STRAND_B", "D_L39_003B5E40_00525E98"],
+        ["value MORPH_RINGS", "D_L39_003B6440"]]},
+      "func_L39_00526FC0": {"why": "its C is NTSC-U's own, with other names", "rows": [
+        ["value MORPH_STRAND_A", "D_L39_003B5840"],
+        ["value MORPH_STRAND_B", "D_L39_003B5E40"],
+        ["value MORPH_RINGS", "D_L39_003B6300"]]},
+      "func_L39_0054AA20": {"why": "its C is NTSC-U's own, with other names", "rows": [
+        ["value PROJECTILES", "D_L39_003BDE20"]]},
+      "func_L39_0054AC10": {"why": "its C is NTSC-U's own, with other names", "rows": [
+        ["value PROJECTILES", "D_L39_003BDE20"]]},
+      "func_L39_005DF8F8": {"why": "its C is NTSC-U's own, with other names", "rows": [
+        ["value HUD_GROUPS", "arr @ func_L39_005DCF68(arr, scratch)"],
+        ["value HUD_MEMBERS", "scratch @ func_L39_005DCF68(arr, scratch)"],
+        ["value HUD_COUNT", "func_L39_005DCF68(arr, scratch)"],
+        ["value HUD_HEADERS", "D_L39_002417C0[0x19D]"],
+        ["ea HUD_ROW", "arr[i]"]]},
+      "func_L39_005E16D8": {"why": "its C is NTSC-U's own, with other names", "rows": [
+        ["value TEAM_RGB", "D_L39_00246428.v"],
+        ["value TEAM_RGB", "D_L39_00246429.v"],
+        ["value TEAM_RGB", "D_L39_0024642A.v"],
+        ["value RADAR_LABEL", "0x30004 @ label = 0x30004"],
+        ["store RADAR_LABEL", "label++"],
+        ["store RADAR_NEXT", "i++ #2"]]},
+      "func_L39_00627EF8": {"why": "its C is NTSC-U's own, with other names", "rows": [
+        ["value PUSH_SLOT", "object[0x2544]"]]},
+      "func_L39_00635270": {"why": "its C is NTSC-U's own, with other names", "rows": [
+        ["value VISIBILITY", "D_L39_0024D018_00632A28"],
+        ["index VISIBILITY_ROW", "D_L39_0024D018_00632A28[D_L39_00241298]"]]},
+      "func_L39_0063C840": {"why": "its C is NTSC-U's own, with other names", "rows": [
+        ["value SLOT_PHASE", "*(o + 0x2544) @ ((D_L39_002412AC + 4) & 7) == *(o + 0x2544)"]]},
+      "func_L39_0065F4B8": {"why": "its C is NTSC-U's own, with other names", "rows": [
+        ["value SLOT_PHASE", "s->s2544 @ s->s2544 == (D_L39_002412AC & 7)"]]},
+      "func_L39_006618D8": {"why": "its C is NTSC-U's own, with other names", "rows": [
+        ["value PUSH_SLOT", "object[0x2544]"]]},
+      "func_L39_00661988": {"why": "its C is NTSC-U's own, with other names", "rows": [
+        ["rowptr", "&D_001A5A50[selection]"],
+        ["rowptr", "&D_001A5AB0[selection]"],
+        ["rowptr", "&D_001A5B10[selection]"]]},
+      "func_L39_006628F0": {"why": "its C is NTSC-U's own, with other names", "rows": [
+        ["value EVENT_SENDER", "kind"],
+        ["value EVENT_RECEIVE", "func_L39_00660120()"]]},
+      "func_L39_006683F8": {"why": "its C is NTSC-U's own, with other names", "rows": [
+        ["value OWNER_NEXT", "selection + 1"]]},
+      "func_L39_0066C4D8": {"why": "its C is NTSC-U's own, with other names", "rows": [
+        ["value OWNER_NEXT", "selection + 1"]]},
+      "func_L39_00670D90": {"why": "its C is NTSC-U's own, with other names", "rows": [
+        ["ea TEAM_RETAIL", "D_L39_001FD968.teams[D_L39_0024CF20[i]->f2548].cnt"],
+        ["ea TEAM_RETAIL", "D_L39_001FD968.teams[D_L39_0024CF20[i]->f2548].a[n]"],
+        ["ea TEAM_RETAIL", "D_L39_001FD968.teams[D_L39_0024CF20[i]->f2548].b[n]"],
+        ["ea TEAM_RETAIL", "D_L39_001FD968.teams[D_L39_0024CF20[i]->f2548].idx[n]"]]},
+      "func_L39_00672248": {"why": "its C is NTSC-U's own, with other names", "rows": [
+        ["value PRESENCE_START", "seen @ func_0011D534(seen, 0, 8)"],
+        ["ea PRESENCE", "seen[D_L39_0024CF20[i]->w2548]"]]},
+      "func_L39_006A0540": {"why": "its C is NTSC-U's own, with other names", "rows": [
+        ["ea RELEASE_TARGET", "*p #1"],
+        ["value RELEASE_REPLY", "&s"]]},
+      "func_L39_006A5F30": {"why": "its C is NTSC-U's own, with other names", "rows": [
+        ["ea RELEASE_TARGET", "*p #1"],
+        ["value RELEASE_REPLY", "&s"]]},
+      "func_L39_006A74F8": {"why": "its C is NTSC-U's own, with other names", "rows": [
+        ["ea REMATCH", "D_L39_002417C0->f150[i]"]]},
+      "func_L39_006A83B8": {"why": "its C is NTSC-U's own, with other names", "rows": [
+        ["value WINNER_NAME", "p->names[D_L39_001FD968.f1A8] @ func_001206F4(tmp, p->names[D_L39_001FD968.f1A8])"],
+        ["not bound", "i < 8"]]},
+      "func_L39_006C1730": {"why": "its C is NTSC-U's own, with other names", "rows": [
+        ["not bound", "w < 8"]]},
+      "func_L39_006C20B0": {"why": "its C is NTSC-U's own, with other names", "rows": [
+        ["value TALKING_READ", "D_L39_002417C0->b19E"],
+        ["not bound", "i < 8"],
+        ["not bound", "n >= 8"],
+        ["not bound", "n < 8"]]},
+      "func_L39_006C30A0": {"why": "its C is NTSC-U's own, with other names", "rows": [
+        ["ea RELEASE_TARGET", "*e #1"],
+        ["value RELEASE_REPLY", "&s"],
+        ["not bound", "k < 8"]]},
+      "func_L39_006C3670": {"why": "its C is NTSC-U's own, with other names", "rows": [
+        ["not bound", "func_L39_006C9748(3, *(d + 0x5F4)) >= 8"]]},
+      "func_L39_006C4448": {"why": "its C is NTSC-U's own, with other names", "rows": [
+        ["not bound", "k = 7"]]},
+      "func_L39_006CC018": {"why": "its C is NTSC-U's own, with other names", "rows": [
+        ["ea RELEASE_TARGET", "D_001A5E50.slot[i] #1"],
+        ["value RELEASE_REPLY", "&st"]]},
+      "func_L40_003EEE80": {"why": "its C is NTSC-U's own, with other names", "rows": [
+        ["value UID_SEEN", "*(v + 0x29C) @ *(v + 0x29C) >> 28"],
+        ["value UID_CREATOR", "*(v + 0x29C) >> 28"]]},
+      "func_L40_0040B1D0": {"why": "its C is NTSC-U's own, with other names", "rows": [
+        ["value UID_SEEN", "*(v + 0x2AC) @ *(v + 0x2AC) >> 28"],
+        ["value UID_CREATOR", "*(v + 0x2AC) >> 28"]]},
+      "func_L40_0040BCF0": {"why": "its C is NTSC-U's own, with other names", "rows": [
+        ["value UID_SEEN", "w @ w >> 28"],
+        ["value UID_CREATOR", "w >> 28"]]},
+      "func_L40_00413978": {"why": "its C is NTSC-U's own, with other names", "rows": [
+        ["also PUSH_CREATE", "v before v->sound = -1"],
+        ["also PUSH_VARS", "v before i = 0 #1"],
+        ["also PUSH_INDEX", "i * 4 before D_L40_002494B0[i]"],
+        ["value PUSH_BANK", "v @ v->owner[i]"],
+        ["value PUSH_BANK", "v @ v->push[i]"],
+        ["value PUSH_BANK", "v @ v->push + (i * 16)"],
+        ["value PUSH_BANK", "v @ v->spot[i]"],
+        ["value PUSH_BANK", "v @ v->len[i]"],
+        ["value PUSH_BANK", "v @ v->a150[i]"],
+        ["value PUSH_BANK", "v @ v->a170[i]"],
+        ["value PUSH_BANK", "v @ v->step[i]"],
+        ["value SLOT_PHASE", "i @ v->owner[i]"],
+        ["value SLOT_PHASE", "i @ v->push[i]"],
+        ["value SLOT_PHASE", "i @ v->push + (i * 16)"],
+        ["value SLOT_PHASE", "i @ v->spot[i]"],
+        ["value SLOT_PHASE", "i @ v->len[i]"],
+        ["value SLOT_PHASE", "i @ v->a150[i]"],
+        ["value SLOT_PHASE", "i @ v->a170[i]"],
+        ["value SLOT_PHASE", "i @ v->step[i]"],
+        ["not bound", "j < 8"]]},
+      "func_L40_00423E90": {"why": "its C is NTSC-U's own, with other names", "rows": [
+        ["value UID_SEEN", "*r @ *r >> 28"],
+        ["value UID_CREATOR", "*r >> 28"]]},
+      "func_L40_00425BF0": {"why": "its C is NTSC-U's own, with other names", "rows": [
+        ["value TEAM_RGB", "D_L40_00246448.v"],
+        ["value TEAM_RGB", "D_L40_00246449.v"],
+        ["value TEAM_RGB", "D_L40_0024644A.v"]]},
+      "func_L40_00431568": {"why": "its C is NTSC-U's own, with other names", "rows": [
+        ["value DAMAGE_APPLY", "packet @ func_L39_00660240(packet, bytes, 8)"]]},
+      "func_L40_00434270": {"why": "its C is NTSC-U's own, with other names", "rows": [
+        ["value SYNC_CLEAR", "*(a0 + 0x68)"],
+        ["ea SYNC_ENTRIES", "p->f58[i]"]]},
+      "func_L40_00434418": {"why": "its C is NTSC-U's own, with other names", "rows": [
+        ["value SYNC_VARS", "*(m + 0x68)"],
+        ["store EVENT_CLIENT", "index &= 7"],
+        ["ea SYNC_ENTRIES", "p->entries[index]"],
+        ["index EVENT_CLIENT_WORD", "p->values[(msg[0] >> 10) & 7]"],
+        ["ea SYNC_VALUES", "p->values[(msg[0] >> 10) & 7]"],
+        ["value EVENT_CLIENT", "(msg[0] >> 10) & 7 @ p->flags[(msg[0] >> 10) & 7]"],
+        ["ea SYNC_FLAGS", "p->flags[(msg[0] >> 10) & 7]"]]},
+      "func_L40_004349A0": {"why": "its C is NTSC-U's own, with other names", "rows": [
+        ["value SYNC_TURN", "q @ q == D_001A5E50[2]"],
+        ["bound", "lim > 8"],
+        ["bound", "lim = 8"],
+        ["bound", "q = 7"]]},
+      "func_L40_00434AB8": {"why": "its C is NTSC-U's own, with other names", "rows": [
+        ["value PRESENCE_START", "mask @ func_0011D534(mask, 0, 8)"],
+        ["ea PRESENCE", "mask[*o->p2558]"],
+        ["ea PRESENCE", "mask[i]"],
+        ["value SYNC_VARS", "*(ctx + 0x68)"],
+        ["ea SYNC_ENTRIES", "rec->slot[idx]"],
+        ["ea SYNC_ENTRIES", "rec->slot[i]"],
+        ["ea SYNC_FLAGS", "rec->b50[i]"],
+        ["ea SYNC_VALUES", "rec->w30[i]"]]},
+      "func_L40_00434CD0": {"why": "its C is NTSC-U's own, with other names", "rows": [
+        ["also SYNC_START", "p before func_L39_00669F20(a0, -1, 1)"]]}
     }
   },
   "mp_addresses": {

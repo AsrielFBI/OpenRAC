@@ -89,6 +89,8 @@ class Rac3WideSites(unittest.TestCase):
             self.assertIn("test+0x4", errors[0])
 
     def test_leave_profile_and_release_pairings(self):
+        edits = (GAMES / "rac3-pal/mp/wide_c.tsv").read_text().splitlines()
+        self.assertIn("func_L39_006683F8\tvalue OWNER_NEXT\tnext_client + 1", edits)
         core = self.sites["core"]
         self.assertEqual(core["0019908C"], "bound")
         self.assertEqual(core["00199094"], "span")
@@ -124,7 +126,15 @@ class Rac3WideSites(unittest.TestCase):
                     for (home, _), ops in parsed.items() if home == level
                     for op in ops if "table" in op
                 )
-                for key in ("OWNER_NEXT", "EVENT_LOCAL", "EVENT_SENDER", "EVENT_RECEIVE",
+                # The departing driver's vehicle and the network object must
+                # choose the same next live client, including slots past seven.
+                rows = self.sites[str(level)]
+                owners = [int(pc, 16) for pc, site in rows.items() if site == "value OWNER_NEXT r5"]
+                self.assertEqual(len(owners), 1)
+                self.assertEqual(rows[f"{owners[0] + 8:08X}"], "bound")
+                self.assertEqual(list(rows.values()).count("value OWNER_NEXT r16"), 1)
+                self.assertEqual(counts["OWNER_NEXT"], 2)
+                for key in ("EVENT_LOCAL", "EVENT_SENDER", "EVENT_RECEIVE",
                             "EVENT_DISPATCH", "DEPARTURE_COUNT", "HUD_GROUPS", "HUD_MEMBERS"):
                     self.assertEqual(counts[key], 1, key)
                 self.assertEqual(counts["SYNC_START"], int(level != 39))
@@ -167,6 +177,24 @@ def game_copies(region: str) -> list[list[str]]:
 
 
 class Rac3MultiplayerBuildConfig(unittest.TestCase):
+    def test_live_boards_use_the_flag_ranking_on_both_discs(self):
+        # The map builder and the HUD must agree on which eight players are visible.
+        source = (GAMES / "rac3-pal/host/mp_live_scores.c").read_text(encoding="utf-8")
+        self.assertRegex(source, r"mpui_live_board\([^()]*,\s*ctf\s*\)")
+        builders = re.findall(r"^LIVE_BOARD\((mp_func_L(\d+)_\w+),", source, re.MULTILINE)
+        for region, last in (("pal", 53), ("ntsc", 55)):
+            with self.subTest(region=region):
+                folder = GAMES / f"rac3-{region}"
+                names = {}
+                if region == "ntsc":
+                    rows = (folder / "host/rac3_names.tsv").read_text(encoding="utf-8").splitlines()
+                    names = dict(row.split("\t") for row in rows if row and not row.startswith("#"))
+                hooks = (folder / "mp/libraries.tsv").read_text(encoding="utf-8")
+                expected = {level: names.get(name, name)[3:] for name, level in builders if int(level) <= last}
+                actual = re.findall(r"^(\w+)\thud\trac3LiveScoresMap(\d+)\thost\t", hooks, re.MULTILINE)
+                self.assertEqual(set(expected), {str(n) for n in range(39, last + 1)})
+                self.assertEqual({level: name for name, level in actual}, expected)
+
     def test_protocol_password_error_keeps_its_wire_value_without_a_windows_name(self):
         # winsock2.h defines ERROR_WRONG_PASSWORD as 1323, but the server sends reason 9.
         source = (GAMES / "rac3-pal/host/mp_protocol.h").read_text(encoding="utf-8")
@@ -390,6 +418,25 @@ class TranslatedContracts(unittest.TestCase):
         # None is left to its instructions for its rooms; a row for a function is for one that has sites.
         self.assertEqual(self.pal.wide_functions, set())
         self.assertLessEqual(set(self.pal.rooms.hand), set(needs))
+
+    def test_ntsc_has_the_wide_rooms_of_the_core_and_every_level(self):
+        if not self.pal_c:
+            self.skipTest("rac3-decomp is not checked out")
+        game, cfg = GAMES / "rac3-ntsc/mp/hostgen.json", hostgen.load_config(GAMES / "rac3-ntsc/mp/hostgen.json")
+        own = program.Program()
+        with mock.patch.object(hostgen, "RELEASE", hostgen.release.configured(DECOMP, game.parent, cfg)):
+            hostgen.configure_program(own, SimpleNamespace(game=game, links_out=None, ps2_floats=False), cfg, DECOMP)
+        for name in ("func_00197588", "func_L39_006C0588", "func_L40_00433F50"):
+            self.assertIn(name, own.rooms.needs)
+        self.assertLessEqual(set(own.rooms.hand), set(own.rooms.needs))
+
+    def test_a_site_in_no_function_stops_the_build(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, "core.tsv").write_text("mp_core\t.text\t00100000\t16\tfunction\n")
+            cfg = {"asm": {"wide": {"sites": {"core": {"00100004": "ea SCORES", "00100010": "ea SCORES"}}},
+                           "wide_core": {"functions": "core.tsv", "program": "mp_core"}}}
+            with self.assertRaisesRegex(ValueError, "1 sites are in no function: core:00100010"):
+                hostgen.wide_functions(SimpleNamespace(places={"x": []}, sizes={}), cfg, Path(tmp))
 
     def test_shared_callers_reach_the_running_maps_wrappers(self):
         if not self.pal_c:

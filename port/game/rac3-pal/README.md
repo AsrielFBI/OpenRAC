@@ -493,7 +493,7 @@ vertical blank callback (`func_0013D208`).
 | `host/mp_front*.c` | the online menus: what they show, the options of a new game, what the player's choices do, the disc's fonts, shapes and pictures they draw with, and the made-up server of the demo ([MULTIPLAYER_UI.md](../../../docs/port/MULTIPLAYER_UI.md)) |
 | [`host/mp_front_parts.h`](host/mp_front_parts.h) | [Online records, ranking columns and settings](docs/MP_FRONT_RECORDS.md) shared with NTSC-U |
 | `host/mp_ui.c`, `host/mp_ui_*.c` | level 39's own screens under the port ([MULTIPLAYER_LOBBY.md](../../../docs/port/MULTIPLAYER_LOBBY.md)): where the lobby calls the online menus, the mouse, touch and keyboard on the game's screens, typing into its on-screen keyboard, messages in its message box, a server's texts and limits, the backdrop over a wide window |
-| `host/mp_live_scores.c` | the scoreboard shown during a match, for more than the disc's eight players (PAL) |
+| `host/mp_live_scores.c` | the scoreboard shown during a match, for more than the disc's eight players |
 | `host/mp_keyboard.c` | the delete key of level 39's on-screen keyboard: the first letter is deleted alone, without the byte before the text |
 | `host/mp_room.c` | the online room, the port's own (up to 24 players): members from the server's party, each player's name, clan, team, skin and READY, the host's START, the countdown and the results; the host's room writes the settings object the map reads, and answers level 39's slot update and slot searches ([MP_ROOMS.md](docs/MP_ROOMS.md) section 3) |
 | `host/hud.c` | the level HUD's sprites as records, and its slots out at the picture's sides with "HUD: Edges" (Going Commando's rac2/host/hud.c) |

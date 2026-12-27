@@ -3105,10 +3105,18 @@ class OwnProtos(unittest.TestCase):
     def test_a_unit_has_the_prototypes_of_the_functions_it_names(self):
         # Not the whole program's: a signature that changes has only the units that name it compiled again.
         program = mock.Mock(c_protos={"func_a": "int func_a(int a0);", "func_b": "void func_b(void);",
-                                      "func_c": "void func_c(void);"})
+                                      "func_c": "void func_c(void);"}, protos_include=None)
         text = '#include "openrac/guest.h"\n#include "game_protos.h"\n/* func_c */\nint f(void) { return func_a(1); }\n'
         self.assertEqual(hostgen.own_protos(text, program),
                          '#include "openrac/guest.h"\nint func_a(int a0);\n/* func_c */\n'
+                         'int f(void) { return func_a(1); }\n')
+
+    def test_a_unit_keeps_the_header_the_port_adds_to_all_generated_c(self):
+        # Up Your Arsenal's mp_protected.h gives the players past the eighth their own values.
+        program = mock.Mock(c_protos={"func_a": "int func_a(int a0);"}, protos_include="mp_protected.h")
+        text = '#include "openrac/guest.h"\n#include "game_protos.h"\nint f(void) { return func_a(1); }\n'
+        self.assertEqual(hostgen.own_protos(text, program),
+                         '#include "openrac/guest.h"\n#include "mp_protected.h"\nint func_a(int a0);\n'
                          'int f(void) { return func_a(1); }\n')
 
 

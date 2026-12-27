@@ -16,6 +16,9 @@ void rac3_mp_probe_tick(int map, int player);
  * gadget box, the weapon). For OPENRAC_RAC3_MP_PROBE_ARM and _DUEL. */
 void rac3_mp_probe_arm(gaddr player, void (*give)(gaddr, int, int), int (*equip)(int, int));
 
+/* TEST ONLY: writes down where `place` (the map's choice of a place to spawn) puts each slot. */
+void rac3_mp_probe_spawns(gaddr player, void (*place)(gaddr, gaddr, gaddr, int));
+
 /* Called with every player's update and the map's function that queues a hit for a moby. For
  * OPENRAC_RAC3_MP_PROBE_FLAGS. */
 void rac3_mp_probe_flags(

@@ -26,6 +26,8 @@ typedef struct {
     void (*box)(int, int, int, int, unsigned long long);
 } MpHud;
 
+/* The collision line test of a map, NULL for none. */
+rac3_coll_line_fn mp_ping_line(int map);
 int mp_hud_size(float* w, float* h);
 /* How far the HUD's sides lie outside a view `width` pixels wide: the player's "HUD: Edges" in a
  * picture wider than 4:3, and 0 in a view that has only part of the picture's width. */

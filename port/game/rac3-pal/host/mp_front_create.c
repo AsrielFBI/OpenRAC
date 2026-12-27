@@ -200,7 +200,7 @@ static const struct {
     {"game_new_captures", &g_new.captures, 3, CAPTURES_MOST, 1},
     {"game_new_style", &g_new.style, 0, 1, 1},
     {"game_new_teams", &g_new.teams, 0, 1, 1},
-    {"game_new_most", &g_new.most, 8, RAC3_ROOM_MAX, 1},
+    {"game_new_room", &g_new.most, 0, RAC3_ROOM_MAX, 1},
     {"game_new_vehicles", &g_new.vehicles, 1, 1, 1},
     {"game_new_nodes", &g_new.nodes, 1, 1, 1},
     {"game_new_bases", &g_new.bases, 1, 1, 1},
@@ -219,6 +219,7 @@ static const struct {
 /* Returns the weapons the game has, a bit for each. */
 static int weapon_bits(void) {
     int bits = 0;
+
     for (int n = 0; n < WEAPONS; n++) {
         bits |= g_new.weapons[n] ? 1 << n : 0;
     }
@@ -243,7 +244,7 @@ static void read_kept(void) {
 
     /* A file changed by hand may ask for Siege where there is none, or for one player. */
     g_new.mode = g_new.mode == FRONT_SIEGE && !has_siege(g_new.map) ? FRONT_CTF : g_new.mode;
-    g_new.most = g_new.most < 2 ? 2 : g_new.most;
+    g_new.most = g_new.most == 1 ? 2 : g_new.most;
 }
 
 /* Keeps the settings of the game just made. */
@@ -304,6 +305,13 @@ static int most_players(void) {
     return most >= 2 ? most : 8;
 }
 
+/* Returns the most players of the new game: those the player set, or as many as there can be. */
+static int most_wanted(void) {
+    const int most = g_new.most == 0 || g_new.most > most_players() ? most_players() : g_new.most;
+
+    return most < g_new.seats ? g_new.seats : most;
+}
+
 /* Returns the most bots that fit into the game beside this console's players, 0 for none here. */
 static int most_bots(void) {
     /* The server has to know them, and the system has to start other copies of the game. */
@@ -311,7 +319,7 @@ static int most_bots(void) {
         return 0;
     }
 
-    const int fit = g_new.most - g_new.seats;
+    const int fit = most_wanted() - g_new.seats;
 
     return fit < mp_bots_offered() ? fit : mp_bots_offered();
 }
@@ -517,7 +525,7 @@ static void list_room(void) {
             PAGE_RULES,
             openrac_say("Most players"),
             openrac_say("How many players fit in."));
-    snprintf(option->value, sizeof option->value, "%d", g_new.most);
+    snprintf(option->value, sizeof option->value, "%d", most_wanted());
     option =
         add(NEW_SEATS,
             OPENRAC_FRONT_OPTION_CHOICE,
@@ -806,7 +814,9 @@ void rac3_front_create_step(int id, int by) {
             g_new.teams = by;
             break;
         case NEW_MOST:
-            g_new.most = step_round(g_new.most - 2, by, most_players() - 1) + 2;
+            g_new.most = step_round(most_wanted() - 2, by, most_players() - 1) + 2;
+            /* The largest room stays the largest on a server that allows more. */
+            g_new.most = g_new.most == most_players() ? 0 : g_new.most;
             break;
         case NEW_SEATS:
             rac3_front_seats_step();
@@ -866,6 +876,7 @@ void rac3_front_seats_step(void) {
     if (room.in || rac3_front_waits()) {
         return;
     }
+
     /* The second player would not fit on the map chosen so far. */
     if (g_new.seats == 1 && mp_net_map_seats(g_new.map) < 2) {
         /* The player sees the map here, and chooses another. */
@@ -921,7 +932,7 @@ static void pack_options(gaddr settings, gaddr listing, int city) {
     const struct {
         int option, value;
     } VALUES[] = {
-        {PACK_MOST, g_new.most},
+        {PACK_MOST, most_wanted()},
         {PACK_MAP, g_new.map + 1},
         {PACK_TIME, time_limit() / 5},
         {PACK_MODE, g_new.mode},
@@ -963,7 +974,7 @@ static void write_listing(gaddr listing, int city) {
     snprintf(text, LISTING_PASSWORD, "%-18.18s%08X%04X", name, (unsigned)city, 0u);
     snprintf((char*)G(listing + LISTING_PASSWORD), sizeof g_new.password, "%s", g_new.password);
     GREF(int32_t, listing + LISTING_APPLICATION) = mp_func_00183BDC();
-    GREF(int32_t, listing + LISTING_MOST) = g_new.most;
+    GREF(int32_t, listing + LISTING_MOST) = most_wanted();
     GREF(int32_t, listing + LISTING_LEAST) = 1;
 }
 
@@ -1078,8 +1089,6 @@ int rac3_front_create(void) {
     const int city = lobby.city >= FIRST_CITY ? lobby.city : FIRST_CITY;
 
     memset(G(listing), 0, LISTING_BYTES);
-    g_new.most = g_new.most > most_players() ? most_players() : g_new.most;
-    g_new.most = g_new.most < g_new.seats ? g_new.seats : g_new.most;
     GREF(int32_t, NET_BLOCK + 0x17Cu) = 0;
     write_block();
     write_listing(listing, city);

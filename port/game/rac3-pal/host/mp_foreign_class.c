@@ -21,6 +21,8 @@
 #include <string.h>
 
 #include "mp_map_store.h"
+#include "mp_protected.h"
+#include "mp_wide.h"
 #include "openrac/foreign.h"
 #include "openrac/game_host.h"
 #include "openrac/guest.h"
@@ -67,6 +69,7 @@
 #define L39_POOL_209 RAC3_LADDR(39, 0x00483A00u)
 #define L39_POOL_193 RAC3_LADDR(39, 0x00480760u)
 #define L39_POOL_193_2 RAC3_LADDR(39, 0x0049AAC0u)
+#define L39_POOL_HISTORY RAC3_LADDR(39, 0x004814A8u)
 #define L39_POOL_129 RAC3_LADDR(39, 0x0049C340u)
 
 /* Each program's moby_class_register, its class table (rows {class, update, aux pointer} ended by
@@ -148,6 +151,7 @@ static void move_player_states(gaddr players, gaddr pool, gaddr from, gaddr to) 
     for (uint32_t i = 0; i < PLAYERS * PLAYER_STATE_COUNT; ++i) {
         const uint32_t at =
             i / PLAYER_STATE_COUNT * PLAYER_SIZE + PLAYER_STATES + i % PLAYER_STATE_COUNT;
+        /* This GREF also selects the local bank for the pool bytes below. */
         const uint32_t place = GREF(uint8_t, players + at);
         const uint32_t change = (from + at) ^ (to + at);
 
@@ -163,6 +167,14 @@ static void move_player_states(gaddr players, gaddr pool, gaddr from, gaddr to) 
             GREF(uint8_t, pool + place + 1u + row * 255u) ^= (uint8_t)(change >> (b * 8u));
         }
     }
+}
+
+/* Both switches run inside the same match. Using the ordinary load path
+ * here clears the extra players on the first widened table access. */
+static void borrow_overlay(int map) {
+    openrac_game_restore_overlay(map);
+    rac3_mp_wide_foreign_overlay(map);
+    rac3_mp_protected_relocate();
 }
 
 /* The stand-in update of every imported class: runs the update of `moby`'s class in the class's own
@@ -191,7 +203,7 @@ static void foreign_update(gaddr moby) {
     }
 
     say(f, "runs");
-    openrac_game_restore_overlay(f->map);
+    borrow_overlay(f->map);
 
     const gaddr players = OPENRAC_LDATA(39, L39_PLAYERS);
     const gaddr pool = OPENRAC_LDATA(39, L39_POOL_255);
@@ -200,7 +212,7 @@ static void foreign_update(gaddr moby) {
     openrac_guest_call_a0(f->update, moby);
     move_player_states(players, pool, players, own_players);
     openrac_guest_foreign_leave();
-    openrac_game_restore_overlay(loaded);
+    borrow_overlay(loaded);
 }
 
 /* Opens the mod's file `name` of map `map` (<mods>/level_NN/<name>), or returns NULL. */
@@ -328,6 +340,7 @@ static long read_blob(int map, int oclass, gaddr at, uint32_t room) {
     const long read = fits && size > 0 ? (long)fread(G(at), 1, (size_t)size, file) : 0;
 
     fclose(file);
+
     return fits && read == size ? size : -1;
 }
 
@@ -409,6 +422,7 @@ static void register_classes(int map) {
         /* The slot it took gets the stand-in, and the class's own map's row index. */
         const int with_data = size > 0;
         const uint32_t slot = GREF(uint32_t, with_data ? count : modelless) - 1u;
+
         const gaddr updates =
             OPENRAC_LDATA(39, with_data ? L39_CLASS_UPDATES : L39_MODELLESS_UPDATES);
         const gaddr aux_by_slot = OPENRAC_LDATA(39, with_data ? L39_CLASS_AUX : L39_MODELLESS_AUX);
@@ -470,11 +484,13 @@ void rac3_mp_foreign_classes_load(int map) {
         {L39_MODELLESS_AUX, 0x80u},
         {L39_CLASS_SCALES, CLASS_SLOTS * 4u},
         {L39_PLAYERS, PLAYERS_SIZE},
-        {L39_POOL_255, 255u * 8u},
-        {L39_POOL_209, 209u * 8u},
-        {L39_POOL_193, 193u * 8u},
-        {L39_POOL_193_2, 193u * 8u},
-        {L39_POOL_129, 129u * 8u},
+        /* The counter and spare precede the eight rows. */
+        {L39_POOL_HISTORY, 193u * 8u + 2u},
+        {L39_POOL_255, 255u * 8u + 2u},
+        {L39_POOL_209, 209u * 8u + 2u},
+        {L39_POOL_193, 193u * 8u + 2u},
+        {L39_POOL_193_2, 193u * 8u + 2u},
+        {L39_POOL_129, 129u * 8u + 2u},
     };
 
     /* Each table goes in and out whole. */

@@ -20,6 +20,12 @@
 
 struct net_dme_state dme = {.sender = -1};
 
+int rac3_mp_wide_banks;
+
+gaddr rac3_mp_protected_byte(gaddr address) {
+    return address;
+}
+
 #define HERO 0x1000u
 #define NET 0x7000u
 #define DATA 0x8000u
@@ -106,6 +112,7 @@ gaddr openrac_relocate_level_data(int from, gaddr address) {
     }
 
     CHECK(from == 39 && address == RAC3_LADDR(39, 0x00271500u));
+
     return 0x12000;
 }
 
@@ -118,6 +125,7 @@ static int allocate_moby(int oclass, int size) {
 
 static int equip(int hero) {
     CHECK(hero == HERO);
+
     for (int i = 0; i < 2; ++i) {
         for (int type = 50; type < 70; ++type) {
             CHECK(!fix_create_moby(40, type, 128, allocate_moby));
@@ -132,6 +140,7 @@ static int equip(int hero) {
     GREF(uint8_t, CLASS_POSES + CLASS_INDICES + 50) = 0xff;
     CHECK(!fix_create_moby(40, 50, 128, allocate_moby));
     CHECK(!fix_create_moby(40, -1, 128, allocate_moby));
+
     return 42;
 }
 
@@ -152,6 +161,7 @@ static int hit(int player, int source) {
     GREF(int32_t, player + PLAYER_WEAPON) = 4;
     GREF(float, DATA + NET_DATA_HIT_POINTS) = 0;
     GREF(int16_t, player + PLAYER_NO_INPUT) = 20;
+
     return 42;
 }
 
@@ -217,6 +227,7 @@ static void check_put_away(void) {
             CHECK(GREF(gaddr, HERO + 0x748) == 0x9000);
         }
     }
+
     GREF(uint8_t, HERO + PLAYER_IS_LOCAL) = 0;
     GREF(gaddr, HERO + 0x748) = 0;
 }
@@ -362,6 +373,7 @@ static void check_events(void) {
     CHECK(rac3_mp_fix_flags() == 3);
 
     const gaddr own = GREF(gaddr, BOX + GADGET_HEAD);
+
     CHECK(GREF(int32_t, own + GADGET_EVENT_TIME) == 10000);
     CHECK(GREF(int32_t, own + GADGET_MESSAGE + GADGET_EVENT_TIME) == 10100);
 
@@ -426,6 +438,7 @@ static int receive(int a0, int a1, int a2, int message) {
     fix_unit_allocate(
         find_unit(GREF(int32_t, message + UNIT_UID)) ? UNIT + 0x38 : HEAD, allocate_node
     );
+
     return 32;
 }
 
@@ -446,6 +459,7 @@ static int recycle(int node, int head) {
     GREF(gaddr, link) = GREF(gaddr, node + UNIT_NEXT);
     GREF(gaddr, node + UNIT_NEXT) = 0;
     ++recycled;
+
     return GREF(gaddr, link);
 }
 
@@ -480,9 +494,11 @@ static gaddr attach(int type, int uid, int owner, int local, gaddr index) {
     GREF(uint16_t, MOBY + MOBY_OCLASS) = type;
     GREF(gaddr, MOBY + MOBY_UNIT) = local ? UNIT + UNIT_STRIDE : UNIT;
     const gaddr unit = GREF(gaddr, MOBY + MOBY_UNIT);
+
     GREF(int32_t, unit) = uid;
     GREF(int32_t, unit + UNIT_OWNER) = owner;
     GREF(uint8_t, unit + UNIT_ACTIVE) = 1;
+
     return MOBY;
 }
 
@@ -590,6 +606,7 @@ static void check_movement(void) {
             range_low = i & 1 ? 480 : 580;
             fix_ball_update(MOBY, ball_update);
             const int ticks = ball_ticks;
+
             CHECK(ticks >= range_low && ticks <= 600);
 
             if (!local) {
@@ -894,6 +911,7 @@ static int told(int flag, int held, int said) {
     GREF(uint8_t, HERO + PLAYER_WANTS_WRENCH) = 0;
     fix_remote_update(40, HERO, read_told, NULL);
     CHECK(GREF(int32_t, RAY_VARS + DATA_HELD) == said);
+
     return told_in_update;
 }
 
@@ -955,6 +973,7 @@ static void turret_update(gaddr turret) {
 
 static int turret_think(gaddr turret, int skip) {
     const gaddr vars = GREF(gaddr, turret + MOBY_VARS);
+
     float* const health = &GREF(float, vars + TURRET_HEALTH);
 
     CHECK(!skip && GREF(int32_t, vars + TURRET_NEXT_LOOK) == INT32_MAX);
@@ -1007,6 +1026,12 @@ static void check_turret(void) {
 static const uint16_t k_words[] = {0x2476, 0x19E4, 0x19E7};
 
 #define NEW_HERO 0x20000u
+#define EXTRA_POOL (HERO_POOL + 0x1000u)
+
+gaddr rac3_mp_protected_of(gaddr of, gaddr address) {
+    return rac3_mp_wide_banks && of == NEW_HERO && address == HERO_POOL ? EXTRA_POOL : address;
+}
+
 #define HERO_WORDS (sizeof k_words / sizeof k_words[0])
 
 static void clear_hero(gaddr hero) {
@@ -1017,7 +1042,9 @@ static void clear_hero(gaddr hero) {
 static uint8_t* word_byte(gaddr handle, uint32_t byte) {
     const uint32_t number = GREF(uint8_t, handle);
 
-    return G(HERO_POOL + number + 1 + ((handle - number + byte * 5) & 7) * 255);
+    const gaddr pool = rac3_mp_wide_banks ? EXTRA_POOL : HERO_POOL;
+
+    return G(pool + number + 1 + ((handle - number + byte * 5) & 7) * 255);
 }
 
 static uint32_t read_word(gaddr handle) {
@@ -1059,6 +1086,15 @@ static void check_hero_values(void) {
 
     CHECK(GREF(uint8_t, HERO_POOL) == HERO_WORDS);
 
+    /* The same handles in a second bank must leave the original pool alone. */
+    rac3_mp_wide_banks = 1;
+    GREF(uint8_t, EXTRA_POOL) = HERO_WORDS;
+    fix_hero_construct(NEW_HERO, clear_hero);
+    CHECK(GREF(uint8_t, NEW_HERO + k_words[0]) == 1);
+    CHECK(read_word(NEW_HERO + k_words[0]) == 0);
+    rac3_mp_wide_banks = 0;
+    CHECK(read_word(NEW_HERO + k_words[0]) == 100u);
+
     /* A new map starts its pool again, and the handles of the last one count for nothing. */
     GREF(uint8_t, HERO_POOL) = 0;
     fix_hero_construct(NEW_HERO, clear_hero);
@@ -1088,5 +1124,6 @@ int main(void) {
     check_turret();
     check_hero_values();
     free(openrac_guest_base);
+
     return 0;
 }

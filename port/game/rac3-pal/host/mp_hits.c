@@ -68,7 +68,7 @@ enum {
 #define SAME_MS 400   /* a hit of both consoles */
 #define STREAM_MS 50  /* the lava gun and the wrench hit on every frame */
 #define SWING_MS 250  /* one swing of the wrench */
-#define STREAMS 16    /* that many players hit by them at once */
+#define STREAMS 24    /* that many players hit by them at once */
 #define STREAM_HITS 8 /* in one claim on a vehicle, which each of them hurts */
 #define NOTES 8
 #define WRENCH_REACH 10.0f
@@ -264,6 +264,7 @@ static struct stream* find_stream(const struct claim* c, int64_t now) {
  * the last one is enough. A vehicle is not, so its claim has the damage of all. */
 static void stream_claim(int32_t member, struct claim* c) {
     const int64_t now = mp_net_host_ms();
+
     struct stream* s = find_stream(c, now);
 
     /* The game lets the wrench hurt a player again after 6 frames. A swing ends before that, but
@@ -335,6 +336,7 @@ static void add_hit_note(struct notes* notes, int target, int claim, int counted
 static int own_hit(struct shooter* from, int weapon, int target) {
     const int64_t now = mp_net_host_ms();
     const int counts = !from->claims || from->late;
+
     struct notes* notes = &from->notes[weapon];
     struct note* claim = find_note(notes, target, 1, now);
 
@@ -360,6 +362,7 @@ static int queue_hit(const struct mp_hits_map* map, gaddr moby, gaddr source, st
     gaddr targets[2];
     const int count = srv.state_repeat ? targets_of(moby, targets) : 0;
     int weapon = -1;
+
     gaddr here = 0; /* the first of them on this console */
     const gaddr shooter = count ? find_shooter(map, targets[0], source, &weapon) : 0;
 
@@ -379,6 +382,7 @@ static int queue_hit(const struct mp_hits_map* map, gaddr moby, gaddr source, st
         } else if (shooter_here && m && m->id != told) {
             /* Two riders of one console need one claim. */
             told = m->id;
+            mp_net_fought(m->index);
             claim_hit(m->id, targets[i], moby, shooter, weapon, *c);
         }
     }
@@ -389,6 +393,10 @@ static int queue_hit(const struct mp_hits_map* map, gaddr moby, gaddr source, st
     if (shooter_here || target < 0 || slot < 0 || slot >= ROOM_MAX) {
         return 1;
     }
+
+    const gaddr net = GREF(gaddr, shooter + HERO_NET);
+
+    mp_net_fought(net ? GREF(int32_t, net) : -1);
 
     hits.from[slot].source[weapon] = source;
 
@@ -434,6 +442,7 @@ int rac3_mp_hits_valid(const uint8_t* body, size_t length) {
     }
 
     const int most = is_stream(c.weapon) && c.what & CLAIM_VEHICLE ? STREAM_HITS : 1;
+
     int ok = c.target < ROOM_MAX && c.shooter < ROOM_MAX && c.target != c.shooter
              && c.what <= (CLAIM_PUSHED | CLAIM_VEHICLE) && !(c.flags & ~HIT_FLAGS) && c.damage > 0
              && c.damage < most * k_limits[c.weapon].damage + 0.01f && isfinite(c.power);
@@ -516,6 +525,7 @@ static void hurt(
     const struct mp_hits_map* map, gaddr player, gaddr shooter, const struct claim* c
 ) {
     const gaddr vehicle = GREF(gaddr, player + HERO_VEHICLE);
+
     const gaddr moby =
         GREF(gaddr, c->what & CLAIM_VEHICLE ? vehicle + VEHICLE_MOBY : player + HERO_MOBY);
     const struct shooter* from = &hits.from[c->shooter];
@@ -578,6 +588,7 @@ static const char* judge(const struct claim* c, gaddr player, gaddr shooter, int
     }
 
     const int late = too_late(from, own, ago);
+
     struct note* hit = find_note(notes, c->target, 0, now);
 
     if (is_stream(c->weapon)) {

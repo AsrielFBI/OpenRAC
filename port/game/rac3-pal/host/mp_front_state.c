@@ -1450,27 +1450,23 @@ static void fill_results(openrac_front_state* state) {
         const int kills = GREF(int16_t, rac3_mp_wide_results(RESULTS_COMBAT, slot));
         const int deaths = GREF(int16_t, rac3_mp_wide_results(RESULTS_COMBAT, slot) + 2u);
 
-        /* Past the game's eight slots only the kills and deaths are kept. */
         const int first =
-            mode == FRONT_SIEGE ? GREF(uint8_t, RESULTS + RESULTS_NODES + (gaddr)(slot & 7))
-            : mode == FRONT_CTF ? GREF(uint8_t, RESULTS + RESULTS_CAPTURES + (gaddr)(slot & 7))
+            mode == FRONT_SIEGE ? GREF(uint8_t, rac3_mp_wide_results(RESULTS_NODES, slot))
+            : mode == FRONT_CTF ? GREF(uint8_t, rac3_mp_wide_results(RESULTS_CAPTURES, slot))
                                 : suicides;
 
         /* The game counts a suicide against the kills. */
         snprintf(result->cells[0], sizeof result->cells[0], "%d", kills - suicides);
         snprintf(result->cells[1], sizeof result->cells[1], "%d", deaths);
-        result->cells[2][0] = result->cells[3][0] = result->cells[4][0] = 0;
+        snprintf(result->cells[2], sizeof result->cells[2], "%d", first);
+        result->cells[3][0] = result->cells[4][0] = 0;
 
-        if (slot < 8 || mode == FRONT_DEATHMATCH) {
-            snprintf(result->cells[2], sizeof result->cells[2], "%d", first);
-        }
-
-        if (slot < 8 && mode == FRONT_CTF) {
+        if (mode == FRONT_CTF) {
             snprintf(
                 result->cells[3],
                 sizeof result->cells[3],
                 "%d",
-                GREF(uint8_t, RESULTS + RESULTS_RETURNS + (gaddr)slot)
+                GREF(uint8_t, rac3_mp_wide_results(RESULTS_RETURNS, slot))
             );
         }
 

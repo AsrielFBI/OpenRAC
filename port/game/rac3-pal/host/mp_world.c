@@ -341,6 +341,7 @@ static void rule_fields(const struct object_rule* rule, gaddr vars, struct bytes
 /* Adds the object at `object` to the match. */
 static void write_object(struct output* out, int map, gaddr object) {
     uint8_t fields[RECORD_MAX];
+
     struct bytes b = {fields, sizeof fields, 0};
     const gaddr moby = GREF(gaddr, object + OBJECT_MOBY);
     const int index = mp_map_moby_index(map, moby);
@@ -351,6 +352,7 @@ static void write_object(struct output* out, int map, gaddr object) {
     }
 
     const int moby_class = GREF(uint16_t, moby + MOBY_CLASS);
+
     const struct object_rule* rule = rule_of(moby_class);
     const gaddr vars = GREF(gaddr, moby + MOBY_VARS);
 
@@ -440,6 +442,7 @@ static void apply_pickup(
 ) {
     const gaddr moby = GREF(gaddr, object + OBJECT_MOBY);
     const int here = GREF(uint8_t, moby + MOBY_STATE);
+
     struct bytes fields = *b;
     struct bytes rest = *b;
 
@@ -509,6 +512,7 @@ static void apply_object(const struct mp_map_tables* map, struct bytes* b) {
     }
 
     const int state = words[6] >> 8 & 0xFF;
+
     const struct object_rule* rule = rule_of(moby_class);
     const gaddr vars = GREF(gaddr, moby + MOBY_VARS);
 
@@ -621,6 +625,7 @@ static int32_t rider_uid(gaddr player) {
 /* Adds vehicle `index` to the match. */
 static void write_vehicle(struct output* out, gaddr vehicle, int index) {
     uint8_t fields[RECORD_MAX];
+
     struct bytes b = {fields, sizeof fields, 0};
     const gaddr moby = GREF(gaddr, vehicle + VEHICLE_MOBY);
 
@@ -672,6 +677,7 @@ static void apply_vehicle(const struct mp_map_tables* map, struct bytes* b) {
     const int index = words[0] & 0xFFFF;
     const int action = words[0] >> 16;
     const gaddr vehicle = map->vehicles + VEHICLE_BYTES * (unsigned)index;
+
     const gaddr moby =
         b->failed || index >= GREF(int32_t, map->vcount) ? 0 : GREF(gaddr, vehicle + VEHICLE_MOBY);
 
@@ -702,8 +708,10 @@ static void apply_vehicle(const struct mp_map_tables* map, struct bytes* b) {
 
     GREF(int32_t, vehicle + VEHICLE_WRECK_TIME) = words[3];
     GREF(int32_t, vehicle + VEHICLE_WAIT) = words[4];
+    /* Only the pad's team flags travel in a snapshot. Preserve the local vehicle bits. */
     GREF(uint32_t, vehicle + VEHICLE_BITS) =
-        (GREF(uint32_t, vehicle + VEHICLE_BITS) & ~VEHICLE_TEAM_FLAGS) | (uint32_t)words[5];
+        (GREF(uint32_t, vehicle + VEHICLE_BITS) & ~VEHICLE_TEAM_FLAGS)
+        | ((uint32_t)words[5] & VEHICLE_TEAM_FLAGS);
     GREF(int32_t, vehicle + VEHICLE_HEALTH) = words[6];
     GREF(uint8_t, moby + MOBY_ACTION) = (uint8_t)action;
     set_hidden(moby, action == VEHICLE_COMES_BACK || action == VEHICLE_OUT_OF_PLAY);
@@ -722,8 +730,10 @@ static void apply_vehicle(const struct mp_map_tables* map, struct bytes* b) {
 #define UNIT_HEALTH 0x30u
 
 /* A message about units on channel 7: s32 operation and UID behind class and channel. */
+#define MESSAGE_CLIENT 6u
 #define MESSAGE_OPERATION 10u
 #define MESSAGE_UID 14u
+#define MESSAGE_CLASS 22u /* Class of a create, count of a group. */
 
 enum {
     MESSAGE_CREATE = 0,
@@ -844,6 +854,7 @@ static void write_units(struct output* out, const struct mp_map_tables* map) {
     /* Then each unit's place, health and state. */
     for (unsigned i = 0; i < UNITS; i++) {
         uint8_t fields[RECORD_MAX];
+
         struct bytes b = {fields, sizeof fields, 0};
         const gaddr unit = map->units + UNIT_BYTES * i;
         const gaddr moby = GREF(uint8_t, unit + UNIT_ACTIVE) ? GREF(gaddr, unit + UNIT_MOBY) : 0;
@@ -866,10 +877,23 @@ static void write_units(struct output* out, const struct mp_map_tables* map) {
 static void apply_message(const struct mp_map_tables* map, const uint8_t* bytes, size_t length) {
     const member* host = mp_net_room_member(room.host);
 
-    /* Only a message that the game itself would take from its host is used. */
+    /* The host replays other consoles' creates and groups. Check the original
+     * client with this room's UID layout, even if that console has left. */
     if (!host || length < MESSAGE_UID + 4 || length > NOTE_BYTES || bytes[0] != 2
         || bytes[1] != CHANNEL_UNIT_MESSAGE
-        || !mp_validate_body(RELAY_ROOM_PACKET, 0, bytes, length, RAC3_ROOM_MAX)) {
+        || !mp_validate_sender(
+            RELAY_ROOM_PACKET, bytes, length, get32(bytes + MESSAGE_CLIENT), 0
+        )) {
+        return;
+    }
+
+    const int operation = get32(bytes + MESSAGE_OPERATION);
+    const int overlay = openrac_game_loaded_overlay();
+
+    /* Only groups and creates survive in the log. Creates need a map constructor. */
+    if (operation != MESSAGE_GROUP
+        && (operation != MESSAGE_CREATE
+            || !mp_validate_unit_class(overlay, get32(bytes + MESSAGE_CLASS)))) {
         return;
     }
 
@@ -878,14 +902,13 @@ static void apply_message(const struct mp_map_tables* map, const uint8_t* bytes,
     /* A create message in the log means that its unit was made, or is on its way. */
     for (int i = 0; i < made.count; i++) {
         /* The same unit is made only once. */
-        if (made.notes[i].uid == uid
-            && made.notes[i].operation == get32(bytes + MESSAGE_OPERATION)) {
+        if (made.notes[i].uid == uid && made.notes[i].operation == operation) {
             return;
         }
     }
 
     /* A unit that stands here already is not made twice. */
-    if (get32(bytes + MESSAGE_OPERATION) == MESSAGE_GROUP || !unit_moby(map, uid)) {
+    if (operation == MESSAGE_GROUP || !unit_moby(map, uid)) {
         mp_net_dme_replay(host->index, bytes, length);
     }
 }
@@ -956,6 +979,7 @@ static void write_scores(struct output* out) {
     const gaddr mode = rac3_mp_wide_mode();
     const gaddr captures = GREF(gaddr, mode + MATCH_CAPTURES);
     uint8_t fields[RECORD_MAX] = {0};
+
     struct bytes b = {fields, sizeof fields, 0};
 
     /* Each player has a row of scores. */

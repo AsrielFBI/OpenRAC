@@ -16,7 +16,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(next(p for p in Path(__file__).resolve().parents if p.name == "trespasser")))
 import test_hostgen  # noqa: E402
+from translator.catalogue import program  # noqa: E402
 from translator.csource import wide_c  # noqa: E402
+from translator.lower import lower  # noqa: E402
 
 SITE = 0x00500000
 # SCORES and, right behind it, LIVES; the settings object has its TEAMS at 0x20; ROWS is [row][slot].
@@ -66,6 +68,39 @@ START = """
 
 
 class Table(unittest.TestCase):
+    def test_protected_members_select_the_bank_on_both_discs(self):
+        """Direct hero fields must reach mp_protected.h just like a dereferenced handle."""
+        class Hero(lower.Unit):
+            def object_of(self, base, arrow):
+                return lower.LV("", "player", "Hero")
+
+        games = Path(__file__).resolve().parents[2] / "game"
+        for folder in (games / "rac3-pal", games / "rac3-ntsc"):
+            cfg = json.loads((folder / "mp/hostgen.json").read_text())
+            game = program.Program()
+            game.gref_members = set(cfg.get("gref_members", []))
+            unit = Hero(game, "hero.c", {}, lower.UnitReport("hero.c"))
+            for name in ("f19E6", "b19E6", "unk1A41", "other", "key"):
+                with self.subTest(game=cfg["id"], member=name):
+                    field = {"inner": [{}], "name": name, "type": {"qualType": "unsigned char"}}
+                    lv = unit.lv_member(field)
+                    self.assertIn(f"offsetof(Hero, {name})", lv.addr)
+                    if name in ("other", "key"):
+                        self.assertIn(f"->{name}", lv.text)
+                    else:
+                        self.assertEqual(lv.text, f"GREF(unsigned char, {lv.addr})")
+
+            # The PAL quick-select helper reads its handle directly. Other
+            # records also have a 'key', including some non-byte fields.
+            class QuickSelect(lower.Unit):
+                def object_of(self, base, arrow):
+                    return lower.LV("", "number", "ScrambledValueKeyMp")
+
+            unit = QuickSelect(game, "quick.c", {}, lower.UnitReport("quick.c"))
+            field = {"inner": [{}], "name": "key", "type": {"qualType": "const unsigned char"}}
+            lv = unit.lv_member(field)
+            self.assertEqual(lv.text, f"GREF(const unsigned char, {lv.addr})")
+
     def read(self, *rows: str) -> dict:
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp, "wide_c.tsv")
@@ -94,16 +129,21 @@ class Table(unittest.TestCase):
 class InTheC(test_hostgen.Translate):
     """Each test's func_L39_00500000 is run with ten players."""
 
-    def play(self, c: str, sites: list[str], rows: str = "", stubs: int = 0) -> list[str]:
-        """The lines a small game prints: its C, its instructions' edits and the rows by hand."""
+    def play(self, c: str, sites: list[str], rows: str = "", stubs: int = 0, moved: dict | None = None) -> list[str]:
+        """The lines a small game prints: its C, its instructions' edits and the rows by hand. MOVED: names of
+        level 39's globals and their addresses there (a release's "level_data")."""
         wide = {"address": "wide_address", "bound": "wide_bound", "span": "wide_span", "rowoff": "wide_rowoff",
                 "rowptr": "wide_rowptr", "scratch": "wide_scratch", "tables": TABLES, "settings": "00240100",
                 "storage": STORAGE, "rows": "00240200 32 3", "programs": {"39": {"own": "00240040"}},
                 "sites": {"39": {f"{SITE + 4 * k:08X}": s for k, s in enumerate(sites)}}}
+        name = "levels/shared/L39_00500000.c" if moved else "a.c"
+        here = "gaddr openrac_relocate_level_data(int level, gaddr a) { return a; }\n"  # one level: where it is
         return self.run_program(
-            {"a.c": DATA + c + START}, places=f"func_L39_{SITE:08X}\tlevel\t256\tfp\t1\t39:{SITE:08X}\n",
-            config={"asm": {"wide": "wide.json", "wide_c": "wide_c.tsv"}}, host_c=HOST,
-            extra_files={"wide.json": json.dumps(wide),
+            {name: DATA + c + START}, places=f"func_L39_{SITE:08X}\tlevel\t256\tfp\t1\t39:{SITE:08X}\n",
+            config={"asm": {"wide": "wide.json", "wide_c": "wide_c.tsv"}, "symbols": ["../moved.json"]},
+            host_c=HOST + here * bool(moved),
+            extra_files={"moved.json": json.dumps({"values": {}, "level_data": {"39": moved or {}}}),
+                         "wide.json": json.dumps(wide),
                          "wide_c.tsv": "".join(f"func_L39_{SITE:08X}\t{r}\n" for r in rows.splitlines())}, stubs=stubs)
 
     def test_an_index_a_pointer_and_a_loop_reach_the_port_s_slots(self):
@@ -118,6 +158,13 @@ class InTheC(test_hostgen.Translate):
             }
         """, ["ea SCORES", "ea LIVES", "bound"])
         self.assertEqual(out, [str(55 * 1000 + 109)])
+
+    def test_a_release_s_address_of_a_name_tells_the_table(self):
+        out = self.play("""
+            extern int D_L39_00250000[];
+            int func_L39_00500000(int n) { return D_L39_00250000[n]; }
+        """, ["ea SCORES"], moved={"D_L39_00250000": "0x00240000"})
+        self.assertEqual(out, ["10"])
 
     def test_the_settings_are_read_through_their_pointer(self):
         out = self.play("""

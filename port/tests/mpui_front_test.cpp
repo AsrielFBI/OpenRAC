@@ -15,6 +15,7 @@
 #include <string_view>
 #include <vector>
 
+#include "mpui/front/chrome.h"
 #include "mpui/front/front.h"
 #include "mpui/front/keys.h"
 #include "mpui/front/theme.h"
@@ -34,6 +35,7 @@ public:
     struct Line {
         Point at;
         float wide = 0.0f;
+        float high = 0.0f;  // The actual letter height after fitting the line.
         std::string text;
         std::optional<Area> clip;  // The clip in force when it was drawn.
     };
@@ -56,22 +58,27 @@ public:
     void quad(const Point (&corners)[4], const Colour (&colours)[4]) override {
         // Observe the drawn selection and thumb, including how far a drag actually moved them.
         const Colour ink = colours[0];
+
         const Area box{
             corners[0].x, corners[0].y, corners[3].x - corners[0].x, corners[3].y - corners[0].y
         };
+
         if (ink.r == theme::kBar.r && ink.g == theme::kBar.g && ink.b == theme::kBar.b) {
             // Rules have the same ink, but are much thinner than a selected control.
             if (box.w > 8 && box.h > 5 && std::abs(ink.a - theme::kBar.a) < 0.001f) {
                 focus = box;
             }
+
             // The list uses a three-unit thumb, bright while held.
             if (box.w == 3 && box.h > 10 && ink.a > 0.74f) {
                 thumb = box;
             }
         }
+
         for (const Point corner : corners) {
             broken += std::isfinite(corner.x) && std::isfinite(corner.y) ? 0 : 1;
         }
+
         for (const Colour colour : colours) {
             broken += colour.a >= 0.0f && colour.a <= 1.001f ? 0 : 1;
         }
@@ -87,9 +94,10 @@ public:
         return characters * style.size * 0.5f * style.across;
     }
 
+    // Records the bounds of each printed line, including the separate shadow pass.
     void text(Point at, std::string_view text, TextStyle style, Colour) override {
         broken += std::isfinite(at.x) && std::isfinite(at.y) ? 0 : 1;
-        lines.push_back({at, text_width(text, style), std::string(text), m_clip});
+        lines.push_back({at, text_width(text, style), style.size, std::string(text), m_clip});
     }
 
     void icon(Icon icon, const Area& area, Colour) override {
@@ -102,6 +110,7 @@ public:
 
     bool shape(int, float, Colour, const std::function<Point(Point)>& place) override {
         const Point middle = place({0.0f, 0.0f});
+
         broken += std::isfinite(middle.x) && std::isfinite(middle.y) ? 0 : 1;
         return true;
     }
@@ -170,6 +179,7 @@ struct World {
         std::uint64_t key, std::uint32_t flags, std::string_view name
     ) {
         openrac_front_person out{};
+
         out.key = key;
         out.session = static_cast<std::int32_t>(key);
         out.slot = -1;
@@ -181,6 +191,7 @@ struct World {
         put(out.tag, "7F3A");
         put(out.where, "Bakisi Isles, Siege");
         put(out.platform_name, "Linux, PS5 pad");
+
         return out;
     }
 
@@ -223,6 +234,7 @@ struct World {
         for (std::size_t n = 0; n < blocked.size(); ++n) {
             blocked[n] = person(300 + n, OPENRAC_FRONT_BLOCKED, "Blocked");
         }
+
         for (std::size_t n = 0; n < servers.size(); ++n) {
             servers[n].key = 10 + n;
             servers[n].flags = n == 0 ? OPENRAC_FRONT_SERVER_HERE : OPENRAC_FRONT_SERVER_FAVOURITE;
@@ -232,6 +244,7 @@ struct World {
                 "A server for everyone, with a rather long description that has to be cut or "
                 "wrapped.");
         }
+
         for (std::size_t n = 0; n < games.size(); ++n) {
             games[n].key = 500 + n;
             games[n].flags = n == 1 ? OPENRAC_FRONT_GAME_LOCKED : 0;
@@ -248,11 +261,13 @@ struct World {
             put(games[n].people[0], "One");
             put(games[n].people[1], "Two");
         }
+
         for (std::size_t n = 0; n < rooms.size(); ++n) {
             rooms[n].id = static_cast<std::int32_t>(n + 1);
             rooms[n].here = n == 0;
             put(rooms[n].name, "Room");
         }
+
         for (std::size_t n = 0; n < lines.size(); ++n) {
             lines[n].id = n + 1;
             lines[n].kind = static_cast<int>(n % 5);
@@ -261,6 +276,7 @@ struct World {
                 "A line of chat that is long enough to need a second row on every width of the "
                 "picture, or a third.");
         }
+
         for (std::size_t n = 0; n < options.size(); ++n) {
             options[n].id = static_cast<int>(n + 1);
             options[n].kind = static_cast<int>(n % 6);
@@ -272,22 +288,26 @@ struct World {
             put(options[n].value, "Value");
             put(options[n].help, "What this option does.");
         }
+
         for (std::size_t n = 0; n < filters.size(); ++n) {
             filters[n] = options[n];
             filters[n].kind =
                 n % 2 == 0 ? OPENRAC_FRONT_OPTION_CHOICE : OPENRAC_FRONT_OPTION_TOGGLE;
         }
+
         for (std::size_t n = 0; n < facts.size(); ++n) {
             facts[n].page = static_cast<int>(n % 3);
             put(facts[n].label, "Fact");
             put(facts[n].value, n % 7 == 0 ? "" : "123");
         }
+
         for (std::size_t n = 0; n < ranks.size(); ++n) {
             ranks[n].key = 700 + n;
             ranks[n].place = static_cast<int>(n + 1);
             put(ranks[n].name, "Ranked");
             put(ranks[n].score, "1200");
         }
+
         for (std::size_t n = 0; n < results.size(); ++n) {
             results[n].person = people[n];
             results[n].team = static_cast<int>(n % 2);
@@ -364,6 +384,7 @@ struct World {
         state.quick[1] = "Good game";
 
         openrac_front_match& match = state.match;
+
         match.host = match.can_start = match.can_ready = match.team_play = 1;
         match.teams = 2;
         match.players = match.most = 8;
@@ -413,6 +434,7 @@ constexpr std::string_view kEventPage = R"({"schema":3,"revision":1,"hide":["sta
 std::string quiet_page() {
     std::string page(kEventPage);
     const std::string_view show = R"("show":"event",)";
+
     page.erase(page.find(show), show.size());
 
     return page;
@@ -447,6 +469,7 @@ struct Session {
     // Draws a frame with `presses`, then lets them go for one.
     void press(std::uint32_t presses) {
         Input input;
+
         input.presses = input.held = presses;
         frame(input);
         frame();
@@ -472,6 +495,7 @@ struct Session {
     // Presses and lets go of the pointer at `place`.
     void click(Point place) {
         Input input;
+
         input.has_pointer = input.pointer_moved = true;
         input.pointer = place;
         frame(input);
@@ -504,6 +528,7 @@ struct Session {
 // The screens follow the game's stage, and the player's own place in the menu survives a match.
 void test_the_screen_follows_the_stage() {
     Session session;
+
     session.world.state.stage = OPENRAC_FRONT_STAGE_NONE;
     session.frame();
     CHECK(session.front.screen() == OPENRAC_FRONT_CLOSED);
@@ -540,6 +565,7 @@ void test_the_screen_follows_the_stage() {
 // Back closes one screen at a time and leaves online play only from the online menu.
 void test_back() {
     Session session;
+
     session.frame();
     session.front.open(OPENRAC_FRONT_FRIENDS);
     session.frame();
@@ -554,6 +580,7 @@ void test_back() {
 // A room is left only after a yes, and the question starts on "NO".
 void test_leaving_a_room_is_asked() {
     Session session;
+
     session.world.state.stage = OPENRAC_FRONT_STAGE_ROOM;
     session.frame();
     session.press(PRESS_BACK);
@@ -572,6 +599,7 @@ void test_leaving_a_room_is_asked() {
 void test_a_notice_is_answered_once() {
     Session session;
     openrac_front_notice& notice = session.world.state.notice;
+
     notice.id = 7;
     notice.kind = OPENRAC_FRONT_NOTICE_ERROR;
     put(notice.title, "GAME FULL");
@@ -583,6 +611,7 @@ void test_a_notice_is_answered_once() {
     session.drop();
     session.press(PRESS_ACCEPT);
     const openrac_front_command answer = session.find(OPENRAC_FRONT_DO_ANSWER_NOTICE);
+
     CHECK(answer.id == 7 && answer.value == 1);
     // The game takes a few frames to drop the message: a second press must not answer it again.
     session.press(PRESS_ACCEPT);
@@ -595,12 +624,14 @@ void test_a_notice_is_answered_once() {
     session.frame();
     session.press(PRESS_BACK);
     const openrac_front_command no = session.find(OPENRAC_FRONT_DO_ANSWER_NOTICE);
+
     CHECK(no.id == 8 && no.kind == OPENRAC_FRONT_DO_ANSWER_NOTICE && no.value == 0);
 }
 
 // A wait without buttons takes no press, and nothing below it does either.
 void test_a_wait_blocks_the_screen() {
     Session session;
+
     session.world.state.notice.id = 3;
     session.world.state.notice.kind = OPENRAC_FRONT_NOTICE_BUSY;
     put(session.world.state.notice.text, "Joining the game");
@@ -610,6 +641,7 @@ void test_a_wait_blocks_the_screen() {
     session.press(PRESS_ACCEPT);
     session.press(PRESS_BACK);
     openrac_front_command left;
+
     CHECK(!session.front.take(left));
     CHECK(session.front.screen() == OPENRAC_FRONT_ONLINE);
 }
@@ -617,13 +649,16 @@ void test_a_wait_blocks_the_screen() {
 // The microphone opens while the button is held, closes with it, and only where talking works.
 void test_push_to_talk() {
     Session session;
+
     session.frame();
     session.drop();
     Input held;
+
     held.held = PRESS_L2;
     session.frame(held);
     session.frame(held);
     openrac_front_command command;
+
     CHECK(
         session.front.take(command) && command.kind == OPENRAC_FRONT_DO_TALK && command.value == 1
     );
@@ -638,6 +673,7 @@ void test_push_to_talk() {
 // With voice chat switched off the talk button offers to switch it on, where people talk.
 void test_the_talk_button_turns_voice_on() {
     Session session;
+
     session.world.state.can_talk = 0;
     session.world.state.voice_off = 1;
     session.frame();
@@ -664,6 +700,7 @@ void test_the_keyboards_keys() {
             CHECK(kMenuKeys[other].usage != kMenuKeys[n].usage);
         }
     }
+
     for (const std::uint32_t press :
          {PRESS_ACCEPT,
           PRESS_BACK,
@@ -716,10 +753,12 @@ void test_talking_leaves_the_chat() {
 void test_the_chat_key_starts_typing() {
     for (const int stage : {OPENRAC_FRONT_STAGE_ROOM, OPENRAC_FRONT_STAGE_RESULTS}) {
         Session session(kNarrowWidth);
+
         session.world.state.stage = stage;
         session.world.state.can_chat = 1;
         session.frame();
         Input input;
+
         input.device = Device::KEYBOARD;
         input.has_keyboard = true;
         input.presses = input.held = PRESS_CHAT;
@@ -734,6 +773,7 @@ void test_the_chat_key_starts_typing() {
 
     // A pad opens it to choose from.
     Session session(kNarrowWidth);
+
     session.world.state.stage = OPENRAC_FRONT_STAGE_ROOM;
     session.world.state.can_chat = 1;
     session.frame();
@@ -744,6 +784,7 @@ void test_the_chat_key_starts_typing() {
 // The map's name and the mode's never lie over each other.
 void test_a_maps_two_names() {
     Session session(kNarrowWidth);
+
     put(session.world.state.create_map, "Bakisi Isles");
     put(session.world.state.create_mode, "Capture the Flag");
     session.frame();
@@ -752,6 +793,7 @@ void test_a_maps_two_names() {
     const auto& lines = session.canvas.lines;
     const auto map = std::ranges::find(lines, "Bakisi Isles", &Recorder::Line::text);
     const auto mode = std::ranges::find(lines, "Capture the Flag", &Recorder::Line::text);
+
     CHECK(map != lines.end() && mode != lines.end());
     CHECK(map->at.x + map->wide <= mode->at.x || std::abs(map->at.y - mode->at.y) > 10.0f);
 }
@@ -769,6 +811,7 @@ void open_card(Session& session, std::size_t n) {
 // The long version of a player's own build stands beside its label, not over it.
 void test_a_long_version_keeps_its_label() {
     Session session;
+
     put(session.world.people[3].version, "v2.0 (c4606f6, custom)");
     open_card(session, 3);
     float label_end = 0.0f, value_start = 0.0f;
@@ -787,6 +830,7 @@ void test_a_long_version_keeps_its_label() {
 // An admin's powers show only on whom they work, and none is used without a second step.
 void test_an_admins_powers() {
     Session session;
+
     open_card(session, 3);
     CHECK(
         session.canvas.shows("REPORT") && !session.canvas.shows("KICK")
@@ -794,12 +838,14 @@ void test_an_admins_powers() {
     );
 
     Session admin;
+
     open_card(admin, 2);
     CHECK(admin.canvas.shows("KICK") && admin.canvas.shows("BAN"));
 
     // Across to the powers, down through all of them: whatever is chosen asks first.
     for (int n = 0; n < 5; ++n) {
         Session one;
+
         open_card(one, 2);
         one.press(PRESS_RIGHT);
 
@@ -828,6 +874,7 @@ void test_an_admins_act_has_a_reason() {
               Act{OPENRAC_FRONT_POWER_MUTE_VOICE, !game_mutes},
               Act{OPENRAC_FRONT_POWER_BAN, true}}) {
             Session session;
+
             session.world.state.game_mutes = game_mutes ? 1 : 0;
             open_card(session, 2);
             session.front.close_popup();
@@ -847,6 +894,7 @@ void test_an_admins_act_has_a_reason() {
 
             session.press(PRESS_ACCEPT);
             const openrac_front_command sent = session.find(OPENRAC_FRONT_DO_ADMIN);
+
             CHECK(sent.id == act.power && sent.key == session.world.people[2].key);
             CHECK(std::string_view(sent.text) == "Spam");
             CHECK(sent.value == (act.timed ? 60 : 0));
@@ -858,6 +906,7 @@ void test_an_admins_act_has_a_reason() {
 // A moderator's bans end within a week, and the card says who is one.
 void test_a_moderator_bans_for_a_week_at_most() {
     Session session;
+
     session.world.state.penalty_limit = 10'080;
     session.world.people[2].flags |= OPENRAC_FRONT_MODERATOR;
     open_card(session, 2);
@@ -883,6 +932,7 @@ void test_a_moderator_bans_for_a_week_at_most() {
 void test_voice_trouble_is_said() {
     for (const int stage : {OPENRAC_FRONT_STAGE_MENU, OPENRAC_FRONT_STAGE_ROOM}) {
         Session session;
+
         session.world.state.stage = stage;
         session.frame();
 
@@ -902,6 +952,7 @@ void test_voice_trouble_is_said() {
 // Two players of one name are told apart by their tag, and a card shows its owner's build.
 void test_names_carry_their_tag() {
     Session session;
+
     session.world.friends[0].platform = OPENRAC_FRONT_OTHER_PLATFORM;
     put(session.world.friends[0].platform_name, "FreeBSD");
     session.frame();
@@ -911,15 +962,18 @@ void test_names_carry_their_tag() {
     CHECK(session.canvas.shows("#7F3A") && session.canvas.shows("FRE"));
     // Compare with the very same row when the player gave no platform name.
     const int named = session.canvas.unknown;
+
     if (!named) {
         std::fprintf(stderr, "Named platform shows initials without a question mark.\n");
     }
+
     put(session.world.friends[0].platform_name, "");
     session.frame();
     CHECK(session.canvas.unknown > 0 && session.canvas.unknown >= named);
     CHECK(!session.canvas.shows("FRE"));
 
     Session card;
+
     put(card.world.people[3].version, "1.24.0 (9f3a1c2)");
     open_card(card, 3);
     CHECK(card.canvas.shows("1.24.0 (9f3a1c2)"));
@@ -928,11 +982,13 @@ void test_names_carry_their_tag() {
 // The host maps an away session to the loading flag until the same player returns.
 void test_away_mark() {
     Session session;
+
     session.world.state.stage = OPENRAC_FRONT_STAGE_ROOM;
     session.frame();
     session.frame();
     const int present = session.canvas.hourglasses;
     auto& flags = session.world.people[2].flags;
+
     flags |= OPENRAC_FRONT_LOADING;
     session.frame();
     CHECK(session.canvas.hourglasses > present && session.canvas.shows("Player3"));
@@ -945,6 +1001,7 @@ void test_away_mark() {
 void test_a_report_is_shared_only_when_asked() {
     for (const bool share : {false, true}) {
         Session session;
+
         put(session.world.state.report_issuer, "OpenRAC");
         open_card(session, 3);
         session.front.close_popup();
@@ -965,12 +1022,14 @@ void test_a_report_is_shared_only_when_asked() {
         session.press(PRESS_DOWN);
         session.press(PRESS_ACCEPT);
         const openrac_front_command sent = session.find(OPENRAC_FRONT_DO_REPORT);
+
         CHECK(sent.kind == OPENRAC_FRONT_DO_REPORT && sent.id == 1);
         CHECK(sent.value == (share ? 1 : 0));
     }
 
     // Nobody else to tell: no such choice.
     Session alone;
+
     open_card(alone, 3);
     alone.front.close_popup();
     alone.front.show(Popup::REPORT);
@@ -982,6 +1041,7 @@ void test_a_report_is_shared_only_when_asked() {
 // The picture of a new game's map carries the map's and the mode's name.
 void test_a_new_game_names_its_map() {
     Session session;
+
     session.frame();
     session.front.open(OPENRAC_FRONT_CREATE);
     session.frame();
@@ -992,14 +1052,17 @@ void test_a_new_game_names_its_map() {
 // A text asked for goes out with the command it was asked for.
 void test_a_prompt_sends_its_text() {
     Session session;
+
     session.frame();
     openrac_front_command then{};
+
     then.kind = OPENRAC_FRONT_DO_WHISPER;
     then.key = 42;
     session.front.ask("WHISPER", "To Player2.", then, false, 5);
     session.frame();
     session.drop();
     Input input;
+
     input.has_keyboard = true;
     input.device = Device::KEYBOARD;
     session.frame(input);
@@ -1010,6 +1073,7 @@ void test_a_prompt_sends_its_text() {
     input.edits = EDIT_ENTER;
     session.frame(input);
     const openrac_front_command sent = session.find(OPENRAC_FRONT_DO_WHISPER);
+
     CHECK(sent.key == 42);
     CHECK(std::string_view(sent.text) == "h\xC3\xA9llo");
     CHECK(!session.front.popup_open() && !session.front.editing());
@@ -1019,6 +1083,7 @@ void test_a_prompt_sends_its_text() {
 void test_an_invitation_is_answered_anywhere() {
     Session session;
     openrac_front_invitation& invitation = session.world.state.invitation;
+
     invitation.id = 9;
     put(invitation.from, "Nova");
     put(invitation.text, "Hoven Gorge, Siege, 6/8");
@@ -1041,6 +1106,7 @@ void test_an_invitation_is_answered_anywhere() {
     session.press(PRESS_RIGHT);
     session.press(PRESS_ACCEPT);
     const openrac_front_command no = session.find(OPENRAC_FRONT_DO_ANSWER_INVITE);
+
     CHECK(no.kind == OPENRAC_FRONT_DO_ANSWER_INVITE && no.id == 9 && no.value == 0);
     CHECK(!session.front.popup_open() && !session.canvas.shows("Nova invites you"));
     session.press(PRESS_SELECT);
@@ -1052,6 +1118,7 @@ void test_an_invitation_is_answered_anywhere() {
     session.drop();
     session.press(PRESS_R1);
     const openrac_front_command yes = session.find(OPENRAC_FRONT_DO_ANSWER_INVITE);
+
     CHECK(yes.id == 10 && yes.value == 1);
 
     // One taken back closes its box.
@@ -1071,6 +1138,7 @@ void test_an_invitation_is_answered_anywhere() {
 void test_the_clan_page() {
     Session session;
     openrac_front_state& state = session.world.state;
+
     state.social = 1;
     state.clan_name[0] = 0;
     state.clan_count = 0;
@@ -1085,6 +1153,7 @@ void test_the_clan_page() {
     session.drop();
     session.press(PRESS_ACCEPT);
     const openrac_front_command yes = session.find(OPENRAC_FRONT_DO_ANSWER_INVITE);
+
     CHECK(yes.id == 12 && yes.value == 1);
     CHECK(!session.canvas.shows("JOIN CLAN") && session.canvas.shows("NO CLAN YET"));
 
@@ -1095,6 +1164,7 @@ void test_the_clan_page() {
     CHECK(!session.canvas.shows("JOIN CLAN"));
 
     Session clan;
+
     clan.world.state.clan_count = 3;
     clan.world.friends[2].flags = OPENRAC_FRONT_INVITED | OPENRAC_FRONT_ONLINE_NOW;
     clan.frame();
@@ -1108,6 +1178,7 @@ void test_a_leaders_card() {
     for (const int leader : {0, 1}) {
         Session session;
         openrac_front_state& state = session.world.state;
+
         state.clan_leader = leader;
         session.world.friends[0].flags = OPENRAC_FRONT_IS_FRIEND | OPENRAC_FRONT_ONLINE_NOW;
         session.frame();
@@ -1124,6 +1195,7 @@ void test_a_leaders_card() {
     for (const std::uint32_t blocked : {0u, static_cast<std::uint32_t>(OPENRAC_FRONT_BLOCKED)}) {
         Session session;
         openrac_front_person& stranger = session.world.friends[0];
+
         session.world.state.clan_leader = 1;
         session.world.state.clan_count = 0;
         stranger.clan[0] = 0;
@@ -1141,6 +1213,7 @@ void test_a_leaders_card() {
 // The ranking steps through the server's boards, both ways round.
 void test_the_ranking_changes_its_board() {
     Session session;
+
     session.frame();
     session.front.memory().stat_tab = 3;
     session.front.open(OPENRAC_FRONT_STATS);
@@ -1150,6 +1223,7 @@ void test_the_ranking_changes_its_board() {
     session.drop();
     session.press(PRESS_LEFT);
     const openrac_front_command last = session.find(OPENRAC_FRONT_DO_RANKS);
+
     CHECK(last.kind == OPENRAC_FRONT_DO_RANKS && last.id == 4 && last.value == 1);
     session.press(PRESS_RIGHT);
     CHECK(session.find(OPENRAC_FRONT_DO_RANKS).id == 1);
@@ -1194,6 +1268,7 @@ void test_a_servers_message_asks_for_no_words() {
     constexpr const char* kNote =
         "No server needs your recovery words. Type them only in the launcher.";
     Session session;
+
     session.frame();
     Point place{};
 
@@ -1224,10 +1299,12 @@ void test_a_long_text_is_cut_whole() {
 
     session.front.send(OPENRAC_FRONT_DO_SAY, 0, 0, 0, text);
     const openrac_front_command sent = session.find(OPENRAC_FRONT_DO_SAY);
+
     CHECK(std::string_view(sent.text) == std::string_view(text).substr(0, 255));
 
     session.front.send(OPENRAC_FRONT_DO_SAY, 0, 0, 0, "x" + text);
     const openrac_front_command cut = session.find(OPENRAC_FRONT_DO_SAY);
+
     CHECK(std::string_view(cut.text).size() == 254);
 }
 
@@ -1236,6 +1313,7 @@ void test_a_long_text_is_cut_whole() {
 // its buttons lead on.
 void test_a_servers_page() {
     Session session;
+
     session.world.state.stage = OPENRAC_FRONT_STAGE_MENU;
     session.frame();
     session.front.describe(described(kEventPage));
@@ -1256,6 +1334,7 @@ void test_a_servers_page() {
     }
 
     openrac_front_command sent = session.find(OPENRAC_FRONT_DO_SERVER);
+
     CHECK(std::string_view(sent.name) == "vote" && sent.value == 0);
     CHECK(session.canvas.shows("A"));
 
@@ -1315,6 +1394,7 @@ void test_a_servers_page() {
     session.frame();
     CHECK(session.front.screen() == OPENRAC_FRONT_ONLINE);
     std::string next(kEventPage);
+
     next.replace(next.find("\"revision\":1"), 12, "\"revision\":2");
     session.front.describe(described(next));
     session.frame();
@@ -1363,6 +1443,7 @@ void test_a_page_keeps_what_the_player_set() {
 // What is typed goes with its action, and the page shows it.
 void test_a_servers_page_takes_text() {
     Session session;
+
     session.world.state.stage = OPENRAC_FRONT_STAGE_MENU;
     session.frame();
     session.front.describe(described(R"({"schema":3,"show":"form","screens":[
@@ -1374,6 +1455,7 @@ void test_a_servers_page_takes_text() {
     session.frame();
     CHECK(session.canvas.shows("Never type a password"));
     Input typing;
+
     typing.typed = "Fireflies";
     typing.has_keyboard = true;
     session.frame(typing);
@@ -1382,6 +1464,7 @@ void test_a_servers_page_takes_text() {
     session.frame(typing);
     session.frame();
     const openrac_front_command sent = session.find(OPENRAC_FRONT_DO_SERVER);
+
     CHECK(std::string_view(sent.name) == "team");
     CHECK(std::string_view(sent.text) == "Fireflies");
     CHECK(session.canvas.shows("Fireflies"));
@@ -1390,6 +1473,7 @@ void test_a_servers_page_takes_text() {
 // A room offers its page on Select, and the page goes when the match starts.
 void test_a_servers_page_in_a_room() {
     Session session;
+
     session.world.state.stage = OPENRAC_FRONT_STAGE_ROOM;
     session.front.describe(described(quiet_page()));
     session.frame();
@@ -1419,6 +1503,7 @@ void test_a_servers_page_in_a_room() {
 void test_loading() {
     for (const float width : {kNarrowWidth, kWideWidth}) {
         Session session(width);
+
         session.world.state.stage = OPENRAC_FRONT_STAGE_ROOM;
         session.frame();
         session.world.state.stage = OPENRAC_FRONT_STAGE_LOADING;
@@ -1565,6 +1650,7 @@ int lines_outside(const Session& session, int screen) {
     for (const Recorder::Line& line : session.canvas.lines) {
         // What a clip cuts off is not on the picture.
         const float left = line.clip ? std::max(line.at.x, line.clip->x) : line.at.x;
+
         const float right = line.clip ? std::min(line.at.x + line.wide, line.clip->x + line.clip->w)
                                       : line.at.x + line.wide;
 
@@ -2013,6 +2099,7 @@ void lengthen(World& world) {
         fill(server.about);
         server.players = server.capacity = 99999;
     }
+
     for (openrac_front_game& game : world.games) {
         fill(game.name);
         fill(game.host);
@@ -2021,24 +2108,29 @@ void lengthen(World& world) {
         fill(game.rules);
         fill(game.reason);
     }
+
     for (openrac_front_room& room : world.rooms) {
         fill(room.name);
         room.players = 99999;
     }
+
     for (openrac_front_option& option : world.options) {
         fill(option.label);
         fill(option.value);
         fill(option.help);
     }
+
     for (openrac_front_fact& fact : world.facts) {
         fill(fact.label);
         fill(fact.value);
     }
+
     for (openrac_front_result& result : world.results) {
         person(result.person);
     }
 
     openrac_front_state& state = world.state;
+
     fill(state.clan_name);
     fill(state.clan_tag);
     fill(state.voice_trouble);
@@ -2065,6 +2157,7 @@ bool collides(const Recorder& canvas) {
         if (line.clip) {
             box = intersect(box, *line.clip);
         }
+
         if (box.w > 0.0f && box.h > 0.0f) {
             texts.push_back(box);
         }
@@ -2074,6 +2167,7 @@ bool collides(const Recorder& canvas) {
         if (texts[n].x < 0.0f || texts[n].right() > canvas.width()) {
             return true;
         }
+
         for (std::size_t m = n + 1; m < texts.size(); ++m) {
             const Area both = intersect(texts[n], texts[m]);
 
@@ -2095,6 +2189,7 @@ void test_long_texts_stay_apart() {
             }
 
             Session session(width);
+
             lengthen(session.world);
             session.world.state.stage =
                 screen == OPENRAC_FRONT_STAGING   ? OPENRAC_FRONT_STAGE_ROOM
@@ -2148,13 +2243,17 @@ struct LongLists {
             servers[n] = world.servers.front();
             servers[n].key = n + 1;
         }
+
         for (auto& option : world.options) {
             option.page = 0;
         }
+
         for (auto& fact : world.facts) {
             fact.page = 0;
         }
+
         auto& state = world.state;
+
         state.friends = state.people = state.clan = people.data();
         state.results = results.data();
         state.servers = servers.data();
@@ -2165,23 +2264,110 @@ struct LongLists {
     }
 };
 
+// Checks every name and its shadow against the other seats, including the last row.
+void check_loading_names(const Recorder& canvas, const openrac_front_state& state) {
+    const Area body = frame_places(canvas.width()).body;
+    std::vector<Area> names;
+    int seat = 0;
+
+    // Each foreground line follows its shadow. Tags and headings have their own lines.
+    for (std::size_t n = 1; n < canvas.lines.size(); n += 2) {
+        const Recorder::Line& line = canvas.lines[n];
+
+        // Count only the test roster, in the order the room supplied.
+        if (!line.text.starts_with("Guest ")) {
+            continue;
+        }
+
+        CHECK(seat < state.people_count && line.text == state.people[seat].name);
+        const Recorder::Line& shadow = canvas.lines[n - 1];
+
+        const Area box{
+            line.at.x,
+            line.at.y,
+            shadow.at.x - line.at.x + line.wide,
+            shadow.at.y - line.at.y + line.high
+        };
+        CHECK(box.right() <= body.right() && box.bottom() <= body.bottom());
+        CHECK(line.high >= theme::kSmall);
+
+        // The original eight keep one column and full-size letters.
+        if (state.people_count <= 8) {
+            CHECK(line.high == theme::kBody && (names.empty() || box.x == names.front().x));
+        }
+
+        // A pair may share a row or a column, never both.
+        for (const Area& other : names) {
+            const Area overlap = intersect(box, other);
+
+            CHECK(overlap.w == 0.0f || overlap.h == 0.0f);
+        }
+
+        names.push_back(box);
+        ++seat;
+    }
+
+    CHECK(seat == state.people_count);
+}
+
+// Every size of roster fits with team marks or player icons, with and without the map plan.
+void test_loading_roster() {
+    // The native canvas centres the wide layout at 21:9. Also exercise the first wide width.
+    for (const float width : {kNarrowWidth, 701.0f, kWideWidth}) {
+        Session session(width);
+        LongLists lists(session.world);
+        auto& state = session.world.state;
+
+        state.stage = OPENRAC_FRONT_STAGE_LOADING;
+        lists.people.front().flags |= OPENRAC_FRONT_HOST;
+
+        // Two digits distinguish the seats, including the names that fill the game's field.
+        for (std::size_t n = 0; n < lists.people.size(); ++n) {
+            // Short names also leave room for the tag.
+            const std::string prefix = n % 2 == 0 ? "Guest " : "Guest WWWWWWW";
+
+            put(lists.people[n].name, prefix + std::to_string(10 + n));
+        }
+
+        // Exercise both sides of the column break and every odd last row.
+        for (int count = 1; count <= static_cast<int>(lists.people.size()); ++count) {
+            state.people_count = count;
+            state.match.players = count;
+
+            // A plan competes with the rules and weapons for space beside the names.
+            for (const int teams : {0, 1}) {
+                state.map_plan = teams;
+                state.match.team_play = teams;
+                settle(session);
+                CHECK(!collides(session.canvas));
+                check_loading_names(session.canvas, state);
+            }
+        }
+    }
+}
+
 // Move the mouse onto the old selection after pad navigation, then leave it still under the pad.
 void switch_devices(Session& session) {
     const Area first = session.canvas.focus;
+
     CHECK(first.w > 0);
     const Point middle{first.middle_x(), first.middle_y()};
     Input pad;
+
     pad.seconds = 0.4f;
     pad.presses = pad.held = PRESS_DOWN;
     pad.has_pointer = true;
     pad.pointer = middle;
     session.frame(pad);
     Input idle;
+
     idle.seconds = pad.seconds;
     session.frame(idle);
     const Area second = session.canvas.focus;
+
     CHECK(second.w > 0 && !second.contains(middle));
     Input mouse = idle;
+
     mouse.has_pointer = mouse.pointer_moved = true;
     mouse.device = Device::KEYBOARD;
     mouse.pointer = middle;
@@ -2197,8 +2383,10 @@ void switch_devices(Session& session) {
 // Turn the wheel over the list, drag its thumb down and back, and release outside the list.
 void scroll_and_drag(Session& session) {
     const Area start = session.canvas.thumb;
+
     CHECK(start.h > 0);
     Input mouse;
+
     mouse.seconds = 0.4f;
     mouse.device = Device::KEYBOARD;
     mouse.has_pointer = true;
@@ -2206,6 +2394,7 @@ void scroll_and_drag(Session& session) {
     mouse.wheel = -1;
     session.frame(mouse);
     const Area rolled = session.canvas.thumb;
+
     CHECK(rolled.y > start.y);
     mouse.wheel = 0;
     mouse.pointer.y = rolled.middle_y();
@@ -2234,12 +2423,14 @@ void right_click(Session& session, int screen) {
     CHECK(session.front.screen() == screen);
     session.drop();
     Input right;
+
     right.device = Device::KEYBOARD;
     right.has_pointer = true;
     right.pointer = {session.canvas.focus.middle_x(), session.canvas.focus.middle_y()};
     right.presses = PRESS_BACK;
     session.frame(right);
     session.frame();
+
     if (screen == OPENRAC_FRONT_ONLINE) {
         CHECK(session.find(OPENRAC_FRONT_DO_LEAVE_ONLINE).kind == OPENRAC_FRONT_DO_LEAVE_ONLINE);
     } else if (screen == OPENRAC_FRONT_STAGING) {
@@ -2258,6 +2449,7 @@ void right_click(Session& session, int screen) {
 // A left click chooses the row on release, exactly once.
 void click_row(Session& session) {
     Input mouse;
+
     mouse.device = Device::KEYBOARD;
     mouse.has_pointer = true;
     mouse.pointer = {session.canvas.focus.middle_x(), session.canvas.focus.middle_y()};
@@ -2278,10 +2470,12 @@ void open_for_pointer(Session& session, int screen) {
     session.frame();
     session.open(screen);
     Input idle;
+
     idle.seconds = 0.4f;
     session.frame(idle);
     session.frame(idle);
     session.frame(idle);
+
     // The lobby starts in its chat field. Square moves to the player list.
     if (screen == OPENRAC_FRONT_LOBBY) {
         session.press(PRESS_SQUARE);
@@ -2299,11 +2493,13 @@ void test_pointer_on_each_screen() {
 
             Session session(width);
             const LongLists lists(session.world);
+
             open_for_pointer(session, screen);
             switch_devices(session);
             scroll_and_drag(session);
             right_click(session, screen);
             Session click(width);
+
             open_for_pointer(click, screen);
             click_row(click);
         }
@@ -2314,12 +2510,14 @@ void test_pointer_on_each_screen() {
 void test_a_long_page_scrolls() {
     for (const float width : {kNarrowWidth, kWideWidth}) {
         Session session(width);
+
         session.world.state.stage = OPENRAC_FRONT_STAGE_MENU;
         session.frame();
         session.front.describe(described(long_page()));
         session.front.open_page(0);
         session.frame();
         const std::string_view help = "Leaves.";
+
         CHECK(!session.canvas.shows(help));
         int presses = 0;
 
@@ -2367,6 +2565,7 @@ void test_any_order_of_presses() {
                 input.edits = 1u << (random() % 11);
                 input.has_keyboard = true;
             }
+
             if (roll == 80) {
                 session.open(static_cast<int>(random() % OPENRAC_FRONT_SCREENS));
             } else if (roll == 81) {
@@ -2388,6 +2587,7 @@ void test_any_order_of_presses() {
                 state.term_count = static_cast<int>(random() % 10);
             } else if (roll == 84) {
                 const int stage = state.stage;
+
                 state = whole;
                 state.stage = stage;
             } else if (roll == 85) {
@@ -2458,6 +2658,7 @@ int main() {
     test_a_servers_page_in_a_room();
     test_a_long_page_scrolls();
     test_loading();
+    test_loading_roster();
     test_every_screen_draws();
     test_local_play();
     test_a_local_profile();

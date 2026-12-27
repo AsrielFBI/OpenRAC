@@ -23,6 +23,7 @@ bool describe(openrac_mp_ui* ui, std::string_view json) {
 // A server's texts and limit count, and a refused description leaves the last ones.
 void test_a_description() {
     openrac_mp_ui* ui = openrac_mp_ui_create();
+
     CHECK(std::string(openrac_mp_ui_text(ui, 0)).empty() && openrac_mp_ui_text(ui, 1) == nullptr);
     CHECK(openrac_mp_ui_max_players(ui, 8) == 8);
     CHECK(describe(ui, R"({"schema":3,"limits":{"max_players":12},
@@ -38,6 +39,7 @@ void test_a_description() {
 
 void test_live_pages() {
     mpui_score_clock clock{};
+
     CHECK(mpui_score_turn(&clock, 3990, 3, 0) == 0);
     CHECK(mpui_score_turn(&clock, 3999, 3, -1) == 2);
     CHECK(mpui_score_turn(&clock, 4000, 3, 0) == 2);
@@ -51,42 +53,65 @@ void test_live_pages() {
     for (int count : {2, 8, 9, 12, 24}) {
         for (int teams : {0, 1, 2, 8}) {
             bool seen[24] = {};
+
             for (int page = 0; page < (count + 7) / 8; ++page) {
                 mpui_score rows[24];
+
                 for (int i = 0; i < count; ++i) {
                     rows[i] = {23 - i, teams ? i % teams : 23 - i, 2 * i - 1, i};
                 }
+
                 const auto p = mpui_live_page(rows, count, teams, static_cast<unsigned>(page));
+
                 CHECK(p.player_count <= 8 && p.group_count <= 8);
+
                 for (int g = 0; g < p.group_count; ++g) {
                     CHECK(p.length[g] > 0);
+
                     if (teams == 1) {
                         CHECK(p.groups[g].score == count * (count - 2));
                     }
+
                     for (int j = 0; j < p.length[g]; ++j) {
                         const auto& r = p.players[p.first[g] + j];
+
                         CHECK(r.team == p.groups[g].team);
                         CHECK(!seen[r.slot]);
                         seen[r.slot] = true;
                     }
                 }
             }
+
             for (int i = 0; i < count; ++i) {
                 CHECK(seen[23 - i]);
             }
         }
     }
+
     mpui_score rows[] = {{0, 0, 12, 0}, {1, 1, -1, 1}, {2, 1, -1, 0}, {3, 1, -1, 0}};
+
     mpui_rank(rows, 4, 1, 0);
     CHECK(rows[0].slot == 2 && rows[1].slot == 3 && rows[3].slot == 0);
     mpui_rank(rows, 4, -1, 0);
     CHECK(rows[0].slot == 0);
+
+    // Equal captures put the player with more returns on the first page.
+    mpui_score flags[24]{};
+
+    // Give the last slot the most returns.
+    for (int i = 0; i < 24; ++i) {
+        flags[i] = {i, 0, 1, i};
+    }
+
+    CHECK(mpui_live_board(flags, 24, 1, 0, 1).players[0].slot == 23);
+    CHECK(mpui_live_board(flags, 24, 1, 2, 1).players[7].slot == 0);
 }
 
 // A shared menu polls the frontend even when a mod has no assigned keyboard.
 // Changing seats must take effect without waiting for another presentation.
 void test_input_source() {
     static int reads = 0;
+
     openrac_mp_ui_set_input_source([]() -> const openrac_input* {
         ++reads;
         return nullptr;
@@ -102,6 +127,7 @@ void test_input_source() {
 void test_touch_and_ownership() {
     auto* ui = openrac_mp_ui_create();
     openrac_mp_ui_contact c{};
+
     openrac_mp_ui_bind(ui, 39, 12, 0);
     CHECK(!openrac_mp_ui_touch(40, 7, OPENRAC_MP_UI_DOWN_TOUCH, 0.5f, 0.5f));
     CHECK(!openrac_mp_ui_touch(39, 7, OPENRAC_MP_UI_DOWN_TOUCH, -0.1f, 0.5f));
@@ -119,6 +145,7 @@ void test_touch_and_ownership() {
     openrac_mp_ui_bind(ui, 39, 19, 1);
     CHECK(!openrac_mp_ui_touch(39, 1, OPENRAC_MP_UI_UP_TOUCH, 0.5f, 0.5f));
     char text[32]{};
+
     openrac_mp_ui_paste(39, "draft");
     CHECK(!openrac_mp_ui_take_paste(ui, 12, text, sizeof text));
     CHECK(openrac_mp_ui_take_paste(ui, 19, text, sizeof text) == 5);
@@ -147,5 +174,6 @@ int main() {
     test_input_source();
     test_touch_and_ownership();
     test_live_pages();
+
     return openrac::test::result();
 }

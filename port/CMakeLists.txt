@@ -511,6 +511,8 @@ find_package(Python3 COMPONENTS Interpreter QUIET)
 if(Python3_FOUND)
   add_test(NAME rac3_front_commands COMMAND "${Python3_EXECUTABLE}"
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_rac3_front_commands.py")
+  add_test(NAME mp_extension_bits COMMAND "${Python3_EXECUTABLE}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_mp_extension_bits.py")
   add_test(NAME mod_binding COMMAND "${Python3_EXECUTABLE}" -m unittest discover
            -s "${PROJECT_SOURCE_DIR}/../sdk/tools" -p "test_gen_binding.py")
   if(TARGET crash_symbols_test)
@@ -751,33 +753,50 @@ openrac_add_c_test(rac3_mp_results
 openrac_add_c_test(rac3_mp_filters INCLUDES game/rac3-pal/host)
 # Exercise the real stream, lobby, chat and party implementations without linking a disc.
 if(APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
-  openrac_add_c_test(rac3_mp_netcore NO_STRICT_ALIASING WRAPV NO_FP_CONTRACT MATH
-    INCLUDES tests/rac3_host game/rac3-pal/host game/common/include runtime/include . ../sdk/include
-    LIBS openrac_words)
-  target_sources(rac3_mp_netcore_test PRIVATE game/common/lib/social.c
-    game/rac3-pal/host/mp_front_records.c tests/rac3_mp_records_test.c
-    game/rac3-pal/host/mp_front_settings.c tests/rac3_mp_settings_test.c
-    game/rac3-pal/host/mp_bot_host.c game/rac3-pal/host/mp_bot_link.c tests/rac3_mp_bots_test.c
-    game/rac3-pal/host/mp_known.c game/rac3-pal/host/mp_rules.c game/rac3-pal/host/mp_status.c)
+  # Once with each disc's addresses: rac3_version.h is the first folder's on the include path.
+  foreach(program rac3_mp_netcore rac3_mp_netcore_ntsc)
+    set(version "")
+    if(program STREQUAL "rac3_mp_netcore_ntsc")
+      set(version tests game/rac3-ntsc/host)
+    endif()
+    openrac_add_c_test(${program} NO_STRICT_ALIASING WRAPV NO_FP_CONTRACT MATH
+      INCLUDES ${version} tests/rac3_host game/rac3-pal/host game/common/include runtime/include .
+        ../sdk/include
+      LIBS openrac_words)
+    target_sources(${program}_test PRIVATE game/common/lib/social.c
+      game/common/net/compact.c game/common/net/wanted.c game/common/net/frame.c
+      game/common/net/repeat.c
+      game/rac3-pal/host/mp_front_records.c tests/rac3_mp_records_test.c
+      game/rac3-pal/host/mp_front_settings.c tests/rac3_mp_settings_test.c
+      game/rac3-pal/host/mp_bot_host.c game/rac3-pal/host/mp_bot_link.c tests/rac3_mp_bots_test.c
+      game/rac3-pal/host/mp_known.c game/rac3-pal/host/mp_rules.c game/rac3-pal/host/mp_status.c)
+    target_compile_options(${program}_test PRIVATE -ffunction-sections -fdata-sections)
+    if(APPLE)
+      target_link_options(${program}_test PRIVATE -Wl,-dead_strip)
+    else()
+      target_link_options(${program}_test PRIVATE -Wl,--gc-sections)
+      target_link_libraries(${program}_test PRIVATE pthread)
+    endif()
+  endforeach()
   openrac_add_test_run(rac3_mp_records rac3_mp_netcore records)
   openrac_add_test_run(rac3_mp_settings rac3_mp_netcore settings)
   openrac_add_test_run(rac3_mp_bots rac3_mp_netcore bots)
+  # The heroes' protected values past eight players: every value of 28 heroes reads back.
+  openrac_add_c_test(rac3_mp_protected NO_STRICT_ALIASING
+    INCLUDES game/common/include runtime/include game/rac3-pal/host)
+  openrac_add_c_test(rac3_mp_protected_ntsc NO_STRICT_ALIASING
+    INCLUDES tests game/common/include runtime/include game/rac3-ntsc/host game/rac3-pal/host)
   openrac_add_c_test(rac3_mp_hits NO_STRICT_ALIASING MATH
     INCLUDES tests/rac3_host game/rac3-pal/host game/common/include runtime/include . ../sdk/include)
   # The maps' fixes on guest memory: the game functions no check reaches are stripped.
   openrac_add_c_test(rac3_mp_fixes NO_STRICT_ALIASING WRAPV NO_FP_CONTRACT MATH
     INCLUDES tests/rac3_host/mp_fixes tests/rac3_host game/rac3-pal/host game/common/include
-    runtime/include . ../sdk/include)
-  foreach(stripped rac3_mp_netcore_test rac3_mp_fixes_test)
-    target_compile_options(${stripped} PRIVATE -ffunction-sections -fdata-sections)
-    if(APPLE)
-      target_link_options(${stripped} PRIVATE -Wl,-dead_strip)
-    else()
-      target_link_options(${stripped} PRIVATE -Wl,--gc-sections)
-    endif()
-  endforeach()
-  if(NOT APPLE)
-    target_link_libraries(rac3_mp_netcore_test PRIVATE pthread)
+      runtime/include . ../sdk/include)
+  target_compile_options(rac3_mp_fixes_test PRIVATE -ffunction-sections -fdata-sections)
+  if(APPLE)
+    target_link_options(rac3_mp_fixes_test PRIVATE -Wl,-dead_strip)
+  else()
+    target_link_options(rac3_mp_fixes_test PRIVATE -Wl,--gc-sections)
   endif()
 endif()
 openrac_add_c_test(rac3_mp_playback NO_STRICT_ALIASING MATH
@@ -830,8 +849,16 @@ openrac_add_c_test(rac3_mp_ping NO_STRICT_ALIASING MATH
 # Read-only fair-play observation against held-out traces and synthetic guest memory.
 openrac_add_c_test(rac3_mp_fairplay NO_STRICT_ALIASING MATH
   INCLUDES tests/rac3_host game/common/include runtime/include game/rac3-pal/host)
-# The multiplayer identity ceiling, replicated fields and per-program table reset.
-openrac_add_c_test(rac3_mp_wide NO_STRICT_ALIASING
+# The players' numbers past 16, replicated fields and per-program table reset.
+openrac_add_c_test(rac3_mp_wide NO_STRICT_ALIASING MATH
+  INCLUDES game/common/include runtime/include game/rac3-pal/host)
+# The same with NTSC-U's addresses (rac3_version.h of its folder); the file names no function of the game.
+openrac_add_c_test(rac3_mp_wide_ntsc NO_STRICT_ALIASING MATH
+  INCLUDES tests game/common/include runtime/include game/rac3-ntsc/host game/rac3-pal/host)
+openrac_add_test_run(rac3_mp_wide_24 rac3_mp_wide 24)
+openrac_add_test_run(rac3_mp_wide_ntsc_24 rac3_mp_wide_ntsc 24)
+# The names over 24 players' heads are kept apart, and what moves for them is put back.
+openrac_add_c_test(rac3_mp_names NO_STRICT_ALIASING MATH
   INCLUDES game/common/include runtime/include game/rac3-pal/host)
 # The Hovership's steering step: the numbers it reads and never sets start at 0, in C or from the disc.
 openrac_add_c_test(rac3_hovership NO_STRICT_ALIASING

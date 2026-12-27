@@ -38,7 +38,7 @@ struct openrac_game_copy {
 
 static struct openrac_game_copy copies[MP_BOTS_MOST];
 static int started, stopped, sent, taken;
-static uint8_t sent_body[STATE_BODY_MAX];
+static uint8_t sent_body[OPENRAC_NET_STATE_BODY];
 static int32_t taken_from;
 static char order[128];
 
@@ -170,10 +170,31 @@ static void moves_one(void) {
     assert(sent == 2);
 }
 
+/* A backlog can fill the entire message before the next flush. */
+static void full_share(void) {
+    uint8_t sample[SAMPLE_BYTES + 10] = {0}; /* Four ticks of 19 bits each. */
+    const size_t record = 6 + sizeof sample; /* Length and target precede the sample. */
+
+    sample[SAMPLE_CHANNEL] = CHANNEL_PLAYER_STATE_STREAM;
+    sample[39] = 0xF0; /* All four ticks present. */
+
+    /* The last sample has no room even for its header. */
+    for (size_t i = 0; i <= OPENRAC_GAME_COPY_MESSAGE / record; i++) {
+        mp_bot_link_share(HOST, 0, sample, sizeof sample);
+    }
+
+    update();
+    assert(copies[0].heard_size == OPENRAC_GAME_COPY_MESSAGE);
+    mp_bot_link_share(HOST, 0, sample, sizeof sample);
+    update();
+    assert(copies[0].heard_size == record);
+}
+
 static void ends_with_room(void) {
     room.in = 0;
     mp_bots_frame();
     assert(stopped > 0 && !mp_bots_run());
+    assert(!mp_bot_link_owns(BOT));
 
     /* The next room may have them again, another server may not. */
     assert(mp_bots_offered() == 4);
@@ -184,6 +205,7 @@ static void ends_with_room(void) {
 int test_bots(void) {
     starts_one();
     moves_one();
+    full_share();
     ends_with_room();
     puts("rac3 bots: PASS");
 

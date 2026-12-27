@@ -26,7 +26,21 @@ gaddr openrac_guest_static(uint32_t bytes) {
 
     next += (bytes + 15) & ~15u;
     CHECK(next < sizeof memory);
+
     return data;
+}
+
+gaddr openrac_guest_sp;
+
+gaddr openrac_guest_frame(uint32_t size) {
+    openrac_guest_sp -= size;
+    return openrac_guest_sp;
+}
+
+/* Every program has level 39's addresses here. */
+gaddr openrac_relocate_level_data(int from, gaddr address) {
+    (void)from;
+    return address;
 }
 
 /* Allow a test to replay a load of the exact same map. */
@@ -60,6 +74,7 @@ static void check_leave(int slots) {
     gaddr cursor = table + rac3_mp_wide_span(0x5714);
 
     GREF(int, after) = 123;
+
     for (int i = rac3_mp_wide_bound(7); i >= 0; i--, cursor -= stride) {
         CHECK(cursor == table + i * stride + 4);
         const gaddr field = rac3_mp_wide_address(cursor, WIDE_NET_PLAYERS);
@@ -89,6 +104,18 @@ static void check_resets(void) {
 
     GREF(int, score) = 1;
     GREF(int, hero) = 2;
+    /* A call into an imported class borrows another overlay. It is the
+     * same match, even if the update reads a relocated player table. */
+    const int banks = rac3_mp_wide_banks;
+
+    overlay = 41;
+    rac3_mp_wide_foreign_overlay(overlay);
+    CHECK(wide_base(WIDE_MAP_PLAYERS) != table);
+    CHECK(rac3_mp_wide_banks == banks && GREF(int, hero) == 2);
+    overlay = 40;
+    rac3_mp_wide_foreign_overlay(overlay);
+    CHECK(wide_base(WIDE_MAP_PLAYERS) == table);
+    CHECK(rac3_mp_wide_banks == banks && GREF(int, hero) == 2);
     rac3_mp_wide_program_reset(overlay);
     CHECK(!GREF(int, score) && !GREF(int, hero));
     GREF(int, hero) = 2;
@@ -117,15 +144,21 @@ static void check_rows(void) {
 
     for (uint32_t slot = 0; slot < WIDE_MAX; slot++) {
         const gaddr bank = rac3_mp_wide_rowptr(SENS_TABLES + slot * 4);
+
         for (uint32_t row = 0; row < 3; row++) {
             CHECK(bank + row * 32 == SENS_TABLES + rac3_mp_wide_rowoff(slot * 4, row * 32));
         }
+
         GREF(int, bank) = (int)slot;
     }
+
     for (uint32_t slot = 0; slot < WIDE_MAX; slot++) {
         CHECK(GREF(uint32_t, rac3_mp_wide_rowptr(SENS_TABLES + slot * 4)) == slot);
     }
 }
+
+/* The room the checks run in: the largest the game's four bits hold, and the largest there is. */
+static int room_size = 16;
 
 /* The local console leads its list and a removal moves the last entry.
  * Numeric successor selection has to agree between those different orders. */
@@ -133,14 +166,17 @@ static void check_owners(void) {
     const gaddr list = wide_base(WIDE_NET_CLIENT_BY_SLOT);
     const int clients[] = {9, 3, 2, 1, 4, 5, 6, 0, 8};
 
-    wide_slots = 16;
+    wide_slots = room_size;
+
     for (int i = 0; i < 9; i++) {
         const gaddr at = rac3_mp_wide_address(list + 4 * i, WIDE_NET_CLIENT_BY_SLOT);
+
         GREF(int, at) = clients[i];
     }
+
     GREF(int, NET_CLIENT_COUNT) = 9;
     CHECK(rac3_mp_wide_address(8, WIDE_OWNER_NEXT) == 8);
-    CHECK(rac3_mp_wide_address(16, WIDE_OWNER_NEXT) == 0);
+    CHECK(rac3_mp_wide_address(room_size, WIDE_OWNER_NEXT) == 0);
     GREF(int, NET_CLIENT_COUNT) = 8;
     CHECK(rac3_mp_wide_address(8, WIDE_OWNER_NEXT) == 9);
     CHECK(sync_turn(7) == 9);
@@ -161,23 +197,27 @@ static void check_owners(void) {
 static void check_election_log(void) {
     const gaddr list = wide_base(WIDE_NET_CLIENT_BY_SLOT);
 
-    wide_slots = 16;
+    wide_slots = room_size;
     GREF(int, list) = 1;
     GREF(int, list + 4) = 9;
     GREF(int, NET_CLIENT_COUNT) = 2;
     GREF(int, NET_LOCAL_CLIENT) = 1;
     trace = 1;
     log_count = 0;
+
     for (int frame = 0; frame < 30; frame++) {
         CHECK(rac3_mp_wide_address(1, WIDE_OWNER_NEXT) == 1);
         CHECK(rac3_mp_wide_address(3, WIDE_OWNER_NEXT) == 9);
     }
+
     CHECK(log_count == 2);
     CHECK(strstr(last_log, "wide election owner=2 next=9 local=1 clients=2"));
     GREF(int, NET_CLIENT_COUNT) = 1;
+
     for (int frame = 0; frame < 30; frame++) {
         CHECK(rac3_mp_wide_address(3, WIDE_OWNER_NEXT) == 1);
     }
+
     CHECK(log_count == 3);
     CHECK(strstr(last_log, "wide election owner=2 next=1 local=1 clients=1"));
     rac3_mp_wide_program_reset(overlay);
@@ -188,24 +228,56 @@ static void check_election_log(void) {
     GREF(int, NET_CLIENT_COUNT) = 0;
 }
 
-#ifdef RAC3_PAL
+/* Every program of either disc has every table, and its entries past the game's go to the port's. */
+static void check_programs(void) {
+    const int before = overlay;
+
+    for (overlay = PROGRAM_FIRST; overlay <= PROGRAM_LAST; overlay++) {
+        rac3_mp_wide_program_reset(overlay);
+
+        for (int t = 0; t < WIDE_TABLE_COUNT; t++) {
+            const int where = wide_table[t].where;
+
+            if (where != IN_PLAYERS && where != IN_MODE && where != IN_PROG) {
+                continue;
+            }
+
+            const uint32_t base = wide_base(t), stride = wide_table[t].stride;
+
+            CHECK(base != 0);
+            CHECK(
+                rac3_mp_wide_address(base + (wide_native(t) - 1) * stride, t)
+                == base + (wide_native(t) - 1) * stride
+            );
+            CHECK(rac3_mp_wide_address(base + wide_native(t) * stride, t) == wide_extension(t));
+        }
+    }
+
+    overlay = before;
+    rac3_mp_wide_program_reset(overlay);
+}
+
 /* A match that plays on offline (func_L39_005FBF18) keeps a local player of slot 9: its NetPlayer,
  * profile byte and settings, and the room's width until a program other than level 39 loads. */
 static void check_offline(void) {
-    const gaddr object = openrac_guest_static(rac3_mp_wide_object_size());
+    const gaddr object = openrac_guest_static(rac3_mp_wide_object_storage());
+
     const gaddr player = rac3_mp_wide_address(
         wide_base(WIDE_NET_PLAYERS) + 9 * wide_table[WIDE_NET_PLAYERS].stride, WIDE_NET_PLAYERS
     );
     const gaddr mode = rac3_mp_wide_address(wide_base(WIDE_PLY_MODE) + 9, WIDE_PLY_MODE);
+
     const gaddr request =
         rac3_mp_wide_address(wide_base(WIDE_NET_SLOT_REQUESTS) + 9 * 4, WIDE_NET_SLOT_REQUESTS);
 
     overlay = 40;
     rac3_mp_wide_program_reset(overlay);
     rac3_mp_wide_set_slots(16);
+
     if (!GREF(gaddr, GS_POINTER)) {
         GREF(gaddr, GS_POINTER) = openrac_guest_static(0x1A4);
     }
+
     rac3_mp_wide_object_clear(object);
     rac3_mp_wide_object(object);
     strcpy((char*)G(rac3_mp_wide_settings(SETTINGS_NAME, 9)), "nine");
@@ -257,7 +329,17 @@ static void check_offline(void) {
     rac3_mp_wide_play_offline();
     CHECK(!rac3_mp_wide_offline());
 }
-#endif
+
+/* The game's allocator, func_L39_006629F8: the free list's head goes to the active list's. */
+static gaddr take_event(void) {
+    const gaddr event = GREF(gaddr, EVENT_FREE);
+
+    GREF(gaddr, EVENT_FREE) = GREF(gaddr, event + EVENT_NEXT);
+    GREF(gaddr, event + EVENT_NEXT) = GREF(gaddr, EVENT_ACTIVE);
+    GREF(gaddr, EVENT_ACTIVE) = event;
+
+    return event;
+}
 
 /* Deliver equal low bits in reverse order, including a locally queued event. */
 static void check_events(void) {
@@ -278,6 +360,44 @@ static void check_events(void) {
     rac3_mp_wide_address(a, WIDE_EVENT_DISPATCH);
     CHECK(rac3_mp_wide_address(0, WIDE_EVENT_CLIENT) == 8);
     CHECK(rac3_mp_wide_address(0, WIDE_EVENT_CLIENT_WORD) == 32);
+
+    /* The allocator never finds an empty list: the port adds records as the last one goes. */
+    int more = 0;
+
+    more_given = -1;
+    GREF(gaddr, EVENT_FREE) = a;
+    rac3_mp_wide_address(c, WIDE_EVENT_LOCAL);
+    CHECK(GREF(gaddr, EVENT_FREE) == a);
+    GREF(gaddr, EVENT_FREE) = 0;
+    rac3_mp_wide_address(c, WIDE_EVENT_LOCAL);
+
+    for (gaddr r = GREF(gaddr, EVENT_FREE); r != 0; r = GREF(gaddr, r + EVENT_NEXT)) {
+        more++;
+    }
+
+    CHECK(more == (int)EVENT_MORE);
+
+    /* With those gone too the writer gets a record on no list, again and again; one that is freed is
+     * used first. */
+    const gaddr spare = more_records + EVENT_MORE * EVENT_RECORD;
+
+    GREF(gaddr, EVENT_ACTIVE) = b;
+    GREF(gaddr, b + EVENT_NEXT) = 0;
+    GREF(gaddr, EVENT_FREE) = 0;
+    rac3_mp_wide_address(b, WIDE_EVENT_LOCAL);
+
+    for (int i = 0; i < 3; i++) {
+        CHECK(take_event() == spare);
+        rac3_mp_wide_address(spare, WIDE_EVENT_LOCAL);
+        CHECK(GREF(gaddr, EVENT_ACTIVE) == b && GREF(gaddr, b + EVENT_NEXT) == 0);
+        CHECK(events_refused == i + 1);
+    }
+
+    GREF(gaddr, a + EVENT_NEXT) = GREF(gaddr, EVENT_FREE);
+    GREF(gaddr, EVENT_FREE) = a;
+    CHECK(take_event() == a);
+    rac3_mp_wide_address(a, WIDE_EVENT_LOCAL);
+    CHECK(GREF(gaddr, EVENT_ACTIVE) == a && GREF(gaddr, EVENT_FREE) == spare);
 }
 
 /* Slots 0 and 8 must be separate in all three parallel tables. */
@@ -323,16 +443,21 @@ static void check_push(void) {
     rac3_mp_wide_address(b, WIDE_PUSH_CREATE);
     rac3_mp_wide_address(a, WIDE_PUSH_VARS);
     gaddr vars = a;
+
     for (int i = 0; i < wide_slots; i++) {
         const uint32_t word = rac3_mp_wide_address(4 * i, WIDE_PUSH_INDEX);
+
         vars = rac3_mp_wide_address(vars, WIDE_PUSH_BANK);
         CHECK(word == 4 * rac3_mp_wide_address(i, WIDE_SLOT_PHASE));
+
         if (i == 8) {
             CHECK(vars != a && GREF(int, vars + 0x110) == -1 && GREF(int, vars + 0x130) == 3);
         }
+
         GREF(int, vars + word + 0x190) = i + 1;
     }
-    CHECK(GREF(int, a + 0x190) == 1 && GREF(int, vars + 0x190) == 9);
+
+    CHECK(GREF(int, a + 0x190) == 1 && GREF(int, vars + 0x190) == room_size - 7);
     rac3_mp_wide_address(b, WIDE_PUSH_VARS);
     CHECK(!GREF(int, push_data + 0x190));
     rac3_mp_wide_address(a, WIDE_PUSH_CREATE);
@@ -346,6 +471,7 @@ static void check_departures(void) {
     const gaddr messages = wide_program[0].mode + 0x218;
 
     GREF(int, count + 4) = 27;
+
     for (int i = 0; i < 9; i++) {
         const gaddr mapped = rac3_mp_wide_address(count, WIDE_DEPARTURE_COUNT);
         const int index = GREF(int, mapped)++;
@@ -354,6 +480,7 @@ static void check_departures(void) {
         GREF(int, timers + index * 4) = i == 3 ? 1 : 100 + i;
         GREF(int, messages + index * 0x30) = i;
     }
+
     CHECK(GREF(int, count) == 8 && GREF(int, count + 4) == 27);
     CHECK(GREF(int, messages + 3 * 0x30) == 7 && GREF(int, timers + 3 * 4) == 107);
     CHECK(GREF(int, messages + 7 * 0x30) == 8);
@@ -365,13 +492,17 @@ static void check_release(void) {
     const gaddr reply = openrac_guest_static(32);
 
     CHECK(rac3_mp_wide_bound(6) + 1 == wide_slots - 1);
+
     for (int i = 1; i >= 0; i--) {
         const gaddr client = request + (7 + i * 2) * 4;
+
         rac3_mp_wide_address(i, WIDE_RELEASE_ORDINAL);
         GREF(int, rac3_mp_wide_address(client, WIDE_RELEASE_STORE)) = 4;
     }
+
     for (int i = 0; i <= 1; i++) {
         const gaddr client = request + (7 + i * 2) * 4;
+
         CHECK(GREF(int, rac3_mp_wide_address(client, WIDE_RELEASE_TARGET)) == 4);
         CHECK(GREF(int, rac3_mp_wide_address(reply, WIDE_RELEASE_REPLY)) == i);
         GREF(int, rac3_mp_wide_address(client, WIDE_NET_SLOT_REQUESTS)) = -1;
@@ -381,32 +512,39 @@ static void check_release(void) {
 /* Talkers 0, 8 and 15 coexist without touching the next game option or mute. */
 static void check_voice(void) {
     const gaddr settings = openrac_guest_static(0x1A4);
-    const gaddr extra = openrac_guest_static(rac3_mp_wide_object_size());
+    const gaddr extra = openrac_guest_static(rac3_mp_wide_object_storage());
     const gaddr decoder = wide_base(WIDE_VOICE_DECODER);
     const gaddr mute = wide_base(WIDE_VOICE_MUTE);
 
     GREF(gaddr, GS_POINTER) = settings;
     rac3_mp_wide_object_clear(extra);
     rac3_mp_wide_object(extra);
-    CHECK(rac3_mp_wide_span(0x1C) == 60);
+    CHECK(rac3_mp_wide_span(0x1C) == 4 * (room_size - 1));
     CHECK(wide_object_offset(WIDE_GS_RESERVED) + 16 == 0x210);
     GREF(int, mute) = 1;
     const gaddr at = rac3_mp_wide_address(decoder + 32, WIDE_VOICE_DECODER);
+
     CHECK(GREF(int, at) == -1);
     GREF(int, at) = 5;
     GREF(uint8_t, settings + 0x19F) = 45;
     CHECK(rac3_mp_wide_address(1, WIDE_TALKING_READ) == 1);
-    GREF(uint8_t, settings + 0x19E) = rac3_mp_wide_address(0x8101, WIDE_TALKING_WRITE);
-    CHECK(rac3_mp_wide_address(1, WIDE_TALKING_READ) == 0x8101);
+    /* A room of 24 has a bit for the last client, and leaves slot 16's reservation alone. */
+    const uint32_t last = 1u << (room_size - 1);
+    const gaddr reserved = extra + wide_object_offset(WIDE_GS_RESERVED) + 16;
+
+    GREF(uint8_t, settings + 0x19E) = rac3_mp_wide_address(last | 0x101, WIDE_TALKING_WRITE);
+    CHECK(rac3_mp_wide_address(1, WIDE_TALKING_READ) == (last | 0x101));
+    CHECK(GREF(uint8_t, reserved) == (room_size > 16 ? 0 : 0x81));
     CHECK(GREF(uint8_t, settings + 0x19F) == 45 && GREF(int, mute) == 1);
     const gaddr position = wide_base(WIDE_NET_SLOT_BY_CLIENT) + 8;
+
     GREF(uint8_t, rac3_mp_wide_address(position, WIDE_NET_SLOT_BY_CLIENT)) = 9;
     GREF(int, NET_CLIENT_COUNT) = 10;
     trace = 1;
     rac3_mp_wide_address(8, WIDE_TALKING_LEAVE);
     CHECK(strstr(last_log, "wide leave client=8 position=9 clients=9"));
     trace = 0;
-    CHECK(rac3_mp_wide_address(1, WIDE_TALKING_READ) == 0x8001);
+    CHECK(rac3_mp_wide_address(1, WIDE_TALKING_READ) == (last | 1));
     CHECK(GREF(int, at) == -1 && GREF(int, mute) == 1);
     rac3_mp_wide_object(0);
     GREF(gaddr, GS_POINTER) = 0;
@@ -414,23 +552,27 @@ static void check_voice(void) {
 
 /* Check all five channel 5 arrays before and after a short companion. */
 static void check_end(void) {
-    uint8_t bytes[9 * 8];
-    uint8_t snapshot[sizeof bytes];
+    uint8_t room[9 * 16], snapshot[sizeof room];
+    const uint32_t size = 9u * (uint32_t)(room_size - 8);
 
     overlay = 40;
     rac3_mp_wide_program_reset(overlay);
-    for (uint32_t i = 0; i < sizeof bytes; i++) {
-        bytes[i] = (uint8_t)(i + 1);
+
+    for (uint32_t i = 0; i < size; i++) {
+        room[i] = (uint8_t)(i + 1);
     }
-    rac3_mp_wide_end_unpack(bytes, sizeof bytes);
+
+    rac3_mp_wide_end_unpack(room, (int)size);
     memset(snapshot, 0, sizeof snapshot);
-    rac3_mp_wide_end_unpack(snapshot, sizeof snapshot - 1);
-    CHECK(rac3_mp_wide_end_pack(snapshot, sizeof snapshot) == sizeof bytes);
-    CHECK(!memcmp(bytes, snapshot, sizeof bytes));
+    rac3_mp_wide_end_unpack(snapshot, (int)size - 1);
+    CHECK(rac3_mp_wide_end_pack(snapshot, sizeof snapshot) == (int)size);
+    CHECK(!memcmp(room, snapshot, size));
 
     const gaddr settings = openrac_guest_static(0x1A4);
+
     GREF(gaddr, GS_POINTER) = settings;
     const gaddr accounts = settings + 0x150;
+
     GREF(int, accounts + 4) = 7;
     GREF(int, rac3_mp_wide_settings(0x150, 8)) = 7;
     GREF(int, rac3_mp_wide_settings(0x150, 15)) = 8;
@@ -438,7 +580,7 @@ static void check_end(void) {
     CHECK(GREF(int, rac3_mp_wide_address(accounts + 60, WIDE_REMATCH)) == 8);
     GREF(int, RESULTS + RES_WINNER) = 15;
     CHECK(rac3_mp_wide_address(1, WIDE_WINNER_NAME) == rac3_mp_wide_results(0, 15));
-    GREF(int, RESULTS + RES_WINNER) = 16;
+    GREF(int, RESULTS + RES_WINNER) = room_size;
     CHECK(!GREF(uint8_t, rac3_mp_wide_address(1, WIDE_WINNER_NAME)));
 }
 
@@ -448,6 +590,7 @@ static void check_staging_strings(void) {
     const gaddr settings = GREF(gaddr, GS_POINTER);
     const gaddr name = settings + 8 * 16;
     const gaddr clan = settings + 0x80 + 8 * 8;
+
     GREF(int32_t, name) = 71;
     GREF(int32_t, clan) = 72;
     GREF(int32_t, rac3_mp_wide_address(name, WIDE_GS_NAME)) = 73;
@@ -466,12 +609,14 @@ static void check_teams(void) {
 
     for (int i = 0; i < wide_slots; i++) {
         const gaddr player = openrac_guest_static(0x2550);
+
         GREF(gaddr, rac3_mp_wide_address(heroes + 4 * i, WIDE_MAP_PLAYERS)) = player;
         GREF(int, player + PLAYER_TEAM) = i < 9 ? 0 : i;
         GREF(int16_t, rac3_mp_wide_settings(SETTINGS_CLIENT, i)) = i;
         GREF(float, rac3_mp_wide_settings(SETTINGS_VALUE_A, i)) = 10 + i;
         GREF(float, rac3_mp_wide_settings(SETTINGS_VALUE_B, i)) = 20 + i;
     }
+
     GREF(int, RESULTS + RES_GAME_TYPE) = 2;
     GREF(int, RESULTS + RES_TEAMS + 8 * RES_TEAM_BYTES) = 19;
     GREF(uint32_t, rac3_mp_wide_address(wide_base(WIDE_MODE_SCORE) + 60, WIDE_MODE_SCORE)) = 30000;
@@ -491,10 +636,39 @@ static void check_teams(void) {
     CHECK(GREF(int, rac3_mp_wide_address(last, WIDE_TEAM_IDS)) == 15);
 }
 
+/* Only two players finished. The high slot wins despite one suicide. */
+static void check_winner(void) {
+    const int last = wide_slots - 1;
+
+    /* With nobody left there is no winner. */
+    for (int i = 0; i < wide_slots; i++) {
+        GREF(int16_t, rac3_mp_wide_settings(SETTINGS_CLIENT, i)) = -1;
+    }
+
+    CHECK(wide_winner(1) == -1);
+
+    /* Put the two players at opposite ends of the results table. */
+    for (int i = 0; i <= 1; i++) {
+        const int slot = i ? last : 0;
+
+        GREF(int16_t, rac3_mp_wide_settings(SETTINGS_CLIENT, slot)) = i;
+        GREF(int16_t, rac3_mp_wide_settings(SETTINGS_TEAM, slot)) = i;
+        GREF(int32_t, rac3_mp_wide_results(RES_TEAM, slot)) = slot;
+        GREF(uint32_t, rac3_mp_wide_results(RES_SCORE, slot)) = 0;
+        GREF(int16_t, rac3_mp_wide_results(RES_SUICIDES, slot)) = 2 - i;
+    }
+
+    CHECK(wide_winner(0) == last && wide_winner(1) == 1);
+    GREF(int16_t, rac3_mp_wide_results(RES_SUICIDES, 0)) = 1;
+    CHECK(wide_winner(0) == -1 && wide_winner(1) == -1);
+    GREF(uint16_t, rac3_mp_wide_results(RES_SCORE, last) + 2u) = 1;
+    CHECK(wide_winner(0) == 0 && wide_winner(1) == 0);
+}
+
 /* A delta can be coalesced and then replaced by a terminal event. */
 static void check_damage(void) {
     const gaddr event = openrac_guest_static(0x5C);
-    const gaddr stack = openrac_guest_static(16);
+    const gaddr stack = openrac_guest_static(WIDE_MAX);
     const gaddr share = wide_extension(WIDE_MODE_SHARE);
 
     GREF(int, stack + 8) = 123;
@@ -503,19 +677,20 @@ static void check_damage(void) {
     CHECK(rac3_mp_wide_scratch(stack, 0) == stack);
     GREF(uint8_t, rac3_mp_wide_scratch(stack + 8, 8)) = 3;
     const gaddr send = rac3_mp_wide_address(stack, WIDE_DAMAGE_WRITE);
+
     CHECK(GREF(int, stack + 8) == 123 && GREF(uint8_t, send) == 6);
     GREF(int, event) = (4 + rac3_mp_wide_bound(8)) << 4;
     GREF(uint8_t, event + 0x54) = 4;
-    memcpy(G(event + 16), G(send), 16);
+    memcpy(G(event + 16), G(send), (size_t)room_size);
     rac3_mp_wide_address(stack, WIDE_DAMAGE_CLEAR);
     rac3_mp_wide_address(event, WIDE_DAMAGE_MERGE);
     GREF(uint8_t, rac3_mp_wide_scratch(stack + 8, 8)) += 4;
     rac3_mp_wide_address(event, WIDE_DAMAGE_APPLY);
     CHECK(GREF(float, share) == 3.0f);
 
-    GREF(int, event) = 16 << 4;
+    GREF(int, event) = room_size << 4;
     GREF(uint8_t, event + 0x54) = 0;
-    memcpy(G(event + 12), G(rac3_mp_wide_address(stack, WIDE_DAMAGE_WRITE)), 16);
+    memcpy(G(event + 12), G(rac3_mp_wide_address(stack, WIDE_DAMAGE_WRITE)), (size_t)room_size);
     rac3_mp_wide_address(event, WIDE_DAMAGE_APPLY);
     CHECK(GREF(float, share) == 10.0f && GREF(float, share + 4) == 0.0f);
     GREF(int, event) = 8 << 4;
@@ -533,9 +708,11 @@ static void check_hud(void) {
 
     CHECK(groups != frame && members >= groups + 16 * HUD_GROUP_BYTES);
     CHECK(rac3_mp_wide_address(frame + 15 * 24 + 20, WIDE_HUD_ROW) == groups + 15 * 24 + 20);
+
     for (int i = 0; i < 16; i++) {
         GREF(gaddr, groups + i * HUD_GROUP_BYTES + 20) = members + i * HUD_MEMBER_BYTES;
     }
+
     rac3_mp_wide_address(8, WIDE_HUD_COUNT);
     CHECK(rac3_mp_wide_address(1, WIDE_HUD_HEADERS) == 1);
     rac3_mp_wide_address(16, WIDE_HUD_COUNT);
@@ -544,30 +721,274 @@ static void check_hud(void) {
     rac3_mp_wide_address(0x3000B, WIDE_RADAR_LABEL);
     CHECK(rac3_mp_wide_address(9, WIDE_RADAR_NEXT) == 9);
     rac3_mp_wide_address(0x3000C, WIDE_RADAR_LABEL);
-    CHECK(rac3_mp_wide_address(10, WIDE_RADAR_NEXT) == 16);
+    CHECK(rac3_mp_wide_address(10, WIDE_RADAR_NEXT) == (uint32_t)room_size);
 
-    const gaddr rgb = rac3_mp_wide_address(frame + 1, WIDE_TEAM_RGB) - 1;
-    CHECK(rac3_mp_wide_address(frame + 2, WIDE_TEAM_RGB) == rgb + 2);
-    CHECK(GREF(uint8_t, rgb + 15 * 3) == 255);
     CHECK(rac3_mp_wide_address(15 * 4, WIDE_TEAM_LABEL) < 32);
 }
 
-/* Exercise storage independently of the release's negotiated room limit. */
-int main(void) {
-    CHECK(rac3_mp_wide_object_size() == 0x2E0);
+/* Keeps the game's colors and gives every extra name a bright, distinct matching marker. */
+static void test_team_colors(void) {
+    /* Three bytes per name, two markers on disc and minimum luma and RGB spacing for extras. */
+    enum {
+        CHANNELS = 3,
+        ORIGINAL_MARKERS = 2,
+        MIN_LUMA = 170,
+        MIN_DISTANCE = 50
+    };
+
+    const int before = wide_slots;
+    const gaddr original = openrac_guest_static(WIDE_GAME * CHANNELS);
+
+    /* A different value in each byte exposes a shifted copy of the game's palette. */
+    for (int i = 0; i < WIDE_GAME * CHANNELS; ++i) {
+        GREF(uint8_t, original + i) = (uint8_t)(i + 1);
+    }
+
+    wide_slots = WIDE_GAME;
+    CHECK(rac3_mp_wide_address(original, WIDE_TEAM_RGB) == original);
+    CHECK(rac3_mp_wide_address(original, WIDE_TEAM_MARKER) == original);
+
+    /* A map can form the green or blue address before it asks for red. */
+    wide_slots = WIDE_MAX;
+    const gaddr rgb = rac3_mp_wide_address(original + 1, WIDE_TEAM_RGB) - 1;
+    const gaddr markers = rac3_mp_wide_address(original, WIDE_TEAM_MARKER);
+
+    CHECK(rac3_mp_wide_address(original, WIDE_TEAM_RGB) == rgb);
+    CHECK(rac3_mp_wide_address(original + 2, WIDE_TEAM_RGB) == rgb + 2);
+    CHECK(memcmp(G(rgb), G(original), WIDE_GAME * CHANNELS) == 0);
+    CHECK(memcmp(G(markers), G(original), ORIGINAL_MARKERS * sizeof(uint32_t)) == 0);
+
+    /* Rec. 601 luma in thousandths, and the same RGB in the marker's low three bytes. */
+    for (int i = WIDE_GAME; i < WIDE_MAX; ++i) {
+        const uint8_t* c = G(rgb + CHANNELS * i);
+        const uint32_t packed = 0x80000000u | c[0] | c[1] << 8 | c[2] << 16;
+
+        CHECK(299 * c[0] + 587 * c[1] + 114 * c[2] >= 1000 * MIN_LUMA);
+        CHECK(GREF(uint32_t, markers + sizeof(uint32_t) * i) == packed);
+
+        /* A small change to one channel would still look like the same color. */
+        for (int j = WIDE_GAME; j < i; ++j) {
+            const uint8_t* other = G(rgb + CHANNELS * j);
+            const int r = c[0] - other[0];
+            const int g = c[1] - other[1];
+            const int b = c[2] - other[2];
+
+            CHECK(r * r + g * g + b * b >= MIN_DISTANCE * MIN_DISTANCE);
+        }
+    }
+
+    wide_slots = before;
+}
+
+/* The id of a unit made by the console that is client `client`, through func_00197498's site. */
+static uint32_t unit_id(int client, uint32_t number) {
+    GREF(int, NET_LOCAL_CLIENT) = client;
+    return rac3_mp_wide_address((uint32_t)client << 28 | 2u << 24 | number, WIDE_UID_NEXT);
+}
+
+/* No two of a room's clients share an id, and each site reads its own client back. */
+static void check_ids(void) {
+    for (int size = WIDE_GAME; size <= WIDE_MAX; size++) {
+        rac3_mp_wide_set_slots(size);
+
+        for (int a = 0; a < size; a++) {
+            const uint32_t id = unit_id(a, 7);
+
+            CHECK(size > 16 || id == ((uint32_t)a << 28 | 0x02000007u));
+            CHECK((id >> 24 & 15) == 2 && (id & 0x7FFFFF) == 7);
+            CHECK(rac3_mp_wide_uid_creator(id) == (uint32_t)a);
+            CHECK(rac3_mp_wide_address(id, WIDE_UID_SEEN) == id);
+            CHECK(rac3_mp_wide_address(id >> 28, WIDE_UID_CREATOR) == (uint32_t)a);
+
+            for (int b = 0; b < a; b++) {
+                CHECK(unit_id(b, 7) != id);
+            }
+
+            /* A guber's place used 2048 times: its count's top bit is not the player's. */
+            for (uint32_t used = 0x7FF; used < 0x801 && size > 16; used++) {
+                CHECK(rac3_mp_wide_address(a, WIDE_UID_MAKER) == (uint32_t)a);
+                const uint32_t guber = rac3_mp_wide_address(
+                    (uint32_t)a << 28 | 7u << 24 | used << 12 | 5u, WIDE_UID_MADE
+                );
+                CHECK(rac3_mp_wide_uid_creator(guber) == (uint32_t)a && (guber & 0xFFF) == 5);
+            }
+
+            /* A shot's byte with its flags, and a push's shared with a rocket's number. */
+            const uint32_t shot = (uint32_t)a | 0xC0;
+
+            CHECK(rac3_mp_wide_address(shot, WIDE_SHOT_SEEN) == shot);
+            CHECK(rac3_mp_wide_address(shot & 15, WIDE_SHOT_SLOT) == (uint32_t)a);
+
+            const gaddr push = openrac_guest_static(16);
+
+            GREF(uint8_t, push + 13) = (uint8_t)(rac3_mp_wide_address(a, WIDE_PUSH_SLOT) | 9u << 4);
+            CHECK(GREF(uint8_t, push + 13) >> 4 == 9);
+            GREF(uint8_t, push + 15) = size > 16 ? (uint8_t)rac3_mp_wide_push_slot() : 0xA5;
+            CHECK(rac3_mp_wide_address(push + 13, WIDE_PUSH_SEEN) == push + 13);
+            CHECK(
+                rac3_mp_wide_address(GREF(uint8_t, push + 13) & 15, WIDE_PUSH_TARGET) == (uint32_t)a
+            );
+        }
+
+        if (size > 16) {
+            /* Nobody's id (creator -1) is no client's, as in a smaller room. */
+            rac3_mp_wide_address(UINT32_MAX, WIDE_UID_MAKER);
+            CHECK(rac3_mp_wide_uid_creator(rac3_mp_wide_address(0xF7000000u, WIDE_UID_MADE)) == 31);
+        }
+    }
+}
+
+/* The weapon buffers by the holder's slot: the port's own in a room past 8, each entry apart from the
+ * others, and an address the game forms before the array's start as far before the port's. */
+static void check_weapon_buffers(void) {
+    static const int table[] = {
+        WIDE_PLAYER_MOBYS,
+        WIDE_LAVA_TRAIL,
+        WIDE_LAVA_POINTS,
+        WIDE_LAVA_SPLATS,
+        WIDE_MORPH_BEAMS,
+        WIDE_MORPH_STRAND_A,
+        WIDE_MORPH_STRAND_B,
+        WIDE_MORPH_RINGS,
+    };
+
+    for (size_t i = 0; i < sizeof table / sizeof *table; i++) {
+        const uint32_t base = wide_table[table[i]].base, stride = wide_table[table[i]].stride;
+
+        overlay = 40;
+        rac3_mp_wide_set_slots(8);
+        CHECK(rac3_mp_wide_address(base, table[i]) == base);
+        rac3_mp_wide_set_slots(24);
+
+        const gaddr moved = rac3_mp_wide_address(base, table[i]);
+
+        CHECK(moved == wide_ext[table[i]]);
+        CHECK(rac3_mp_wide_address(base - 16, table[i]) == moved - 16);
+        CHECK(rac3_mp_wide_address(base + 0x40, table[i]) == moved + 0x40);
+        memset(G(moved), 0x55, WIDE_MAX * stride);
+
+        for (size_t j = 0; j < i; j++) {
+            CHECK(GREF(uint8_t, wide_ext[table[j]]) == 0x55);
+        }
+
+        for (size_t j = i + 1; j < sizeof table / sizeof *table; j++) {
+            CHECK(wide_ext[table[j]] == 0 || GREF(uint8_t, wide_ext[table[j]]) == 0);
+        }
+    }
+
+    rac3_mp_wide_program_reset(40);
+
+    for (size_t i = 0; i < sizeof table / sizeof *table; i++) {
+        CHECK(GREF(uint8_t, wide_ext[table[i]]) == 0);
+    }
+
+    /* The protected values' banks are chosen as a map loads, for all of its play. */
+    CHECK(rac3_mp_wide_banks != 0);
+    rac3_mp_wide_set_slots(8);
+    CHECK(rac3_mp_wide_banks != 0);
+    rac3_mp_wide_program_reset(40);
+    CHECK(rac3_mp_wide_banks == 0);
+}
+
+/* Land from x 0 to 6.5 at height 10, the sea's floor below it elsewhere. */
+static int spawn_line(int from, int to, int flags, int moby, int x) {
+    const float* a = (const float*)G((gaddr)from);
+    const float* b = (const float*)G((gaddr)to);
+    const float ground = a[0] > -0.1f && a[0] < 6.5f ? 10.0f : -5.0f;
+
+    CHECK(flags == SPAWN_FLAGS && moby == 0x9000 && !x);
+
+    if (a[2] < ground || b[2] > ground) {
+        return 0;
+    }
+
+    GREF(float, SPAWN_HIT + 8u) = ground;
+
+    return 1;
+}
+
+/* The game's own line: 0.9 to the next slot, along x. */
+static void spawn_game(gaddr hero, gaddr position, gaddr rotation, int initial) {
+    CHECK(initial);
+    GREF(float, position) = 0.9f * (float)GREF(int32_t, hero + PLAYER_SLOT);
+    GREF(float, position + 4) = 20.0f;
+    GREF(float, position + 8) = 10.0f;
+    GREF(float, rotation + 8) = 1.5707964f;
+}
+
+/* Every player of a full room starts on land, and in a place of its own. */
+static void check_spawns(void) {
+    const gaddr hero = openrac_guest_static(0x2600), at = openrac_guest_static(32);
+    const gaddr settings = openrac_guest_static(0x200), points = openrac_guest_static(0x100);
+    const gaddr before = GREF(gaddr, GS_POINTER);
+
+    float place[WIDE_MAX][2];
+
+    openrac_guest_sp = openrac_guest_static(256) + 256;
+    GREF(gaddr, GS_POINTER) = settings;
+    GREF(int32_t, settings + GS_PLAYERS) = 24;
+    GREF(gaddr, rac3_mp_wide_mode() + MODE_POINTS) = points;
+    GREF(gaddr, hero + PLAYER_MOBY) = 0x9000;
+
+    for (int mode = 1; mode <= MODE_DEATHMATCH; mode++) {
+        GREF(int32_t, settings + GS_MODE) = mode;
+
+        for (int i = 0; i < DEATHMATCH_POINTS; i++) {
+            GREF(int32_t, points + 4u * (uint32_t)i) = i < 7 ? i : -1;
+        }
+
+        rac3_mp_wide_set_slots(24);
+
+        for (int i = 0; i < (mode == 1 ? WIDE_MAX : 21); i++) {
+            GREF(int32_t, hero + PLAYER_SLOT) = i;
+            rac3_mp_wide_spawn(hero, at, at + 16, 1, spawn_game, spawn_line);
+            CHECK(GREF(int32_t, hero + PLAYER_SLOT) == i);
+            place[i][0] = GREF(float, at);
+            place[i][1] = GREF(float, at + 4);
+            CHECK(place[i][0] < 6.5f && GREF(float, at + 8) == 10.0f);
+
+            for (int j = 0; j < i; j++) {
+                CHECK(hypotf(place[i][0] - place[j][0], place[i][1] - place[j][1]) > 0.8f);
+            }
+        }
+    }
+
+    /* A point for each player: the game's own choice. */
+    for (int i = 0; i < DEATHMATCH_POINTS; i++) {
+        GREF(int32_t, points + 4u * (uint32_t)i) = i;
+    }
+
+    GREF(int32_t, hero + PLAYER_SLOT) = 20;
+    rac3_mp_wide_spawn(hero, at, at + 16, 1, spawn_game, spawn_line);
+    CHECK(GREF(float, at) == 18.0f && GREF(float, at + 4) == 20.0f);
+
+    /* Two players left with 32 points each: slot 5 shares slot 1's. */
+    GREF(int32_t, settings + GS_PLAYERS) = 2;
+    GREF(int32_t, hero + PLAYER_SLOT) = 5;
+    rac3_mp_wide_spawn(hero, at, at + 16, 1, spawn_game, spawn_line);
+    CHECK(fabsf(GREF(float, at) - 0.9f) < 0.01f && GREF(float, at + 4) != 20.0f);
+
+    rac3_mp_wide_set_slots(8);
+    GREF(gaddr, GS_POINTER) = before;
+}
+
+/* Exercise the storage. The argument is the room's size, 16 by default: smaller and larger rooms
+ * keep a player's number differently. */
+int main(int argc, char** argv) {
+    room_size = argc > 1 ? atoi(argv[1]) : room_size;
+    CHECK(rac3_mp_wide_object_size() == 0x2E0 && rac3_mp_wide_object_storage() == 0x2E8);
     rac3_mp_wide_set_slots(24);
-#ifdef RAC3_PAL
-    CHECK(rac3_mp_wide_slots() == 16 && rac3_mp_wide_limit() == 16);
-#else
-    CHECK(rac3_mp_wide_slots() == 8 && rac3_mp_wide_limit() == 8);
-#endif
+    CHECK(rac3_mp_wide_slots() == 24 && rac3_mp_wide_limit() == 24);
+    CHECK(rac3_mp_wide_object_size() == 0x2E8);
     rac3_mp_wide_set_slots(4);
     CHECK(rac3_mp_wide_slots() == 8);
     CHECK(rac3_mp_wide_address(16, WIDE_PENDING_INDEX) == 15);
+
     for (int i = WIDE_GAME; i <= WIDE_MAX; i++) {
         wide_slots = i;
         check_leave(i);
     }
+
     check_resets();
     check_rows();
     check_owners();
@@ -581,10 +1002,15 @@ int main(void) {
     check_end();
     check_staging_strings();
     check_teams();
+    check_winner();
     check_damage();
     check_hud();
-#ifdef RAC3_PAL
+    test_team_colors();
+    check_programs();
+    check_weapon_buffers();
+    check_ids();
     check_offline();
-#endif
+    check_spawns();
+
     return 0;
 }

@@ -299,16 +299,24 @@ int mp_late_loading(int slot, const member* m) {
                    : late.joined && state != STATE_IN_GAME && !held;
 }
 
-void mp_late_arrived(int slot, member* m) {
+void mp_late_arrived(member* m) {
     /* Every array of the match with a value a slot, and its bytes (mp_wide.c). */
     static const uint32_t scores[] = {0x18, 0x198, 0x38, 0x40, 0x48, 0x50, 0x58, 0x78};
     uint8_t none[0x24] = {0};
 
     m->late = 0;
 
-    /* The slot can still hold the score of somebody who left. */
-    for (size_t i = 0; dme.playing && i < sizeof scores / sizeof scores[0]; i++) {
-        rac3_mp_wide_mode_copy(scores[i], slot, 1, none, 0);
+    /* The late flag belongs to the console. Both of its slots can hold old scores. */
+    for (int slot = 0; dme.playing && slot < GAME_CLIENTS; slot++) {
+        /* The two slots need not be adjacent. */
+        if (*slot_value(SETTINGS_CLIENT, slot) != m->index) {
+            continue;
+        }
+
+        /* Clear all modes' columns before either player can score. */
+        for (size_t i = 0; i < sizeof scores / sizeof scores[0]; i++) {
+            rac3_mp_wide_mode_copy(scores[i], slot, 1, none, 0);
+        }
     }
 
     /* From now on this player can take over the match too. */
@@ -418,6 +426,7 @@ void mp_late_receive(const uint8_t* part, size_t length) {
 
 void mp_late_request(int32_t from, const uint8_t* number) {
     static uint8_t match[PARTS * PART_DATA];
+
     const size_t length =
         dme.playing && !mp_late_waiting() ? mp_world_write(match, sizeof match) : 0;
     const int count = (int)((length + PART_DATA - 1) / PART_DATA);

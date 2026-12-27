@@ -34,8 +34,8 @@ void mp_late_end(void);
  * match that runs. */
 int mp_late_loading(int slot, const member* m);
 
-/* The hero of late member `m` came into settings slot `slot`: it starts with no score. */
-void mp_late_arrived(int slot, member* m);
+/* The first hero of late member `m` arrived. All of its players start with no score. */
+void mp_late_arrived(member* m);
 
 /* Takes the first settings of a room. With `started` this console joins a running match. */
 void mp_late_settings(int started);

@@ -50,9 +50,11 @@ static const gaddr map_players[] = {
 /* The same base locates the map's unit inbox free list at +0x140. */
 gaddr mp_net_map_players(void) {
     const int map = openrac_game_loaded_overlay();
+
     if (map < 40 || (size_t)(map - 40) >= sizeof map_players / sizeof map_players[0]) {
         return 0;
     }
+
     return map_players[map - 40];
 }
 
@@ -119,12 +121,12 @@ static struct {
 static void gs_wide_make(void) {
     /* The guest memory and the sent copy are made once and kept. */
     if (gs_wide.data == 0) {
-        gs_wide.data = openrac_guest_static(rac3_mp_wide_object_size());
-        gs_wide.sent = calloc(1, rac3_mp_wide_object_size());
+        gs_wide.data = openrac_guest_static(rac3_mp_wide_object_storage());
+        gs_wide.sent = calloc(1, rac3_mp_wide_object_storage());
     }
 
     rac3_mp_wide_object_clear(gs_wide.data);
-    memcpy(gs_wide.sent, G(gs_wide.data), rac3_mp_wide_object_size());
+    memcpy(gs_wide.sent, G(gs_wide.data), rac3_mp_wide_object_storage());
     rac3_mp_wide_object(gs_wide.data);
 }
 
@@ -152,6 +154,7 @@ static int obj_find(int32_t id) {
 static int obj_new(int32_t id, int32_t type, int32_t owner, int32_t creator, int state) {
     /* A full table, or a type the game has not registered, gets no object. */
     const member* m = mp_net_room_member_at(creator);
+
     if (!m || obj_count == OBJ_MAX || type < 0 || type >= OBJ_TYPES || obj_type[type].size <= 0
         || obj_type[type].size > (int)OBJ_BYTES) {
         return -1;
@@ -159,6 +162,7 @@ static int obj_new(int32_t id, int32_t type, int32_t owner, int32_t creator, int
 
     const int i = obj_count++;
     const gaddr record = objs[i].record ? objs[i].record : openrac_guest_static(OBJ_STORAGE);
+
     memset(G(record), 0, OBJ_STORAGE);
     objs[i].generation = dme.generation;
     objs[i].session = m->id;
@@ -194,6 +198,7 @@ static void gs_log(const char* who);
 static int publisher(int i, int32_t session) {
     const int client = mp_net_room_index_of(session);
     const int authority = objs[i].owner < 0 ? objs[i].creator : objs[i].owner;
+
     return client >= 0 && client == authority && objs[i].generation == dme.generation
            && (objs[i].type != gs_wide.type || room.host == session);
 }
@@ -203,21 +208,27 @@ static int publisher(int i, int32_t session) {
 static int obj_send(int i, int32_t target) {
     const int32_t size = obj_type[objs[i].type].size;
     const uint32_t wide = gs_wide_sends(i) ? rac3_mp_wide_object_size() : 0;
+
     if (!room.in || !publisher(i, srv.session) || (target && !mp_net_room_member(target))) {
         return 8;
     }
+
     if (!mp_net_srv_room(wide + (size_t)size + 64)) {
         mp_net_drop(srv.session, RELAY_OBJECT, -1, "object-send");
         return 12;
     }
+
     const int settings = objs[i].type == gs_wide.type;
+
     if (settings) {
         /* The game sends the settings from inside its join handler, still with the values that let
          * a late player in. */
         mp_late_end();
         mp_net_party_frame();
     }
+
     const uint32_t revision = ++objs[i].revision;
+
     if (wide) {
         mp_net_srv_begin(PACKET_RELAY, -1);
         mp_net_srv_i32(target);
@@ -227,6 +238,7 @@ static int obj_send(int i, int32_t target) {
         mp_net_srv_i32((int32_t)revision);
         mp_net_srv_end();
     }
+
     mp_net_srv_begin(PACKET_RELAY, -1);
     mp_net_srv_i32(target);
     mp_net_srv_u8(RELAY_OBJECT);
@@ -235,27 +247,35 @@ static int obj_send(int i, int32_t target) {
     mp_net_srv_i32(objs[i].owner);
     mp_net_srv_i32(objs[i].creator);
     mp_net_srv_bytes(G(objs[i].data), (size_t)size);
+
     if (settings) {
         mp_net_srv_i32((int32_t)revision);
         /* A join may straddle a 2^30 ms boundary. Use the host's original epoch. */
         mp_net_srv_i32((int32_t)(room.origin >> 30));
     }
+
     mp_net_srv_end();
+
     if (srv.stream == NULL) {
         mp_net_drop(srv.session, RELAY_OBJECT, -1, "object-link");
         return 12;
     }
+
     const int32_t now = GREF(int32_t, NET_BLOCK + 0x128);
+
     if (target) {
         const int client = mp_net_room_index_of(target);
+
         GREF(int32_t, objs[i].record + OBJ_ACKS + 4 * client) = now;
     } else {
         GREF(int32_t, objs[i].record + 0x34) = now;
         memcpy(objs[i].sent, G(objs[i].data), (size_t)size);
+
         if (wide) {
             memcpy(gs_wide.sent, G(gs_wide.data), wide);
         }
     }
+
     if (mp_net_log() && settings) {
         rac3_mp_log(
             "[info] rac3: settings send session=%d target=%d id=%08x rev=%u\n",
@@ -266,6 +286,7 @@ static int obj_send(int i, int32_t target) {
         );
         gs_log("sent");
     }
+
     return 0;
 }
 
@@ -303,6 +324,7 @@ static void obj_callback(int32_t fn, int32_t creator, int32_t id, int32_t field,
 static void obj_destroy(int i) {
     const int type = objs[i].type;
     const int32_t fn = obj_type[type].on_destroy;
+
     if (mp_net_log()) {
         rac3_mp_log(
             "[info] rac3: object destroy gen=%u session=%d client=%d id=%08x state=%d\n",
@@ -313,11 +335,15 @@ static void obj_destroy(int i) {
             objs[i].state
         );
     }
+
     obj_callback(fn, objs[i].creator, objs[i].id, 0, 0);
+
     if (dme.player_object[objs[i].creator] == objs[i].id) {
         dme.player_object[objs[i].creator] = 0;
     }
+
     const gaddr record = objs[i].record;
+
     objs[i] = objs[--obj_count];
     memset(&objs[obj_count], 0, sizeof objs[0]);
     objs[obj_count].record = record;
@@ -344,6 +370,7 @@ void mp_net_obj_end_match(void) {
             obj_destroy(i);
         }
     }
+
     obj_finish_removals();
 }
 
@@ -354,17 +381,21 @@ void mp_net_obj_reset(void) {
             obj_destroy(i);
         }
     }
+
     if (obj_count || dme.joined) {
         obj_finish_removals();
     }
+
     while (obj_count) {
         obj_destroy(obj_count - 1);
     }
+
     obj_next = 1;
     memset(&pending_wide, 0, sizeof pending_wide);
+
     if (gs_wide.data) {
         rac3_mp_wide_object_clear(gs_wide.data);
-        memset(gs_wide.sent, 0, rac3_mp_wide_object_size());
+        memset(gs_wide.sent, 0, rac3_mp_wide_object_storage());
         rac3_mp_wide_object(0);
     }
 }
@@ -373,23 +404,29 @@ void mp_net_obj_reset(void) {
  * State 2 belongs to the departing player. States 3 and 4 follow the elected host. */
 void mp_net_obj_depart(int client, int32_t session) {
     const int host = mp_net_room_index_of(room.host);
+
     for (int i = obj_count - 1; i >= 0; i--) {
         if (objs[i].session == session && objs[i].state == 2) {
             obj_destroy(i);
         }
     }
+
     dme.player_object[client] = 0;
     /* func_00199B78 defers the map callback. Finish that pass before
      * releasing the owner's remaining records or admitting a replacement. */
     obj_finish_removals();
+
     for (int i = obj_count - 1; i >= 0; i--) {
         const gaddr record = objs[i].record;
+
         GREF(int32_t, record + OBJ_ACKS + 4 * client) = 0;
+
         if (objs[i].session == session) {
             if (objs[i].state != 3 && objs[i].state != 4) {
                 obj_destroy(i);
                 continue;
             }
+
             /* GameSettings follows the explicit HOST_CHANGED transaction, which
              * can be on either side of LEFT. */
             if (host >= 0 && objs[i].type != gs_wide.type) {
@@ -398,6 +435,7 @@ void mp_net_obj_depart(int client, int32_t session) {
                 GREF(int32_t, record + 8) = host;
             }
         }
+
         if (objs[i].owner == client) {
             objs[i].owner = -1;
             GREF(int32_t, record + 4) = -1;
@@ -410,15 +448,18 @@ void mp_net_obj_depart(int client, int32_t session) {
  * including its creating session, before letting map code attach that player. */
 static int player_bound(int slot, const member* m, gaddr p) {
     const gaddr data = GREF(gaddr, p + 4);
+
     if (!data || GREF(int32_t, p) != m->index || !GREF(int16_t, p + 0x1A2)) {
         return 0;
     }
+
     for (int i = 0; i < obj_count; i++) {
         if (objs[i].data == data && objs[i].session == m->id && objs[i].state == 2
             && objs[i].generation == dme.generation) {
             return GREF(int32_t, data + PLAYER_SLOT) == slot;
         }
     }
+
     return 0;
 }
 
@@ -427,6 +468,7 @@ static int player_bound(int slot, const member* m, gaddr p) {
 int mp_net_obj_reconcile(void) {
     const gaddr gs = GREF(gaddr, SETTINGS);
     const gaddr players = mp_net_map_players();
+
     if (!dme.joined || !gs || !players || !GREF(gaddr, ATTACH_CALLBACK)) {
         if (dme.heroes_ready) {
             rac3_mp_hits_reset();
@@ -441,13 +483,16 @@ int mp_net_obj_reconcile(void) {
     const int me = mp_net_room_index_of(srv.session);
     const int64_t now = mp_net_host_ms();
     int count = 0, attached = 0, locals = 0, extra = 0, loading = 0;
+
     for (int slot = 0; slot < GAME_CLIENTS; slot++) {
         const int client = GREF(int16_t, rac3_mp_wide_settings(0xE0, slot));
         const gaddr entry = rac3_mp_wide_address(players + 4u * slot, MAP_PLAYERS_TABLE);
+
         if (client < 0) {
             extra += GREF(gaddr, entry) != 0;
             continue;
         }
+
         count++;
         member* m = mp_net_room_member_at(client);
         const gaddr p = net_player(slot);
@@ -464,6 +509,7 @@ int mp_net_obj_reconcile(void) {
             if (m && client != me && now >= dme.retry_players) {
                 rac3_mp_net_room_send(m->id, RELAY_REPLAY, (const uint8_t*)"", 0);
             }
+
             continue;
         }
 
@@ -484,14 +530,16 @@ int mp_net_obj_reconcile(void) {
                 );
             }
         }
+
         const gaddr hero = GREF(gaddr, entry);
+
         if (hero && GREF(gaddr, hero + 0x2558) == p && GREF(int32_t, hero + 0x2544) == slot) {
             attached++;
             locals += client == me;
 
             /* The hero of a late player is here now, and counts like any other. */
             if (m->late) {
-                mp_late_arrived(slot, m);
+                mp_late_arrived(m);
             }
         }
     }
@@ -505,6 +553,7 @@ int mp_net_obj_reconcile(void) {
     GREF(int32_t, NET_BLOCK + 0x130) = players_here;
     const int ready =
         count > 0 && attached == count && !extra && locals == GREF(int32_t, NET_BLOCK + 12);
+
     if (now >= dme.retry_players || ready != dme.heroes_ready) {
         if (mp_net_log()) {
             rac3_mp_log(
@@ -516,6 +565,7 @@ int mp_net_obj_reconcile(void) {
                 extra
             );
         }
+
         dme.retry_players = now + 1000;
     }
     /* Hold a received release locally until all constructors have run. The deadline stays
@@ -535,21 +585,26 @@ int mp_net_obj_reconcile(void) {
         GREF(int16_t, gs + 0xF0) = 8;
         dme.held_start = 0;
     }
+
     /* When slot zero left during loading, func_L39_00575CC8 can still mark all
      * the successor's slots loaded, but none of them is the release sentinel.
      * Only mirror the transition once the game has actually scheduled the start. */
     if (checked && room.host == srv.session && GREF(int16_t, gs + 0xE0) < 0
         && GREF(int16_t, gs + 0xF0) == 7 && GREF(int32_t, gs + 0x170) >= 0) {
         int loaded = 0;
+
         for (int i = 0; i < GAME_CLIENTS; i++) {
             loaded += GREF(int16_t, rac3_mp_wide_settings(0xE0, i)) >= 0
                       && GREF(int16_t, rac3_mp_wide_settings(0xF0, i)) == 8;
         }
+
         if (loaded == count) {
             GREF(int16_t, gs + 0xF0) = 8;
         }
     }
+
     dme.heroes_ready = ready;
+
     return ready;
 }
 
@@ -604,11 +659,14 @@ static void gs_log(const char* who) {
  * Transfer the surviving settings object in place so every guest pointer stays valid. */
 void mp_net_obj_host(int32_t old_host) {
     const int host = mp_net_room_index_of(room.host);
+
     memset(&pending_wide, 0, sizeof pending_wide);
+
     for (int i = 0; i < obj_count; i++) {
         if (host < 0 || objs[i].session != old_host || objs[i].type != gs_wide.type) {
             continue;
         }
+
         objs[i].session = room.host;
         objs[i].creator = host;
         objs[i].owner = -1;
@@ -616,6 +674,7 @@ void mp_net_obj_host(int32_t old_host) {
         GREF(int32_t, objs[i].record + 4) = -1;
         GREF(int32_t, objs[i].record + 8) = host;
         obj_callback(obj_type[objs[i].type].on_update, -1, objs[i].id, -2, 1);
+
         if (room.host == srv.session) {
             obj_send(i, 0);
         }
@@ -630,8 +689,10 @@ static void update_player(int i, const uint8_t* data) {
         {0x44, 4}, {0x48, 4},  {0x4C, 4},  {0x80, 2},  {0x82, 2}, {0x84, 2}, {0x50, 4},
         {0x54, 4}, {0x58, 12}, {0x64, 12}, {0x70, 12}, {0x86, 2},
     };
+
     for (unsigned f = 0; f < sizeof fields / sizeof fields[0]; f++) {
         const int at = fields[f][0], size = fields[f][1];
+
         if (memcmp(objs[i].sent + at, data + at, size)) {
             memcpy(G(objs[i].data + at), data + at, size);
             obj_callback(obj_type[objs[i].type].on_update, objs[i].owner, objs[i].id, (int)f, 1);
@@ -644,8 +705,10 @@ static uint32_t snapshot_revision(reader r, size_t size) {
     if (r.n == size) {
         return 0;
     }
+
     r.p += size;
     r.n -= size;
+
     return (uint32_t)mp_net_rd_i32(&r);
 }
 
@@ -660,41 +723,55 @@ static int settings_members(const uint8_t* base, size_t wide) {
     unsigned count[RAC3_ROOM_MAX] = {0};
     const gaddr current = GREF(gaddr, SETTINGS);
     const int locked = current && mp_net_match_locked() && settings_u16(base + 0xF0) >= 7;
+
+    /* Individual Deathmatch uses the slot as its team. Other games have
+     * eight or two teams, even when 24 players share them (mp_room.c). */
+    const unsigned teams =
+        get32(base + 0x180) == 2 ? (base[0x19D] ? 8u : (unsigned)room.capacity) : 2u;
+
     if (locked
         && (settings_u16(base + 0x17C) != GREF(uint16_t, current + 0x17C)
             || get32(base + 0x180) != GREF(int32_t, current + 0x180))) {
         return 0;
     }
-    if (wide && wide != 16 * 46) {
+
+    if (wide && wide < 16 * 46) {
         return 0;
     }
+
     for (int slot = 0; slot < GAME_CLIENTS; slot++) {
         const uint8_t* data = slot < 8 ? base : pending_wide.data;
         const int stride = slot < 8 ? 8 : 16;
         const int i = slot < 8 ? slot : slot - 8;
         const int client = (int16_t)settings_u16(data + 28 * stride + 2 * i);
+
         if (client == -1) {
             continue;
         }
+
         if (client < 0 || client >= room.capacity || slot >= room.capacity || ++count[client] > 2
             || settings_u16(data + 30 * stride + 2 * i) > 8
             || settings_u16(data + 24 * stride + 2 * i) >= 22
-            || settings_u16(data + 26 * stride + 2 * i) >= RAC3_ROOM_MAX
-            || !memchr(data + 16 * i, 0, 16) || !memchr(data + 16 * stride + 8 * i, 0, 5)) {
+            || settings_u16(data + 26 * stride + 2 * i) >= teams || !memchr(data + 16 * i, 0, 16)
+            || !memchr(data + 16 * stride + 8 * i, 0, 5)) {
             return 0;
         }
         /* A stalled member keeps its slots until it leaves. */
         const member* m = mp_net_room_member_at(client);
+
         if (!m || m->excluded) {
             return 0;
         }
+
         if (locked) {
             const int previous = GREF(int16_t, rac3_mp_wide_settings(0xE0, slot));
+
             if (previous >= 0 && previous != client) {
                 return 0;
             }
         }
     }
+
     return 1;
 }
 
@@ -704,19 +781,23 @@ int mp_net_obj_receive(int kind, int32_t from, reader* r) {
     const int32_t id = mp_net_rd_i32(r);
     const int client = mp_net_room_index_of(from);
     const size_t wide = GAME_CLIENTS > 8 ? rac3_mp_wide_object_size() : 0;
+
     if (id <= 0 || client < 0) {
         mp_net_drop(from, kind, -1, "object-identity");
         return 0;
     }
+
     if (kind == RELAY_OBJECT_WIDE) {
         if (from != room.host || !wide || wide > sizeof pending_wide.data
             || (r->n != wide && r->n != wide + 4)) {
             mp_net_drop(from, kind, -1, "wide-settings");
             return 0;
         }
+
         if (pending_wide.from) {
             mp_net_drop(pending_wide.from, kind, -1, "wide-incomplete");
         }
+
         pending_wide.generation = dme.generation;
         pending_wide.id = id;
         pending_wide.from = from;
@@ -726,25 +807,31 @@ int mp_net_obj_receive(int kind, int32_t from, reader* r) {
     }
 
     const int companion = pending_wide.from == from;
+
     if (companion) {
         pending_wide.from = 0;
     }
+
     int i = obj_find(id);
+
     if (kind == RELAY_OBJECT_RELEASE) {
         if (i < 0 || !publisher(i, from) || r->n) {
             mp_net_drop(from, kind, -1, "release-authority");
             return 0;
         }
+
         obj_destroy(i);
         obj_finish_removals();
         return 1;
     }
+
     const int32_t type = mp_net_rd_i32(r);
     const int32_t owner = mp_net_rd_i32(r);
     const int32_t creator = mp_net_rd_i32(r);
     const int fresh = i < 0;
     const int settings = type == gs_wide.type;
     const int size = type >= 0 && type < OBJ_TYPES ? obj_type[type].size : 0;
+
     if (size <= 0
         || (r->n != (size_t)size
             && !(settings && (r->n == (size_t)size + 4 || r->n == (size_t)size + 8)))
@@ -756,15 +843,19 @@ int mp_net_obj_receive(int kind, int32_t from, reader* r) {
 
     const uint32_t revision = snapshot_revision(*r, (size_t)size);
     int64_t origin = room.origin;
+
     if (settings) {
         const int64_t now = mp_net_host_ms() + server_clock.offset;
+
         if (r->n == (size_t)size + 8) {
             reader epoch = {r->p + size + 4, 4};
+
             origin = (int64_t)(uint32_t)mp_net_rd_i32(&epoch) << 30;
         } else if (fresh) {
             /* Legacy publishers use the low 31 bits of the server clock. */
             origin = now & ~INT64_C(0x7fffffff);
         }
+
         if (size < 0x1A4 || origin > now + CLOCK_MAX_RTT_MS || now - origin > INT32_MAX
             || from != room.host || (fresh && GREF(gaddr, SETTINGS))
             || (!fresh && objs[i].revision && revision <= objs[i].revision)
@@ -774,6 +865,7 @@ int mp_net_obj_receive(int kind, int32_t from, reader* r) {
             mp_net_drop(from, kind, -1, "settings-authority-or-revision");
             return 0;
         }
+
         /* A snapshot that raced JOINED can be replayed once SLOTS arrives. */
         if (!settings_members(r->p, wide)) {
             pending_wide.from = 0;
@@ -789,6 +881,7 @@ int mp_net_obj_receive(int kind, int32_t from, reader* r) {
         }
 
         const int slot = size == PLAYER_BYTES ? get32(r->p + PLAYER_SLOT) : -1;
+
         if (slot < 0 || slot >= room.capacity || !GREF(gaddr, SETTINGS)
             || GREF(int16_t, rac3_mp_wide_settings(0xE0, slot)) != creator
             || GREF(gaddr, net_player(slot) + 4) != (fresh ? 0 : objs[i].data)
@@ -797,34 +890,43 @@ int mp_net_obj_receive(int kind, int32_t from, reader* r) {
             return 0;
         }
     }
+
     if (fresh) {
         i = obj_new(id, type, owner, creator, settings ? 4 : 2);
+
         if (i < 0) {
             mp_net_drop(from, kind, -1, "object-capacity");
             return 0;
         }
     }
+
     if (settings && origin != room.origin) {
         room.origin = origin;
         server_clock.last = 0;
     }
+
     if (settings && wide) {
         memcpy(G(gs_wide.data), pending_wide.data, wide);
         memcpy(gs_wide.sent, pending_wide.data, wide);
         pending_wide.from = 0;
     }
+
     if (objs[i].owner != owner) {
         objs[i].owner = owner;
         GREF(int32_t, objs[i].record + 4) = owner;
         obj_callback(obj_type[type].on_update, owner, id, -2, 1);
     }
+
     objs[i].revision = revision;
+
     if (fresh || settings) {
         memcpy(G(objs[i].data), r->p, (size_t)size);
     } else {
         update_player(i, r->p);
     }
+
     memcpy(objs[i].sent, r->p, (size_t)size);
+
     if (settings) {
         GREF(int32_t, objs[i].data + 0x1A0) = id;
     } else {
@@ -841,6 +943,7 @@ int mp_net_obj_receive(int kind, int32_t from, reader* r) {
     } else if (settings) {
         obj_callback(obj_type[type].on_update, owner, id, -1, 1);
     }
+
     if (mp_net_log()) {
         rac3_mp_log(
             "[info] rac3: object %s gen=%u session=%d client=%d id=%08x slot=%d rev=%u\n",
@@ -852,10 +955,12 @@ int mp_net_obj_receive(int kind, int32_t from, reader* r) {
             settings ? -1 : get32(r->p + PLAYER_SLOT),
             revision
         );
+
         if (settings) {
             gs_log("received");
         }
     }
+
     return 1;
 }
 
@@ -933,19 +1038,24 @@ int mp_net_obj_create(
     if (!id_out) {
         return 23;
     }
+
     GREF(int32_t, id_out) = -1;
     const int me = mp_net_room_index_of(srv.session);
+
     if (!name || (unsigned)type >= OBJ_TYPES || !dme.joined) {
         return 23;
     }
+
     if (me < 0) {
         return 21;
     }
     /* A transferred settings id can still have the original host in its high word. */
     int32_t id;
+
     do {
         id = (int32_t)((uint32_t)me << 16 | (uint32_t)obj_next++);
     } while (obj_find(id) >= 0);
+
     const int i = obj_new(id, type, ownership == 2 ? -1 : me, me, state);
 
     /* A full table, or an unknown type, fails the create. */
@@ -956,6 +1066,7 @@ int mp_net_obj_create(
     }
 
     const gaddr record = objs[i].record;
+
     GREF(uint8_t, record + 1) = (uint8_t)flags;
     GREF(uint8_t, record + 3) = (uint8_t)mode;
     snprintf((char*)G(record + 12), 16, "%.15s", (const char*)G(name));
@@ -992,8 +1103,11 @@ int mp_func_0016ED00(gaddr record_out, int id) {
     if (!record_out) {
         return 23;
     }
+
     const int i = obj_find(id);
+
     GREF(gaddr, record_out) = i < 0 ? 0 : objs[i].record;
+
     return 0;
 }
 
@@ -1002,16 +1116,21 @@ int mp_func_0016ED00(gaddr record_out, int id) {
 int mp_func_0016ED68(int id) {
     const int me = mp_net_room_index_of(srv.session);
     const int i = obj_find(id);
+
     if (!dme.joined || me < 0) {
         return 8;
     }
+
     if (i < 0) {
         return 30;
     }
+
     if (objs[i].owner != me || objs[i].state != 2) {
         return 8;
     }
+
     dme.player_object[me] = id;
+
     return 0;
 }
 
@@ -1029,6 +1148,7 @@ int mp_func_0016EDD0(int id) {
     /* Release gives up ownership (owner -1); the object stays with everyone. */
     objs[i].owner = -1;
     GREF(int32_t, objs[i].record + 0x4) = -1;
+
     return obj_send(i, 0);
 }
 
@@ -1049,6 +1169,7 @@ int mp_func_0016EF40(int target, int id) {
         mp_net_drop(srv.session, RELAY_OBJECT, -1, "object-target");
         return 21;
     }
+
     return obj_send(i, m ? m->id : 0);
 }
 

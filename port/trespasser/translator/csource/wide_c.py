@@ -502,6 +502,11 @@ class Function:
         if ref["id"] in self.values or d.get("storageClass") not in ("extern", None) or ref["id"] in self.marks.locals:
             return {UNKNOWN}
         sym = symbol_of(d)
+        # A release's address of the name in this function's program (hostgen.json "level_data"): the C that every
+        # release shares spells a level's global with the primary's.
+        here = (getattr(self.unit.program, "level_data", None) or {}).get(self.level, {})
+        if sym in here:
+            return {(self.level, here[sym], False)}
         level = self.unit.program.data_level(sym)
         at = self.unit.program.data_address(sym)
         if at is None:

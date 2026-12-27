@@ -21,7 +21,8 @@
  *   player starts with the ones the admission gave it);
  * - READY: chosen in the front end (mp_front_drive.c), on any console; a joiner asks the host's room
  *   (RELAY_ROOM_REQUEST), whose answer every console gets in the room's state (RELAY_ROOM_STATE);
- *   a new player in the room clears every joiner's READY, as the game's own rule does;
+ *   a new player in a room of up to eight clears every joiner's READY, as the game's own rule
+ *   does; in a wider room the others stay ready, or a filling room would never start;
  * - START: the host's, when every joiner is ready; the room then writes the settings object for
  *   the match and the game's own START runs (its countdown, +0x174, is the room's countdown);
  * - PLAY AGAIN: after a match the room stays, and its host opens it again for everyone
@@ -78,6 +79,7 @@ int rac3_mp_net_client_of(int32_t session);
 #define SET_WORLD_STATUS 0x0019B728u
 #endif
 #define WORLD_STAGING 1
+#define GAME_SLOTS 8 /* the most players of the game's own rooms */
 
 #define MENU_PROGRAM 39 /* level 39: the lobby; 40-53 are the maps */
 
@@ -374,7 +376,7 @@ static void host_frame(void) {
         player* p = player_at(s);
 
         if (p) {
-            if (fresh) {
+            if (fresh && stage.width <= GAME_SLOTS) {
                 p->p.ready = 0;
             }
 

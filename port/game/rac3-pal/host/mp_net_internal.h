@@ -47,6 +47,7 @@
 #include "openrac/game_lib.h"
 #include "openrac/guest.h"
 #include "openrac/host_env.h"
+#include "openrac/net_state.h"
 #include "openrac/transport.h"
 
 /* In angle brackets so that the search skips this folder: NTSC-U's build compiles these files with
@@ -314,10 +315,11 @@ void rac3_mp_profile_camera_defaults(gaddr record); /* mp_fixes.c */
 #define OFFER_QUICK_MATCH 128
 #define EXT_MODERATOR 0x1000 /* Read MP_MODERATOR in the rosters EXT_ADMIN extends. */
 #define EXT_VOICE_MUTE 0x2000
-#define EXT_STATE_REPEAT 0x8000 /* Movement datagrams repeat what is not confirmed (mp_repeat.h). */
-#define EXT_MAPS 0x10000 /* Custom maps, game link only. Constant, as a resume compares it. */
+#define EXT_STATE_REPEAT 0x8000 /* Movement datagrams repeat what is not confirmed. */
+#define EXT_MAPS 0x10000      /* Custom maps, game link only. Constant, as a resume compares it. */
 #define EXT_LATE_JOIN 0x20000 /* Joins a running match its host opened (mp_late.h). */
 #define EXT_BOTS 0x40000      /* May bring bots into its room (mp_bot.h). */
+#define EXT_STATE_COMPACT 0x80000 /* The short form of those datagrams (openrac/net_state.h). */
 #define OFFER_ROOMS 16
 #define OFFER_INVITES 32
 #define OFFER_RECONNECT 64
@@ -426,15 +428,17 @@ typedef struct {
     int32_t account;    /* This peer's confirmed id. A city may be behind the hub's name feed. */
     int verified_index; /* The authenticated peer announced signed-result schema 1. */
     int state_relay;    /* The authenticated offer negotiated movement. */
-    int state_repeat;   /* It also negotiated repeats. */
+    int state_repeat;   /* It also negotiated repeats, */
+    int state_compact;  /* and the short form of their datagrams. */
     int filters, locked, unlocking;
     int rooms, invites;                    /* Game link only, negotiated after HELLO. */
     int admin, protocol_min, protocol_max; /* Versioned HELLO reply, game server only. */
     int chat;                              /* Extended offer bit 0 on the game server. */
     int quick_match;                       /* The server marks suitable Quick Match listings. */
-    int notices;      /* OFFER_NOTICES: each NOTICE may carry a kind and an action. */
-    int features;     /* the UDP offer's bits: which requests the server takes */
-    int64_t alive_ms; /* when PACKET_TIME last went */
+    int notices;           /* OFFER_NOTICES: each NOTICE may carry a kind and an action. */
+    int features;          /* the UDP offer's bits: which requests the server takes */
+    int64_t alive_ms;      /* when PACKET_TIME last went */
+    int64_t party_full_ms; /* When the game server's default PARTY budget refills. */
     uint8_t in[LINK_IN];
     size_t in_len;
     uint8_t out[LINK_OUT];
@@ -502,7 +506,7 @@ typedef struct {
 
 /* The negotiated limit bounds server slots. The guest retains at least
  * eight physical entries, including when a smaller game was requested. */
-#define ROOM_MAX RAC3_ROOM_LIMIT
+#define ROOM_MAX RAC3_ROOM_MAX
 #define GAME_CLIENTS rac3_mp_wide_slots()
 
 typedef struct {
@@ -560,6 +564,7 @@ struct net_room_state {
     struct integrity_check integrity;
     int64_t next_advert;
     int advert_due;
+    int successors_due; /* Rebuild the host's choices from the current slots. */
     int64_t origin;
 };
 
@@ -701,8 +706,7 @@ struct net_stats_state {
 
 /* The largest packet DME's receive path takes: the buffer the port gives the game's handlers. */
 #define DME_PACKET_MAX 0x600
-#define STATE_BODY_MAX (1200 - 22 - 16) /* Secure datagram minus header and tag. */
-#define RELAY_MAX 2048                  /* includes the kind byte for non-room frames */
+#define RELAY_MAX 2048 /* includes the kind byte for non-room frames */
 
 static inline int mp_net_relay_size(int kind, size_t length) {
     return kind == RELAY_ROOM_PACKET || kind == RELAY_TYPED ? length <= DME_PACKET_MAX
@@ -762,12 +766,16 @@ struct net_dme_state {
     } scores;
 
     uint32_t state_generation, state_sequence;
-    uint32_t state_first;     /* The generation this console's match started with. */
-    int fair_activity;        /* The server explicitly requested idle summaries. */
-    uint32_t fair_generation; /* Zero until this room negotiates observations. */
+    uint32_t state_first;             /* The generation this console's match started with. */
+    int fair_activity;                /* The server explicitly requested idle summaries. */
+    uint32_t fair_generation;         /* Zero until this room negotiates observations. */
+    int64_t next_sample_ms[ROOM_MAX]; /* A seat's REPORT clock survives generation changes. */
     struct state_window movement[ROOM_MAX];
-    int one_way; /* The last movement went over UDP that is answered, or over TCP only. */
-    int sender;  /* The DME client whose message the game handles now, -1 outside of one. */
+    struct openrac_net_seat seat[ROOM_MAX]; /* The same for the short form of a datagram. */
+    struct openrac_net_wanted wanted;
+    uint32_t fought; /* Clients involved in hits since the last movement packet. */
+    int one_way;     /* The last movement went over UDP that is answered, or over TCP only. */
+    int sender;      /* The DME client whose message the game handles now, -1 outside of one. */
     unsigned state_drops;
 
     /* Movement of this session: arrived twice, saved by a repeat, never arrived. */
@@ -885,6 +893,14 @@ void rac3_mp_net_slot_update(int local, int team, int skin, int state, gaddr nam
 void rac3_mp_net_room_send(int32_t target, int kind, const uint8_t* bytes, int length);
 /* Sends a hit claim (mp_hits.h) to the target's session. */
 void mp_net_send_claim(int32_t target, const uint8_t* claim, size_t length);
+/* mp_dme.c. The movement and event copies the server has not confirmed. */
+extern struct openrac_net_repeat repeats;
+
+/* mp_wanted.c. The clients whose movement matters here now, a bit each (openrac/net_state.h). Game thread. */
+uint32_t mp_net_wanted(void);
+/* A player of client `client` hit one of this console, or was hit by one. */
+void mp_net_fought(int client);
+
 /* Sends the first ticks of a movement packet (mp_playback.c) to everyone who can use them. A `spare`
  * one only makes them come sooner, and a busy line does without. Returns whether it went out. */
 int mp_net_send_part(const uint8_t* packet, size_t length, int spare);
@@ -988,8 +1004,11 @@ int mp_net_admitted_players(void);
 int mp_net_map_seats(int map);
 /* Returns the map an advert names, 0 to 9, or -1 when it names none. */
 int mp_net_advert_map(const game_advert* ad);
+/* Publishes match transitions and services pending host updates. */
 void mp_net_party_frame(void);
-/* Tells the server who may host next, when this console hosts. */
+/* Returns whether a routine host update can leave the burst for match controls. */
+int mp_net_party_can_refresh(void);
+/* Schedules the latest list of players who may host next. */
 void mp_net_party_successors(void);
 void mp_net_loading(int active);
 void mp_net_party_clock_ready(void);
@@ -1007,6 +1026,8 @@ void mp_net_dme_end(int error);
 void mp_net_dme_keep_players(void);
 /* Close a partial wide end on host, round or generation changes. */
 void mp_net_scores_clear(void);
+/* Forget unmatched event copies at the end of a match. */
+void mp_net_events_clear(void);
 /* Destroy live objects while callbacks can still look up their guest records. */
 void mp_net_obj_reset(void);
 void mp_net_obj_end_match(void);
@@ -1133,6 +1154,7 @@ int mp_net_advert_read(game_advert* a, reader* r, size_t n);
 
 /* Sends this console's game settings to the server as its party's advert. */
 void mp_net_lobby_send_advert(void);
+/* Refreshes changed settings or names when the host has a request to spare. */
 void mp_net_lobby_refresh_advert(void);
 
 /* Discard cached rows and descriptions when the endpoint changes. */

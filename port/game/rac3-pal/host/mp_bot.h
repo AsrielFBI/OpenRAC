@@ -18,7 +18,7 @@
 #include "openrac/game_copy.h"
 #include "openrac/guest.h"
 
-/* The most bots of one player: a room of sixteen, PAL's largest, with its host. */
+/* The most bots of one player, whatever a server allows: each is a game of its own to run. */
 #define MP_BOTS_MOST 15
 
 /* How well a bot plays. */

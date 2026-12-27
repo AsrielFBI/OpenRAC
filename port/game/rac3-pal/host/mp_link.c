@@ -45,6 +45,10 @@ int mp_net_log(void) {
 #define HUB_REQUEST_BURST 8
 #define HUB_REQUEST_MS 550 /* one more frame may go every this many ms */
 
+/* PartyConstants defaults. Only replaceable host updates wait for a full bucket. */
+#define PARTY_BURST 5
+#define PARTY_REFILL_MS 1000
+
 /* The longest a connect may take for one of a name's addresses: the game's thread waits for it, so
  * an address that never answers (a firewall dropping the connect) stalls the menus this long at
  * most, not the system's minutes (the rac1/rac2 multiplayer mod's kConnectMs). */
@@ -353,7 +357,7 @@ void mp_net_link_close(net_link* l) {
         }
 
         l->chat = l->notices = 0;
-        l->state_relay = l->state_repeat = 0;
+        l->state_relay = l->state_repeat = l->state_compact = 0;
     }
 
     /* A link that never connected has no socket to close. */
@@ -377,6 +381,7 @@ void mp_net_link_close(net_link* l) {
     l->out_len = 0;
     l->head = 0;
     l->partial = 0;
+    l->party_full_ms = 0;
     l->filters = l->locked = l->unlocking = 0;
     l->rooms = l->invites = l->notices = 0;
     l->admin = l->protocol_min = l->protocol_max = 0;
@@ -410,7 +415,36 @@ void mp_net_srv_close(void) {
     srv_up = 0;
 }
 
-/* Finish the length. sceGsSyncV sends the completed frames together. */
+/* Accounts for the requests sharing getPartyLimit on the game connection. */
+static void note_party_request(int packet, int op) {
+    /* IncomingPartyPacket exempts a member's exit and gives policy requests their own budget. */
+    if (packet == PACKET_PARTY) {
+        /* The policy opcodes only use that budget after negotiation. */
+        if ((op == PARTY_LEAVE && room.in)
+            || (srv.filters
+                && (op == PARTY_LIST2 || op == PARTY_RESERVED || op == PARTY_CHANNEL2
+                    || op == PARTY_ACTION))) {
+            return;
+        }
+    } else if (packet != PACKET_INVITE && packet != PACKET_ACCOUNT) {
+        /* Other packets do not spend a party request. */
+        return;
+    }
+
+    const int64_t now = mp_net_host_ms();
+
+    /* Idle time cannot buy more than the burst. */
+    if (srv.party_full_ms < now) {
+        srv.party_full_ms = now;
+    }
+
+    /* The server spends a token only when a whole one is available. */
+    if (srv.party_full_ms <= now + (PARTY_BURST - 1) * PARTY_REFILL_MS) {
+        srv.party_full_ms += PARTY_REFILL_MS;
+    }
+}
+
+/* Finishes the length and accounts for a queued frame before the next host update. */
 void mp_net_srv_end(void) {
     net_link* l = tx;
 
@@ -418,7 +452,9 @@ void mp_net_srv_end(void) {
     const uint32_t len = (uint32_t)(l->out_len - l->frame - 4);
     uint8_t* p = l->out + l->frame;
 
-    const int held = l == &srv && !mp_resume_allows(p[4], len > 1 ? p[5] : -1);
+    /* Some frames carry the packet id alone. */
+    const int op = len > 1 ? p[5] : -1;
+    const int held = l == &srv && !mp_resume_allows(p[4], op);
 
     if (l == &srv && p[4] == PACKET_RELAY) {
         mp_replay_sent(p + 4, len, held || l->stream == NULL);
@@ -438,6 +474,11 @@ void mp_net_srv_end(void) {
     if (l->stream == NULL) {
         l->out_len = 0;
         return;
+    }
+
+    /* A suppressed frame or a request to the hub costs this connection nothing. */
+    if (l == &srv) {
+        note_party_request(p[4], op);
     }
 
     if (l->out_len >= LINK_OUT / 2) {
@@ -699,7 +740,7 @@ int mp_net_link_open(net_link* l, const char* host, const char* port, const char
         | (l == &srv ? EXT_SECURE_UDP | EXT_VOICE | EXT_RELAY_STATE | EXT_PING | EXT_FAIRPLAY
                            | EXT_NOTICES | EXT_ROOMS | EXT_INVITES | EXT_ADMIN | EXT_SCORE_PING
                            | EXT_MODERATOR | EXT_VOICE_MUTE | EXT_QUICK_MATCH | EXT_STATE_REPEAT
-                           | EXT_MAPS | EXT_LATE_JOIN | EXT_BOTS
+                           | EXT_STATE_COMPACT | EXT_MAPS | EXT_LATE_JOIN | EXT_BOTS
                      : 0);
     const int flags = (l == &srv ? CLIENT_RESUMES : 0) | CLIENT_SLOTS | CLIENT_KEEPS_ALIVE
                       | CLIENT_KEYS | CLIENT_INTEGRITY | CLIENT_POLICY | CLIENT_CHAT
