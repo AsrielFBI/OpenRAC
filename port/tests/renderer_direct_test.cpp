@@ -518,6 +518,39 @@ void test_a_views_depth_is_kept(Renderer& renderer, FrameBuffer& frame) {
     effects.release();
 }
 
+// A renderer that cannot start, as one whose shader the driver refuses.
+class RefusedRenderer : public BucketRenderer {
+public:
+    RefusedRenderer() : BucketRenderer("refused", Bucket::Particles) {}
+
+    bool init(RenderState&, std::string& error) override {
+        error = "refused: no shader";
+        return false;
+    }
+
+    void render(const FrameInput&, RenderState&) override { CHECK(false); }
+};
+
+// Added to a renderer that has started, one that cannot start is left out, and the 2D layer after it
+// still starts and draws (the game's first level, on a driver that refuses an effect's shader).
+void test_a_refused_renderer_is_left_out(FrameBuffer& frame) {
+    Renderer renderer;
+    std::string error;
+
+    CHECK(renderer.init(error));
+    CHECK(renderer.add(std::make_unique<RefusedRenderer>(), error) == nullptr);
+    CHECK(error == "refused: no shader");
+    CHECK(renderer.add(std::make_unique<DirectRenderer>("hud", Bucket::Hud), error) != nullptr);
+    UiFrame shown;
+
+    shown.quad(flat_rect({30, 30}, {40, 40}, 0x8000'FF00u));
+    renderer.render(input_of(shown), {frame.id(), kWidth, kHeight});
+    const Pixels pixels{frame.read_rgba()};
+
+    CHECK(close(pixels.at(35, 35), {0, 255, 0}, 35, 35));
+    renderer.release();
+}
+
 // Checks that a menu background reaches both edges behind a preview and the label stays on top.
 void test_wide_preview(FrameBuffer& frame) {
     Renderer renderer;
@@ -686,6 +719,7 @@ int main() {
     test_window_edge(renderer);
     test_a_screen_effects_depth_is_kept(renderer, frame);
     test_a_views_depth_is_kept(renderer, frame);
+    test_a_refused_renderer_is_left_out(frame);
     test_wide_preview(frame);
     test_widescreen_tiles();
     test_a_trail_is_mixed_once(renderer, frame);

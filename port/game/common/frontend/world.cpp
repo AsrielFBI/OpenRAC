@@ -19,6 +19,7 @@
 #include <future>
 #include <memory>
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -365,12 +366,34 @@ bool read_level(int wanted, const LevelSources& sources, std::string& error) {
     return read;
 }
 
-// Marks renderer initialisation without changing the existing caller's fallback handling.
-void init_level_renderer(int level, std::string& error) {
+// Starts a new renderer while it is still empty, so that each renderer added after this starts in
+// add(), as on every later level: one that fails is left out and its caller says why.
+void start_level_renderer(int level, std::string& error) {
     crash::level_breadcrumb("level renderer init", level);
-    const bool ready = g->render.renderer->init(error);
+
+    // An empty renderer has nothing that can fail.
+    if (!g->render.renderer->init(error)) {
+        throw std::runtime_error(error);
+    }
+}
+
+// Adds the 2D layer; false, with the reason in `error`, when it cannot start.
+bool add_hud(std::unique_ptr<renderer::DirectRenderer> hud, int level, std::string& error) {
+    const bool ready = g->render.renderer->add(std::move(hud), error) != nullptr;
 
     crash::level_breadcrumb(ready ? "level renderer ready" : "level renderer init failed", level);
+
+    return ready;
+}
+
+// Ends the game with the reason when the 2D layer could not start: it draws the menus and the text,
+// and the part before the world points at it. Not called on the graphics thread, which cannot end
+// the program.
+void require_hud(bool ready, const std::string& error) {
+    // Nothing is wrong on nearly every device.
+    if (!ready) {
+        log::fatal(std::format("the 2D layer could not start: {}", error));
+    }
 }
 
 // Adds the sky's renderers in the game's order: the shells it draws before the sky's sprites, the
@@ -645,6 +668,8 @@ void use_level(int number) {
     const bool fresh = !g->render.renderer;
 
     g->hud = nullptr;
+    std::string error;
+
     // On the graphics thread: the first level makes the renderer, a later one empties it.
     run_graphics([&] {
         // The first level makes the renderer and gives it the images uploaded so far.
@@ -653,6 +678,7 @@ void use_level(int number) {
             g->render.renderer->set_ambient_occlusion(std::make_unique<renderer::Gtao>());
 
             g->images.replay(g->render.renderer->textures());
+            start_level_renderer(wanted, error);
         } else {
             g->render.renderer->clear_renderers();
             g->render.renderer->textures().clear_upscaled_texture_colours();
@@ -673,7 +699,6 @@ void use_level(int number) {
     g->infobot_pickup_poses.clear();
     g->prop_failed.clear();
     g->picker.clear();
-    std::string error;
     const LevelSources sources = level_sources(wanted);
     const auto& dir = sources.dir;
 
@@ -694,6 +719,8 @@ void use_level(int number) {
         log::info(
             "level {}: no scenery for this game yet ({}); the 2D path is drawn alone", wanted, error
         );
+        bool hud_ready = false;
+
         run_graphics([&] {
             auto hud = std::make_unique<renderer::DirectRenderer>("hud", renderer::Bucket::Hud);
             g->render.renderer->add(std::make_unique<renderer::DirectBackground>(*hud), error);
@@ -709,13 +736,9 @@ void use_level(int number) {
                 log::error("the world's strips are not drawn: {}", error);
             }
 
-            g->render.renderer->add(std::move(hud), error);
-
-            // A new renderer is set up once its renderers are in.
-            if (fresh) {
-                init_level_renderer(wanted, error);
-            }
+            hud_ready = add_hud(std::move(hud), wanted, error);
         });
+        require_hud(hud_ready, error);
         return;
     }
 
@@ -736,16 +759,16 @@ void use_level(int number) {
             .tone = debug_overlay::Tone::Error,
             .seconds = 0.0,
         });
-        run_graphics([&] {
-            g->render.renderer->add(
-                std::make_unique<renderer::DirectRenderer>("hud", renderer::Bucket::Hud), error
-            );
+        bool hud_ready = false;
 
-            // A new renderer is set up once its renderers are in.
-            if (fresh) {
-                init_level_renderer(wanted, error);
-            }
+        run_graphics([&] {
+            hud_ready = add_hud(
+                std::make_unique<renderer::DirectRenderer>("hud", renderer::Bucket::Hud),
+                wanted,
+                error
+            );
         });
+        require_hud(hud_ready, error);
         return;
     }
 
@@ -986,6 +1009,8 @@ void use_level(int number) {
     renderer::pcsx2_pack::log_memory();
 
     g->prop_scene_ready = true;
+    bool hud_ready = false;
+
     // The level's renderers, in drawing order, on the graphics thread.
     run_graphics([&] {
         // The 2D path: its part before the world first, the rest after the world renderers.
@@ -1077,12 +1102,8 @@ void use_level(int number) {
             == nullptr) {
             log::error("effect renderer: {}", error);
         }
-        g->render.renderer->add(std::move(hud), error);
+        hud_ready = add_hud(std::move(hud), wanted, error);
 
-        // A new renderer is set up once its renderers are in.
-        if (fresh) {
-            init_level_renderer(wanted, error);
-        }
         // The sky's textures at pool keys of their own (kSkyTextureKey + number), for its sprites.
         crash::level_breadcrumb("level sky upload", wanted);
         const auto sky = scene::load_sky_textures(dir, g->render.level.overrides);
@@ -1105,6 +1126,7 @@ void use_level(int number) {
             }
         }
     });
+    require_hud(hud_ready, error);
 
     // Build shader work now, behind the loading screen (docs/port/RENDER_PERF.md).
     crash::level_breadcrumb("level pipelines", wanted);
