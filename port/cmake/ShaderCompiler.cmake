@@ -247,6 +247,10 @@ if(OPENRAC_SHADER_PACKAGE AND OPENRAC_SHARED_SHADER_PACKAGE AND NOT OPENRAC_IOS)
   if(WIN32)
     target_compile_definitions(openrac_shader_package PRIVATE "OPENRAC_SHADER_PACKAGE_API=__declspec(dllexport)")
     openrac_windows_version_info(openrac_shader_package "OpenRAC Vulkan shaders")
+    # A game being played holds the library open, and Windows does not let the linker write over it.
+    add_custom_command(TARGET openrac_shader_package PRE_LINK
+      COMMAND "${CMAKE_COMMAND}" "-DLIBRARY=$<TARGET_FILE:openrac_shader_package>"
+        -P "${CMAKE_CURRENT_LIST_DIR}/MoveAside.cmake" VERBATIM)
   else()
     target_compile_definitions(openrac_shader_package PRIVATE
       "OPENRAC_SHADER_PACKAGE_API=__attribute__((visibility(\"default\")))")

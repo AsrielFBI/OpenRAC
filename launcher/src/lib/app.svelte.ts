@@ -1146,8 +1146,8 @@ export async function run(scope: Scope, action: ActionView, given?: number | Run
 
   if (inputs !== undefined) starters[job.key] = () => api.runAction(scope, action.id, inputs);
   jobs.selected = job.key;
-  toast(queue.running() ? `Queued: ${action.label}` : `Started: ${action.label}`);
   pump();
+  toast(job.state === "queued" ? `Queued: ${action.label}` : `Started: ${action.label}`);
 }
 
 /** Who waits for a job to end (a chain's next step), by the job's key. Not shown, so not reactive. */
@@ -1497,11 +1497,12 @@ async function firstRun(config: Config): Promise<Config> {
   return saved ?? config;
 }
 
-/** Starts the next queued job, if nothing is running. */
+/** Starts every queued job that can run now (queue.ts, next). */
 function pump() {
-  const job = queue.next();
+  for (let job = queue.next(); job; job = queue.next()) begin(job);
+}
 
-  if (!job) return;
+function begin(job: Job) {
   job.state = "running";
   const start = starters[job.key] ?? (() => api.runAction(job.scope, job.actionId));
 

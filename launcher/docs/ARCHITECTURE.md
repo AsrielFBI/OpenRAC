@@ -71,7 +71,10 @@ gets focus, and when settings change.
 - A _detached_ action (the game, OpenRAC Editor) is started at once through
   `run_action`, which returns id 0. The launcher does not follow it.
 - Anything else joins the queue (`lib/queue.ts`). Jobs run one at a time in
-  order, so two builds never share the build container or a folder. When it
+  order, so two builds never share the build container or a folder. A game is
+  the exception (`mayRunBeside`): it runs beside the jobs of other games, but
+  waits for its own game's jobs, for another game, and for a Rebuild, which
+  deletes the build folder all games share. When it
   is a job's turn, `run_action` starts it and returns its id; output arrives
   as `job-output` events and the end as `job-exit`. Events that arrive before
   `run_action` has returned are kept until the id is known.
