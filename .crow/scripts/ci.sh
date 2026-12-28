@@ -278,8 +278,15 @@ job_lint_repo() {
     fi
 
     if [ "$event" = push ]; then
+        # Only the files the change touches: the whole tree takes over four minutes.
         say "C++ layout (report only)"
-        python3 tools/cpp_style.py --report-only
+        if [ -n "$base" ]; then
+            local touched
+            mapfile -d '' -t touched < <(git diff -z --name-only --diff-filter=d "$base" HEAD -- port sdk)
+            [ ${#touched[@]} -eq 0 ] || python3 tools/cpp_style.py --report-only "${touched[@]}"
+        else
+            python3 tools/cpp_style.py --report-only
+        fi
     fi
 
     say "Repeated code"

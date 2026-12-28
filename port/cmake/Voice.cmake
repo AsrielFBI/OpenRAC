@@ -60,4 +60,6 @@ if(TARGET openrac_audio_bench_sounds)
     LIBS openrac_voice openrac_audio_bench_sounds openrac_taunter_guard)
   # Both ask for the one microphone lease a computer has.
   set_tests_properties(voice taunter_chat PROPERTIES RESOURCE_LOCK microphone_lease)
+  # The longest test, almost two minutes: started last, it runs on alone.
+  set_tests_properties(taunter_chat PROPERTIES COST 110)
 endif()
