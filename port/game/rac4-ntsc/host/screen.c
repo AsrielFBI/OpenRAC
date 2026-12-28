@@ -180,10 +180,14 @@ void func_004594C8(int black) {
 /* The next cover in black at full strength only clears the frame (below). */
 static int s_frame_clear;
 
-/* 0x00449BF8: the view covered with a colour, by the blend that holds. */
+/* Covers the view with the current blend or marks the start of a preview (0x00449BF8). */
 void func_00449BF8(int red, int green, int blue, int alpha) {
+    /* A preview can draw without terrain to mark where the world begins. Mark it at the first
+     * full black clear so the labels and fade follow the model (seen in game code:
+     * screen_effect_frame_draw and frame_draw_blacked_out). */
     if (s_frame_clear && (red | green | blue) == 0 && alpha >= 0x80) {
         s_frame_clear = 0;
+        openrac_frame_world(OPENRAC_DRAW_MOBYS);
         return;
     }
 

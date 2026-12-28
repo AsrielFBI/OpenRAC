@@ -1642,6 +1642,15 @@ void func_L00_005AF6F8(void);
 static int upgrade_fade;
 static float upgrade_away = 10.0f, upgrade_half = 7.0f;
 
+/* Glyphs recorded before the world go behind the preview's full-screen backdrop. */
+static int glyphs_at_world = -1;
+
+/* Records where the preview puts its models in the drawing order. */
+void openrac_frame_world(unsigned layers) {
+    CHECK(layers == OPENRAC_DRAW_MOBYS);
+    glyphs_at_world = glyphs;
+}
+
 /* A quad square before the camera, which looks along x with its left along y. */
 static void upgrade_quad(void) {
     const gaddr record = 0x00722000u;
@@ -1660,10 +1669,16 @@ static void upgrade_quad(void) {
     func_0044DB58(0, record, 0, 0);
 }
 
+/* Draws a preview with one label between its backdrop and its fade. */
 void func_L00_0067FAE0__game(void) {
+    /* The full black clear precedes the card (seen in game code: screen_effect_frame_draw). */
     func_00449BF8(0, 0, 0, 0x80);
     upgrade_quad();
 
+    /* The level number at the top right (seen in game code: menu_preview_draw_level_up). */
+    func_00454A70(500.0f, 110.0f, 2.0f, 2.0f, 0x78FFFFFFu, 0, 1, 2, 0, 0, 0.0f, 0.0f);
+
+    /* The fade covers the label only during the transition. */
     if (upgrade_fade != 0) {
         func_00449BF8(0, 0, 0, upgrade_fade);
     }
@@ -1673,17 +1688,23 @@ void func_L00_005AF6F8__game(void) {
     func_00449BF8(0, 0, 0, 0x80);
 }
 
+/* Checks that the label follows the preview and only the final fade covers it. */
 static void test_upgrade(void) {
     const int fills_before = fills, bars_before = bar_count;
+    const int letters = glyphs;
 
     /* At 4:3 nothing is laid over the weapon. */
     func_L00_0067FAE0();
+    CHECK(glyphs == letters + 1);
+    CHECK(glyphs_at_world == letters);
     func_L00_005AF6F8();
+    CHECK(glyphs_at_world == glyphs);
     CHECK(fills == fills_before && bar_count == bars_before);
 
     /* The fade, full too, is drawn; so is the same cover outside the upgrade. */
     upgrade_fade = 0x80;
     func_L00_0067FAE0();
+    CHECK(glyphs_at_world == glyphs - 1);
     CHECK(fills == fills_before + 1 && fill_colour == 0x80000000u);
     upgrade_fade = 0;
     func_00449BF8(0, 0, 0, 0x80);
