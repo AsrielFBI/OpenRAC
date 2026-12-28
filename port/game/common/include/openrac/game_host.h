@@ -457,6 +457,12 @@ const char* openrac_game_quick_phrase(int id, const char* text);
  * console would report (0 or 1, alternating). */
 int openrac_game_vsync(void);
 
+/* Returns whether a menu can offer Quit. Mobile apps and runs without a window leave it out. */
+int openrac_game_can_quit(void);
+
+/* Asks the window's event loop to close the game after the player confirms. */
+void openrac_game_request_quit(void);
+
 /* About how long it takes from now until a picture that the game draws now is on the screen, in
  * nanoseconds: for a game whose own movie player chooses the picture by the sound
  * (openrac_movie_sound_heard). 0 without a window. */

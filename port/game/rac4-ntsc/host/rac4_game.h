@@ -87,6 +87,10 @@ enum {
 /* The title's first page unpacks the disc's save of a new game when it opens next. */
 #define TITLE_RESETS 0x0021F660u
 
+/* The first player's message box, starting with its open flag (seen in game code:
+ * ui_message_box_open). */
+#define OPENRAC_PLAYER_MESSAGE 0x00307220u
+
 /* The progress block: +0 the bolts, +0xC the score. */
 #define PROGRESS 0x00171B40u
 /* The options' block: at +0xA8 each player's camera setting, a byte (0 third person, 1 lock-strafe,

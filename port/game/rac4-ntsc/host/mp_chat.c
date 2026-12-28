@@ -273,9 +273,6 @@ static const mp_talk_game GAME = {
 
 /* ---- The letters ---- */
 
-/* A text writes a letter past ASCII as 0x80 and its number; rac4_front_glyph counts from here. */
-#define LETTER_FIRST 0x7Fu
-
 /* The composer's keys, a page each: the rows have 12, 12, 11 and 10. The disc has no keyboard for a
  * match, so these are the port's, with letters the fonts have. */
 static const char* const KEYS[] = {
@@ -297,18 +294,11 @@ static const char* const KEYS[] = {
     "º©®|~`\\+=$",
 };
 
+/* Gives the chat the game's alphabet and the composer's keyboard pages. */
 static void share_letters(void) {
     struct openrac_match_hud* hud = &openrac_online.hud;
 
-    memset(hud->glyphs, 0, sizeof hud->glyphs);
-
-    for (unsigned code = 0xA1; code < 256; code++) {
-        const unsigned glyph = rac4_front_glyph(code);
-
-        if (glyph > LETTER_FIRST) {
-            hud->glyphs[code] = (uint16_t)(0x8000u | (glyph - LETTER_FIRST));
-        }
-    }
+    rac4_front_glyphs(hud->glyphs);
 
     hud->pages = (int)(sizeof KEYS / sizeof *KEYS);
     memset(hud->keys, 0, sizeof hud->keys);

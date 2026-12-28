@@ -13,6 +13,7 @@
 
 #include "../../common/lib/ee_number.h"
 #include "draw_state.h"
+#include "rac4_game.h"
 
 /* The font in use: its glyphs, two words each. */
 #define FONT_GLYPHS 0x0021DE8Cu
@@ -58,8 +59,13 @@ int openrac_rac4_menu_bar(float bar[4]) {
 
     openrac_rac4_menu_screen(&screen[0], &screen[1]);
 
-    /* The first frame that shows: a page has more than one only for its other columns. */
-    for (gaddr i = 0; i < FRAMES; ++i) {
+    /* A message keeps the list visible but takes input on the last frame (seen in game code:
+     * ui_message_box_open). */
+    const int message = !shared && RAC4_WORD(uint8_t, OPENRAC_PLAYER_MESSAGE);
+    const gaddr first = message ? FRAMES - 1 : 0;
+
+    /* Otherwise use the first visible column. */
+    for (gaddr i = first; i < FRAMES; ++i) {
         const gaddr frame = frames + i * FRAME_BYTES;
         float to[4];
 

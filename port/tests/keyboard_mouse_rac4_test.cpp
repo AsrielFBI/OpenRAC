@@ -643,10 +643,10 @@ void vehicle_gun() {
 
 }  // namespace
 
-// The mouse in a list of four rows 30 apart from y 100, whose selection frame the game moves: the
-// row pointed at gets selected, a click goes to a row and confirms it, and one on a hint presses its
-// button.
+// Checks a list with as many rows as the title, 30 pixels apart from y 100, and a button hint.
 void menu_list() {
+    // Quit follows the five game rows (seen in game code: title_menu_open).
+    constexpr int kRows = 6;
     int selected = 0;
     int confirmed = -1;
     std::uint16_t before = 0;
@@ -661,7 +661,8 @@ void menu_list() {
         g_menu_bar = {46.0f, at - 10.0f, 464.0f, at + 10.0f};
         g_menu_texts = {{391.0f, 390.0f, 463.0f, 405.0f, 1}};
 
-        for (int i = 0; i < 4; ++i) {
+        // Give each title row a text the mouse can find.
+        for (int i = 0; i < kRows; ++i) {
             const float row = 100.0f + 30.0f * static_cast<float>(i);
 
             g_menu_texts.push_back({200.0f, row - 7.0f, 312.0f, row + 7.0f, 0});
@@ -701,6 +702,12 @@ void menu_list() {
     CHECK(step(430.0f, 397.0f, true, true).held(kbm::kTriangle));
     rest(430.0f, 397.0f);
     CHECK(selected == 0);
+
+    // A click on Quit must travel all the way from the first row before pressing Cross.
+    constexpr float kLast = 100.0f + 30.0f * (kRows - 1);
+    step(256.0f, kLast, true, true);
+    rest(256.0f, kLast);
+    CHECK(selected == kRows - 1 && confirmed == selected);
     g_menu_bar = {};
     g_menu_texts.clear();
     g_menu_icons.clear();
@@ -718,6 +725,37 @@ Report menu_tick(float x, float y, bool down, bool now) {
     g_input.mouse_pressed = now ? OPENRAC_MOUSE_LEFT : 0;
 
     return read_pad();
+}
+
+// Checks that clicking Yes moves the frame off No before the mouse confirms the choice.
+void test_question_buttons() {
+    g_context = "menu";
+    CHECK(load() == 0);
+
+    // Two neighbouring buttons of 100 by 20 pixels, with No on the left.
+    g_menu_boxes = {{150.0f, 220.0f, 250.0f, 240.0f}, {260.0f, 220.0f, 360.0f, 240.0f}};
+    g_menu_bar = {150.0f, 220.0f, 250.0f, 240.0f};
+    bool yes = false;
+    bool confirmed = false;
+
+    // Allow a full second at 60 Hz for the two pad presses.
+    for (int tick_number = 0; tick_number < 60; ++tick_number) {
+        const Report pad = menu_tick(310.0f, 230.0f, tick_number == 0, tick_number == 0);
+
+        // Cross on the initial frame would dismiss the question.
+        CHECK(yes || !pad.held(kbm::kCross));
+        confirmed = confirmed || pad.held(kbm::kCross);
+
+        // The game moves its frame onto Yes after Right.
+        if (pad.held(kbm::kRight)) {
+            yes = true;
+            g_menu_bar = {260.0f, 220.0f, 360.0f, 240.0f};
+        }
+    }
+
+    CHECK(confirmed);
+    g_menu_boxes.clear();
+    g_menu_bar = {};
 }
 
 // The mouse on a page of pictures, three rows of four: the frame goes to the picture clicked, row
@@ -868,6 +906,7 @@ int main() {
     free_look();
     vehicle_gun();
     menu_list();
+    test_question_buttons();
     menu_pictures();
     menu_slider();
     key_icons();

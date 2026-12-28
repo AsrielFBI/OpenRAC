@@ -971,6 +971,18 @@ static void test_keys(void) {
     GREF(float, frame + 0x28u) = 1.0f;
     CHECK(openrac_rac4_menu_bar(bar));
     CHECK(NEAR(bar[0], 128.0f) && NEAR(bar[2], 384.0f) && NEAR(bar[1], 187.2f));
+
+    /* A question over the list takes frame 3, each frame 0x34 bytes (seen in game code:
+     * ui_message_box_open, ui_box_show). Move its centre to a quarter of the screen. */
+    const gaddr button = frame + 3 * 0x34u;
+    GREF(uint8_t, OPENRAC_PLAYER_MESSAGE) = 1;
+    CHECK(!openrac_rac4_menu_bar(bar));
+    memcpy(G(button), G(frame), 0x34u);
+    GREF(float, button + 0x14u) = 0.25f;
+    CHECK(openrac_rac4_menu_bar(bar) && NEAR(bar[0], 0.0f));
+    GREF(uint8_t, OPENRAC_PLAYER_MESSAGE) = 0;
+    CHECK(openrac_rac4_menu_bar(bar) && NEAR(bar[0], 128.0f));
+
     GREF(int32_t, 0x00306F28u) = 1;
     CHECK(!openrac_rac4_menu_bar(bar));
     memcpy(G(shared + 4u), values, sizeof values);

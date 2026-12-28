@@ -15,6 +15,9 @@ extern "C" {
 /* Returns the number of the glyph of the Unicode character `code`, 0 when the fonts have none. */
 unsigned rac4_front_glyph(uint32_t code);
 
+/* Fills the Latin-1 table for mp_text_hud with the game's two-byte letters. */
+void rac4_front_glyphs(uint16_t glyphs[256]);
+
 /* Copies a text in the game's bytes to `out` as UTF-8, without its icons and colours. `out` has room
  * for at least one byte. */
 void rac4_front_utf8(char* out, size_t size, const uint8_t* text);

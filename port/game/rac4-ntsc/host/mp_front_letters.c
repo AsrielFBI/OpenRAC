@@ -39,6 +39,18 @@ unsigned rac4_front_glyph(uint32_t code) {
     return 0;
 }
 
+void rac4_front_glyphs(uint16_t glyphs[256]) {
+    memset(glyphs, 0, (UINT8_MAX + 1) * sizeof *glyphs);
+
+    /* The marker precedes the letter's index (seen in game code: func_00454258). */
+    for (unsigned n = 0; n < LETTERS; ++n) {
+        /* Leave gaps and characters beyond Latin-1 to mp_text_hud. */
+        if (CODES[n] != 0 && CODES[n] <= UINT8_MAX) {
+            glyphs[CODES[n]] = (uint16_t)(LETTER_MARK << 8 | n);
+        }
+    }
+}
+
 /* Adds the character `code` to the `used` bytes of `out`. Returns the bytes used then, or `used`
  * when there is no room. */
 static size_t add_code(char* out, size_t size, size_t used, unsigned code) {

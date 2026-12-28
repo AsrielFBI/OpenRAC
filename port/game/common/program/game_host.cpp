@@ -48,6 +48,8 @@
 #include "program/sound_places.h"
 
 #ifdef OPENRAC_FRONTEND
+#include <SDL3/SDL.h>
+
 #include "debug/overlay.h"
 #include "frontend.h"
 #include "game/common/frontend/game_image_sources.h"
@@ -354,6 +356,29 @@ void openrac_game_world_under_menu(void) {
 
 int openrac_game_vsync(void) {
     return c_boundary::call("openrac_game_vsync", 0, [&]() -> int { return end_game_tick(); });
+}
+
+int openrac_game_can_quit(void) {
+#if defined(OPENRAC_FRONTEND) && !defined(__ANDROID__) && !defined(OPENRAC_IOS)
+    return c_boundary::call("openrac_game_can_quit", 0, []() -> int { return g_window; });
+#else
+    return 0;
+#endif
+}
+
+void openrac_game_request_quit(void) {
+#ifdef OPENRAC_FRONTEND
+    c_boundary::call("openrac_game_request_quit", [] {
+        // The frame loop handles this exactly as a close from the window.
+        SDL_Event event{};
+        event.type = SDL_EVENT_QUIT;
+
+        // A full event queue can leave the game running.
+        if (!SDL_PushEvent(&event)) {
+            log::warn("cannot queue the quit event: {}", SDL_GetError());
+        }
+    });
+#endif
 }
 
 int64_t openrac_game_picture_delay_ns(void) {

@@ -600,6 +600,12 @@ openrac_add_c_test(rac4_options
   SOURCES tests/rac4_options_test.c game/rac4-ntsc/host/options.c
   INCLUDES . runtime/include game/common/include
   LIBS openrac_words)
+# Deadlocked's title lists, the quit question and the co-op choice after the card check.
+openrac_add_c_test(rac4_title NO_STRICT_ALIASING
+  SOURCES tests/rac4_title_test.c game/rac4-ntsc/host/title_coop.c
+          game/rac4-ntsc/host/mp_front_letters.c game/common/lib/mp_text.c
+  INCLUDES . runtime/include game/common/include
+  LIBS openrac_words)
 # Deadlocked's movie cues and title prompt with each release's language selection.
 foreach(disc IN ITEMS ntsc pal)
   openrac_add_c_test(rac4_movie_${disc} MATH

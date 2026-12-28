@@ -2116,11 +2116,7 @@ void quit_game() {
     // As the window's close button: the frame loop ends the program normally, so the launcher
     // sees an ordinary exit.
     log::info("exit: chosen in the menu, closing the game");
-    SDL_Event quit;
-
-    SDL_zero(quit);
-    quit.type = SDL_EVENT_QUIT;
-    SDL_PushEvent(&quit);
+    openrac_game_request_quit();
 }
 
 void quit_confirm_rows(bool note) {
