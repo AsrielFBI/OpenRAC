@@ -368,7 +368,7 @@ the UI were rejected). It must never get in the way:
   wave does.
 - On desktop a click on a light rings it with the same soft glass sound and
   sets it swinging on its short string. A click on a button or link never
-  does.
+  does. Five of them unlock a game that is there to be found (INTEGRATION.md).
 - Turning it on or off never pops: the snow fades (1.2 s in, 0.7 s out), the
   hat drops onto the logo and lifts off. The disc's lights come up as the
   wheel brings a disc to the middle and go as it leaves.

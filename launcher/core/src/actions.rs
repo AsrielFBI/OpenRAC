@@ -407,6 +407,18 @@ fn hold_back(list: &mut Vec<Action>, why: &str) {
 }
 
 impl ActionFile {
+    /// Holds back every game that is there to be found ([`crate::catalog::locked`]) and that the
+    /// player has not `unlocked` (Config::games_unlocked), as one that is not ready is: nothing says that
+    /// there is something to find.
+    pub fn lock(&mut self, root: &Path, unlocked: &[String], platform: Platform) {
+        for (key, list) in self.versions.iter_mut() {
+            let game = key.split('/').next().unwrap_or(key);
+            if !unlocked.iter().any(|g| g == game) && crate::catalog::locked(root, key, platform) {
+                hold_back(list, "The PC port is not ready yet.");
+            }
+        }
+    }
+
     pub fn find(&self, scope: &Scope, id: &str) -> Option<&Action> {
         let list = match scope {
             Scope::Repository => &self.repository,
@@ -948,6 +960,40 @@ mod tests {
                 assert!(!text.contains("not playable"), "{key} {}", a.id);
             }
         }
+    }
+
+    /// A game there to be found has no port until the player unlocks it, where it ships; elsewhere
+    /// there is nothing to find.
+    #[test]
+    fn a_locked_game_opens_once_it_is_unlocked() {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(tmp.path().join("launcher")).unwrap();
+        std::fs::create_dir_all(tmp.path().join("games/rac5")).unwrap();
+        std::fs::copy(checkout().join(FILE), tmp.path().join(FILE)).unwrap();
+        let manifest = std::fs::read_to_string(checkout().join("games/rac5/game.json")).unwrap();
+        let mut manifest: serde_json::Value = serde_json::from_str(&manifest).unwrap();
+        manifest["locked"] = true.into();
+        for version in ["ntsc", "pal"] {
+            manifest["versions"][version]["ship"] = serde_json::json!(["windows", "linux"]);
+        }
+        std::fs::write(tmp.path().join("games/rac5/game.json"), manifest.to_string()).unwrap();
+        let play = |unlocked: &[String], platform: Platform, key: &str| {
+            let mut file = load_own(tmp.path()).unwrap();
+            file.lock(tmp.path(), unlocked, platform);
+            let scope = Scope::Version(key.into());
+            let build = file.find(&scope, "port-build").is_some();
+            (file.find(&scope, "play").unwrap().state != State::Planned, build)
+        };
+        for key in ["rac5/ntsc", "rac5/pal"] {
+            for platform in [Platform::Windows, Platform::Linux] {
+                assert_eq!(play(&[], platform, key), (false, false), "{key}");
+                assert_eq!(play(&["rac4".into()], platform, key), (false, false), "{key}");
+                assert_eq!(play(&["rac5".into()], platform, key), (true, true), "{key}");
+            }
+            assert_eq!(play(&[], Platform::Macos, key), (true, true), "{key}");
+        }
+        // Another game is not touched: its manifest does not say it.
+        assert_eq!(play(&[], Platform::Windows, "rac1/pal"), (true, true));
     }
 
     /// A game whose game.json says "unready" keeps its packs' steps and loses its port's; without

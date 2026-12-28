@@ -136,6 +136,7 @@ interface RawVersion {
   build?: { host?: string; readme?: string };
   source?: { name: string; repo: string; license?: string; commit?: string; date?: string };
   unready?: string;
+  ship?: string[];
 }
 
 interface RawGame {
@@ -146,6 +147,8 @@ interface RawGame {
   titles?: Record<string, string>;
   /** Why its port is not offered yet (core/src/catalog.rs, unready); a version may say it alone. */
   unready?: string;
+  /** There to be found (core/src/catalog.rs, locked). */
+  locked?: boolean;
   versions: Record<string, RawVersion>;
 }
 
@@ -228,7 +231,16 @@ const PORT_STEPS = new Set([
   "play-edited",
 ]);
 
-// As core/src/actions.rs (hold_back) does when it reads the file.
+/** A version's steps without its port's, its Play planned (core/src/actions.rs, hold_back). */
+function holdBack(list: RawAction[], why: string): RawAction[] {
+  return list
+    .filter((a) => !PORT_STEPS.has(a.id))
+    .map((a) =>
+      a.kind === "play" ? { ...a, state: "planned", todo: why, warning: undefined } : a,
+    );
+}
+
+// As the core does when it reads the file.
 for (const { id, unready: whole, versions } of Object.values(manifests)) {
   for (const [version, { unready: own }] of Object.entries(versions)) {
     const unready = whole ?? own;
@@ -236,11 +248,7 @@ for (const { id, unready: whole, versions } of Object.values(manifests)) {
     const list = actions.versions[key];
 
     if (!unready || !list) continue;
-    actions.versions[key] = list
-      .filter((a) => !PORT_STEPS.has(a.id))
-      .map((a) =>
-        a.kind === "play" ? { ...a, state: "planned", todo: unready, warning: undefined } : a,
-      );
+    actions.versions[key] = holdBack(list, unready);
   }
 }
 
@@ -480,6 +488,12 @@ let config: Config = {
   trustedAuthors: [],
   modsIntroSeen: typeof location === "undefined" || !location.search.includes("modsintro"),
   checkedOnly: false,
+  // ?unlocked: the games there to be found are found (unlock.ts).
+  gamesUnlocked: new URLSearchParams(typeof location === "undefined" ? "" : location.search).has(
+    "unlocked",
+  )
+    ? ["rac5"]
+    : [],
 };
 
 /** A used slot as an exported file names it (Export and Import saves). */
@@ -894,6 +908,10 @@ function library(): Library {
       const versions: VersionView[] = Object.entries(g.versions).map(([name, v]) => {
         const key = `${g.id}/${name}`;
         const st = status(key, v);
+        // core/src/catalog.rs, locked.
+        const locked =
+          !!g.locked && !!v.ship?.includes(platform) && !config.gamesUnlocked.includes(g.id);
+        const steps = versionActions(key);
 
         return {
           key,
@@ -939,11 +957,12 @@ function library(): Library {
             : null,
           progress: progress(key),
           status: st,
-          actions: versionActions(key)
+          actions: (locked ? holdBack(steps, "The PC port is not ready yet.") : steps)
             .filter(shown)
             .map((a) => view(a, st, key)),
           portOutdated: false,
           portCleanReason: null,
+          locked,
         };
       });
 

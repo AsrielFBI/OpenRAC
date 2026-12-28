@@ -151,6 +151,16 @@ describe("a game that is not ready yet", () => {
     expect(state.label).toBe("Not playable yet");
     expect(hasPort(v)).toBe(false);
   });
+
+  it("says nothing more when it is there to be found", () => {
+    const locked = { ...v, locked: true };
+
+    for (const install of [gameOf(v).install, null]) {
+      const game = { ...gameOf(v), install };
+
+      expect(playerState(game, locked)).toEqual(playerState(game, v));
+    }
+  });
 });
 
 describe("a set-up made before the game read the disc's files", () => {

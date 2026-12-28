@@ -365,6 +365,12 @@ fn save_config(state: State<'_, AppState>, mut config: Config) -> Result<Config,
     // Nor the images the set-ups were made from, which the launcher records (disc_choice.rs) and
     // a page holding the settings from before would forget.
     config.disc_images = state.config.lock().unwrap().disc_images.clone();
+    // Nor an unlocked game: it is never locked again.
+    for game in state.config.lock().unwrap().games_unlocked.iter() {
+        if !config.games_unlocked.contains(game) {
+            config.games_unlocked.push(game.clone());
+        }
+    }
     config::save(file, &config)?;
     saves::set_card_root(config.save_dir.clone());
     *state.config.lock().unwrap() = config.clone();

@@ -40,6 +40,7 @@ import { backgroundStatus } from "./progress";
 import { type Job, Queue } from "./queue";
 import { lastLines, PLAY_ACTIONS, type StopNotice, unseenRecent } from "./reports";
 import { toolFailure } from "./toolErrors";
+import { clickCount, lockedGames, LOGO_PAUSE_MS } from "./unlock";
 import {
   checkForUpdate,
   offerUpdate,
@@ -824,6 +825,30 @@ export async function saveConfig(config: Config): Promise<boolean> {
   await refresh();
 
   return true;
+}
+
+const lightClicks = clickCount();
+const logoClicks = clickCount(LOGO_PAUSE_MS);
+
+/** A click rang one of the Christmas lights; the fifth unlocks what is locked (unlock.ts). */
+export function lightRung() {
+  if (lightClicks(performance.now())) void unlockGames();
+}
+
+/** A click on the logo; five in a row unlock what is locked, as the lights do. */
+export function logoClicked() {
+  if (logoClicks(performance.now())) void unlockGames();
+}
+
+/** Unlocks every game that is still locked, for good, and says so. */
+async function unlockGames() {
+  const games = lockedGames(app.library);
+
+  if (!games.length || !app.config) return;
+  const gamesUnlocked = [...app.config.gamesUnlocked, ...games.map((g) => g.id)];
+
+  if (!(await saveConfig({ ...app.config, gamesUnlocked }))) return;
+  for (const { title } of games) toast(`You found it: ${title} is unlocked.`);
 }
 
 // ---- navigation ---------------------------------------------------------------------------

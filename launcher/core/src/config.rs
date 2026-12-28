@@ -147,6 +147,9 @@ pub struct Config {
     pub mods_intro_seen: bool,
     /// Show only mods OpenRAC checked (OpenRAC, Verified, Trusted author).
     pub checked_only: bool,
+    /// The games the player has unlocked (`rac5`): a game whose game.json says `"locked": true` is
+    /// not playable until it is found (src/lib/unlock.ts). A game once unlocked stays so.
+    pub games_unlocked: Vec<String>,
 }
 
 impl Default for Config {
@@ -195,6 +198,7 @@ impl Default for Config {
             trusted_authors: Vec::new(),
             mods_intro_seen: false,
             checked_only: false,
+            games_unlocked: Vec::new(),
         }
     }
 }

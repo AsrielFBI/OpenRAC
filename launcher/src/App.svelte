@@ -21,6 +21,7 @@
   import { api, errorText, onAndroid } from "$lib/api";
   import {
     app,
+    lightRung,
     openDevelop,
     openVersion,
     type Page,
@@ -354,6 +355,7 @@
     {#if app.config.christmasTheme && !updating}<Snowfall
         still={reduced}
         shift={shelfWave.shift}
+        rung={lightRung}
       />{/if}
     <!-- The first run has the bar with only the name (Android's rail is only its tabs). -->
     {#if app.config.setupComplete}<Header shown={page} />{:else if !onAndroid}<Header setup />{/if}

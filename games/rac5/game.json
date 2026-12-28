@@ -3,6 +3,7 @@
   "title": "Ratchet & Clank: Size Matters",
   "short": "SM",
   "year": 2008,
+  "locked": true,
   "decomp": {
     "dir": "games/rac5/decomp",
     "name": "rac5-sm-decomp",

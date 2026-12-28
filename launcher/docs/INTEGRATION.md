@@ -64,6 +64,18 @@ Deadlocked's PAL disc (`games/rac4/game.json`, `versions.pal`) is held back this
 way. To offer it, take the line out and run `python3 -m unittest discover -s tools`:
 `tools/test_shipped_games.py` names whatever the game still lacks.
 
+### A game that is there to be found
+
+`"locked": true` in a game's `game.json` holds its port back the same way, on the
+systems its `"ship"` names, until the player finds it: five clicks on the
+Christmas lights along the top, any of them in any order, or five quick clicks on
+the logo, which is there without the Christmas theme too (`src/lib/unlock.ts`).
+Until then it looks like any game that is not ready: no text hints at it.
+The settings then keep it unlocked (`gamesUnlocked`). Installers carry the game all
+the while. It is a surprise, not a protection: the code is public. Size Matters
+(`games/rac5/game.json`) is held back this way; taking the line out offers it to
+everyone.
+
 ## actions.json
 
 ```jsonc
