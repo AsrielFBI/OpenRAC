@@ -350,6 +350,18 @@ int mp_func_L39_0059D6B0__game(int a0, int a1, int a2, int a3, int a4, int a5) {
     return 0;
 }
 
+/* The core's EffectTex0 has no image in a map's world pass. */
+long long mp_func_0027E360__game(int n) {
+    (void)n;
+    return 0;
+}
+
+/* Level 39's EffectTex0 has no image in a map's world pass. */
+unsigned long long mp_func_L39_00589890__game(int n) {
+    (void)n;
+    return 0;
+}
+
 /* The core's and map 39's PictureTex0 bodies: no picture here. */
 long long mp_func_00287A18__game(gaddr header) {
     (void)header;

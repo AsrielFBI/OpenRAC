@@ -381,6 +381,8 @@ func_002991F8	draw	SetScissor	wrap	the instructions of the boot program's func_0
 func_L39_005FA990	draw	SetScissorMenus	wrap	level 39's copy of SetScissor (the catalogue's row func_003A9500 frontbin at 39:005FD128): the native quads are cut to it too (host/ui2d.c)	int (int, int, int, int)
 func_002856A0	draw	SendImage	wrap	the instructions of the boot program's func_00397D60 (an image to the graphics chip), called only by the core's HUD bank's group upload 0x002849D8, which sends group 0 from a buffer it reuses: the image kept as it was given (host/textures.c)	int (int, int, int, int, int, int)
 func_L39_0059C320	draw	SendImageMenus	wrap	level 39's copy of SendImage (the boot program's func_00397D60's instructions, the catalogue's 39:0059D6B0), called only by its HUD bank's group upload 0x0059C088: the image kept as it was given (host/textures.c)	int (int, int, int, int, int, int)
+func_0027E3A0	draw	EffectTex0	wrap	keeps the image from the multiplayer core's effect table against its handle (host/textures.c)
+func_L39_00588720	draw	EffectTex0Menus	wrap	keeps the image from level 39's effect table when the menus reuse a handle (host/textures.c)
 func_002879E0	draw	PictureTex0	wrap	the core's copy of the boot program's func_0039B088 (the handle of a picture by its header): the image kept against the handle (host/textures.c)	long long (void *)
 func_L39_005A3268	draw	PictureTex0Menus	wrap	level 39's copy of PictureTex0 (the catalogue's frontbin row func_0039ACA8 at 39:005A4ED8), for the menus' backdrop, the maps' pictures and the profile banner: the image kept against its handle (host/textures.c)	unsigned long long (int)
 func_L39_005DCF68	hud	rac3LiveScoresMap39	host	the live scoreboard page (host/mp_live_scores.c)	int (int, int)

@@ -332,6 +332,8 @@
 #define RAC3_MADDR_0x00243AA4u 0x00243C24u
 /* the same instruction of the same code: func 0x00297978 (NTSC-U 0x00297958) +0x60, 1 of 1 places agree */
 #define RAC3_MADDR_0x00243AA8u 0x00243C28u
+/* release.json: the core's effect count and the image base in the next word (rac3-decomp config/us/names.tsv, mp_core D_002441C0 and D_002441C4 at 0x002443C0 and 0x002443C4) */
+#define RAC3_MADDR_0x002441C0u 0x002443C0u
 /* the same instruction of the same code: func 0x00284D30 (NTSC-U 0x00284D70) +0x4, 2 of 2 places agree */
 #define RAC3_MADDR_0x00244428u 0x00244628u
 /* the same instruction of the same code: func 0x00284D30 (NTSC-U 0x00284D70) +0x20, 2 of 2 places agree */
@@ -346,6 +348,8 @@
 #define RAC3_MADDR_0x0024465Cu 0x0024485Cu
 /* the same instruction of the same code: func 0x0027E360 (NTSC-U 0x0027E3A0) +0xE4, 155 of 155 places agree */
 #define RAC3_MADDR_0x002446A8u 0x002448A8u
+/* release.json: the core's effect table indexed by mp_effect_tex0 (rac3-decomp config/us/names.tsv, mp_core D_00246700 at 0x00246900) */
+#define RAC3_MADDR_0x00246700u 0x00246900u
 /* release.json: Metropolis' death height: read at $gp + 0x170 at one place of each disc's map 44 (PAL 0x005309A0 with $gp 0x00247FC0, NTSC-U 0x0052E120 with $gp 0x00248140) */
 #define RAC3_MADDR_0x00248130u 0x002482B0u
 /* release.json: level 39's eight weapon name texts: the only place in each disc's level 39 program that holds 0xAA3, 0xB8, 0xD31, 0xD32, 0xD2F, 0xD30, 0x14D4, 0x38 */

@@ -3605,6 +3605,14 @@
       "is": "0x0024145C",
       "why": "the level whose program is loaded: read at $gp - 0x6CE4 in both cores (PAL 0x00199150, 0x002945BC, 0x00295534 with $gp 0x00247FC0; NTSC-U 0x00199290, 0x00295524 with $gp 0x00248140)"
     },
+    "0x002441C0": {
+      "is": "0x002443C0",
+      "why": "the core's effect count and the image base in the next word (rac3-decomp config/us/names.tsv, mp_core D_002441C0 and D_002441C4 at 0x002443C0 and 0x002443C4)"
+    },
+    "0x00246700": {
+      "is": "0x00246900",
+      "why": "the core's effect table indexed by mp_effect_tex0 (rac3-decomp config/us/names.tsv, mp_core D_00246700 at 0x00246900)"
+    },
     "0x0024D580": {
       "is": "0x0024D780",
       "why": "the particles' texture table: the same instruction of the same code, func_0028F0A8 (NTSC-U func_0028F068) +0x4C4, a lui and an addiu of $at"
