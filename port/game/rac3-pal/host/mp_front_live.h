@@ -70,6 +70,9 @@ void rac3_front_describe_rules(char* out, size_t size, const front_rules* rules)
 /* Copies `text` to `out`, cut between characters. */
 void rac3_front_copy(char* out, size_t size, const char* text);
 
+/* Formats a game title or a joining message from the host label in the listing. */
+void rac3_front_host_text(char* out, size_t size, const char* key, const char* host);
+
 /* Lists the filters of FIND GAME. */
 void rac3_front_fill_filters(openrac_front_state* state);
 

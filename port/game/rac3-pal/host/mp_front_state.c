@@ -962,6 +962,19 @@ static int friends_in(const listed_game* game) {
     return friends;
 }
 
+void rac3_front_host_text(char* out, size_t size, const char* key, const char* host) {
+    char owner[sizeof lobby.games[0].host];
+
+    /* Only the English texts put a possessive after the name. The tag belongs on the host row. */
+    if (strcmp(openrac_say(key), key) == 0) {
+        mp_text_account(owner, sizeof owner, host);
+        host = owner;
+    }
+
+    openrac_say_with(out, size, key, (const char* const[]){host, NULL});
+}
+
+/* Fills one game row from the advertisement and the rules for joining it. */
 static void fill_game(openrac_front_game* out, const listed_game* game) {
     const mp_listing* policy = &game->policy;
     const char* reason = mp_filter_reason(game->world);
@@ -1024,10 +1037,9 @@ static void fill_game(openrac_front_game* out, const listed_game* game) {
         out->seated = n + 1;
     }
 
+    /* A host can supply a title of their own, including one made by another client. */
     if (out->name[0] == 0) {
-        openrac_say_with(
-            out->name, sizeof out->name, "{0}'s game", (const char* const[]){out->host, NULL}
-        );
+        rac3_front_host_text(out->name, sizeof out->name, "{0}'s game", out->host);
     }
 }
 

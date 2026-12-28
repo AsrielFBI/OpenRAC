@@ -30,7 +30,8 @@ int openrac_said_in(void);
 const char* openrac_say(const char* english);
 
 /* Writes openrac_say(english) to `out`, with values[0] in place of "{0}", values[1] in place of
- * "{1}" and so on. A null ends `values`. A text too long is cut between whole characters. */
+ * "{1}" and so on. In English, "{0}'s" takes only the apostrophe after a value ending in s or S.
+ * A null ends `values`. A text too long is cut between whole characters. */
 void openrac_say_with(char* out, size_t size, const char* english, const char* const* values);
 
 /* As openrac_say_with, from the text for one or for many: `count` is {0} and `values` follow from

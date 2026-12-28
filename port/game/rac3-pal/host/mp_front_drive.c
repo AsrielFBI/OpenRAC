@@ -458,9 +458,7 @@ static void join(int32_t world, const char* password) {
     const int locked = (game->policy.flags & MP_LOCKED) != 0;
     char text[128];
 
-    openrac_say_with(
-        text, sizeof text, "Joining {0}'s game...", (const char* const[]){game->host, NULL}
-    );
+    rac3_front_host_text(text, sizeof text, "Joining {0}'s game...", game->host);
     begin_call("JOIN GAME", text);
     snprintf((char*)G(secret), MP_PASSWORD_BYTES + 1, "%s", password);
     GREF(uint8_t, NET_SECOND_SEAT) = seats == 2;

@@ -2663,11 +2663,7 @@ async fn modset_share(
         let config = state.config.lock().unwrap();
         (config.multiplayer_name.clone(), config.install_dir.clone())
     };
-    let name = if openrac_launcher_core::multiplayer::is_valid(&player) {
-        format!("{player}'s mods")
-    } else {
-        "Shared mods".to_string()
-    };
+    let name = modset::share_name(&player);
     let packs_dir = install.map(|i| overrides::dir(&i, &game));
     let g = game.clone();
     on_plugins(state, &game, move |dir| {

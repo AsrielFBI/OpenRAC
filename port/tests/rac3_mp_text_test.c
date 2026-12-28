@@ -43,6 +43,16 @@ static void test_name_cleaning(void) {
     assert(mp_text_name_allowed("AdminFan", NULL));
 }
 
+/* Only ASCII letter case may differ between a local name and a confirmed account. */
+static void test_name_case(void) {
+    assert(mp_text_same("Keros", "keros"));
+    assert(mp_text_same("keRoS", "KEROS"));
+    assert(!mp_text_same("Keros", "Ker0s"));
+    assert(!mp_text_same("Keros", "Kero"));
+    assert(!mp_text_same("Keros", "Keros #1234"));
+    assert(!mp_text_same("Keros@", "keros`"));
+}
+
 static uint32_t next_random(uint32_t* state) {
     *state ^= *state << 13;
     *state ^= *state >> 17;
@@ -260,6 +270,7 @@ static void test_converted_names(void) {
 
 int main(void) {
     test_name_cleaning();
+    test_name_case();
     test_shown_names();
     test_account_names();
     test_converted_names();

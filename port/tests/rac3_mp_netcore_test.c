@@ -1690,6 +1690,7 @@ static void own_and_hub(void) {
     forget_servers();
 }
 
+/* Exercises the hub, guest and direct login paths with the local profile "Nick". */
 static void logins(void) {
     openrac_transport stream = {.socket = -1};
 
@@ -1709,6 +1710,7 @@ static void logins(void) {
     assert(!lobby_queued && !lobby.watching);
     accepted(&hub, 42, "Ratchet");
     assert(mp_net_hub_logged_in() && lobby.watching && stats.count == 1 && lobby_queued == 1);
+    assert(!strcmp(net_login.name, "Ratchet"));
     assert(get32(lobby_queue[0].bytes + 2 + M_BODY) == 42 && !strcmp(lobby.name, "Ratchet"));
     assert(hub.out[4] == PACKET_SERVERS && hub.out[5] == SERVERS_WATCH);
 
@@ -1759,6 +1761,7 @@ static void logins(void) {
     offer(&hub, FEATURE_SERVERS | FEATURE_KEYS);
     challenge(&hub);
     accepted(&hub, 0, "Guest Nick");
+    assert(!strcmp(net_login.name, "Guest Nick"));
     assert(lobby.watching && !stats.count && mp_net_login_id() == 21);
     const member self = {.id = srv.session};
 
@@ -1802,7 +1805,9 @@ static void logins(void) {
     mp_net_lobby_request(1, 7, request, sizeof request);
     offer(&srv, FEATURE_KEYS);
     challenge(&srv);
-    accepted(&srv, 42, "Ratchet");
+    /* The server confirms the same account with a different capital letter. */
+    accepted(&srv, 42, "nick");
+    assert(!strcmp(net_login.name, "Nick") && !strcmp(lobby.name, "Nick"));
     assert(srv.login == LOGIN_READY && !lobby.login_waiting && conflicts == 1);
 
     /* A direct server announces its verified ladder. The disc knows this player

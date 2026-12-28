@@ -607,6 +607,7 @@ static int s_policy(openrac_net_reader* r) {
     return strcmp(family, MP_COOP_FAMILY) == 0;
 }
 
+/* Answers a client frame on the test server. */
 static void s_frame(int link, int packet, openrac_net_reader r) {
     struct openrac_transport* t = &server.links[link];
     char text[64];
@@ -634,7 +635,11 @@ static void s_frame(int link, int packet, openrac_net_reader r) {
             s_u8(ACCOUNT_CHALLENGE), s_text("prove");
         } else {
             assert(op == ACCOUNT_PROOF);
-            s_u8(ACCOUNT_LOGGED_IN), s_i32(0), s_i32(100 + t->session), s_text(t->name);
+
+            /* One account has only lower-case letters on the server. */
+            const char* name = !strcmp(t->name, "Keros") ? "keros" : t->name;
+
+            s_u8(ACCOUNT_LOGGED_IN), s_i32(0), s_i32(100 + t->session), s_text(name);
             s_text(""), s_u8(0);
         }
 
@@ -1464,6 +1469,7 @@ static void test_broken_frames(void) {
     c->client.events.user = NULL;
 }
 
+/* Exercises login, hosting and joining over the in-memory links. */
 static void test_play(void) {
     struct console *a = &console[0], *b = &console[1], *d = &console[2];
     struct mp_advert game =
@@ -1473,10 +1479,11 @@ static void test_play(void) {
     console_init(a), console_init(b), console_init(d);
     d->client.events.user = NULL;
     assert(!mp_client_open(&a->client, "play.example:99999", "Al", 1));
-    assert(mp_client_open(&a->client, "play.example:7200", "Al", 1));
+    assert(mp_client_open(&a->client, "play.example:7200", "Keros", 1));
     assert(mp_client_open(&b->client, "play.example:7200", "Bea", 1));
     run(2000);
     assert(a->ready == 1 && b->ready == 1 && a->client.account > 0);
+    assert(!strcmp(a->client.name, "Keros"));
     assert(a->client.pulse.running); /* before any load */
     assert(a->client.clock.known);
     assert(llabs(mp_client_time(&a->client) - (now_ms + 50000)) < LATENCY);

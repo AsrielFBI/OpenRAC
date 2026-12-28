@@ -8,6 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "../../common/lib/mp_text.h"
 #include "openrac/game_host.h"
 #include "openrac/host_env.h"
 #include "openrac/player_login.h"
@@ -550,7 +551,11 @@ static int on_logged_in(struct mp_client* c, reader r) {
         }
     }
 
-    memcpy(c->name, name, sizeof name);
+    /* Only a named account can keep the spelling from its local profile. */
+    if (account == 0 || !mp_text_same(name, c->name)) {
+        memcpy(c->name, name, sizeof name);
+    }
+
     login_ready(c, account);
 
     return 1;

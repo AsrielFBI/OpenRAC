@@ -138,6 +138,52 @@ void test_values() {
     CHECK(small.data() == std::string_view("aa"));
 }
 
+// Checks both game titles for a final s in either case in every language.
+void test_possessives() {
+    // Both names take a bare apostrophe in English.
+    for (const char* name : {"keros", "KeroS"}) {
+        const std::array<const char*, 2> values{name, nullptr};
+        const std::string player = name;
+
+        // The test formats each title in the selected language on this thread.
+        const auto say = [&values](const char* key) {
+            std::array<char, 64> out{};
+            openrac_say_with(out.data(), out.size(), key, values.data());
+            return std::string(out.data());
+        };
+
+        openrac_say_in(kEnglish);
+        CHECK(say("{0}'s game") == player + "' game");
+        CHECK(say("Joining {0}'s game...") == "Joining " + player + "' game...");
+        openrac_say_in(kFrench);
+        CHECK(say("{0}'s game") == "Partie de " + player);
+        CHECK(say("Joining {0}'s game...") == "Connexion à la partie de " + player + "...");
+        openrac_say_in(kSpanish);
+        CHECK(say("{0}'s game") == "Partida de " + player);
+        CHECK(say("Joining {0}'s game...") == "Entrando en la partida de " + player + "...");
+        openrac_say_in(kGerman);
+        CHECK(say("{0}'s game") == "Spiel von " + player);
+        CHECK(say("Joining {0}'s game...") == "Beitritt zum Spiel von " + player + "...");
+        openrac_say_in(kItalian);
+        CHECK(say("{0}'s game") == "Partita di " + player);
+        CHECK(say("Joining {0}'s game...") == "Ingresso nella partita di " + player + "...");
+    }
+}
+
+// Checks that the English fallback only shortens the possessive in the template.
+void test_possessive_values() {
+    // Room for a listed title and the host's name.
+    std::array<char, 64> out{};
+    const std::array<const char*, 3> values{"keros's game", "Keros", nullptr};
+
+    openrac_say_in(0);
+    openrac_say_with(out.data(), out.size(), "{0} ({1}'s lobby)", values.data());
+    CHECK(out.data() == std::string_view("keros's game (Keros' lobby)"));
+    openrac_say_in(kItalian);
+    openrac_say_with(out.data(), out.size(), "{1}'s", values.data());
+    CHECK(out.data() == std::string_view("Keros's"));
+}
+
 // One and many, where the French count 0 as one.
 void test_counts() {
     std::array<char, 64> out{};
@@ -171,6 +217,8 @@ int main() {
     test_the_table_is_complete();
     test_the_languages();
     test_values();
+    test_possessives();
+    test_possessive_values();
     test_counts();
     test_capitals();
 

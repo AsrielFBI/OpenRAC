@@ -269,14 +269,18 @@ static void start(void) {
         return;
     }
 
-    /* The name leaves the player key's tag out. */
-    char owner[33];
+    char owner[sizeof net_login.name];
 
     rac3_front_copy(owner, sizeof owner, net_login.name);
-    owner[strcspn(owner, "#")] = 0;
 
-    for (size_t length = strlen(owner); length > 0 && owner[length - 1] == ' '; length--) {
-        owner[length - 1] = 0;
+    /* A named account gets its name without a tag, so any '#' belongs to the name. */
+    if (net_login.account == 0) {
+        owner[strcspn(owner, "#")] = 0;
+
+        /* Leave out the space before the tag too. */
+        for (size_t length = strlen(owner); length > 0 && owner[length - 1] == ' '; length--) {
+            owner[length - 1] = 0;
+        }
     }
 
     char name[64];

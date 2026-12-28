@@ -407,6 +407,11 @@ static void login_ready(net_link* link, int32_t account, const char* name) {
         );
     }
 
+    /* Only a named account can keep the spelling from its local profile. */
+    if (link->login == LOGIN_PROOF && account > 0 && mp_text_same(name, net_login.requested)) {
+        name = net_login.requested;
+    }
+
     link->account = account;
     link->login = LOGIN_READY;
 

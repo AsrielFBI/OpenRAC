@@ -8,6 +8,22 @@
 #include <stddef.h>
 #include <stdint.h>
 
+/* Returns nonzero when `a` and `b` are the same text, the case of ASCII letters ignored. */
+static inline int mp_text_same(const char* a, const char* b) {
+    /* The texts are compared a character at a time, letters folded to upper case. */
+    for (; *a != 0 && *b != 0; a++, b++) {
+        const int x = *a >= 'a' && *a <= 'z' ? *a - ('a' - 'A') : *a;
+        const int y = *b >= 'a' && *b <= 'z' ? *b - ('a' - 'A') : *b;
+
+        /* The first different character ends the match. */
+        if (x != y) {
+            return 0;
+        }
+    }
+
+    return *a == *b;
+}
+
 /* Check an untagged local name against the printable alphabet, reserved labels and an optional
  * existing name. The hub owns the full directory and Unicode comparison. */
 int mp_text_name_allowed(const char* name, const char* taken);
