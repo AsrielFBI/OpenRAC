@@ -430,6 +430,8 @@ setup_pixi() {
                 || { cat "$log" >&2; echo "pixi could not install $packages again." >&2; exit 1; }
         done <<< "$broken"
     done
+    # Before the environment is saved below: the next VM gets no package cache with it.
+    if [ "$(uname -s)-$env" = Darwin-default ]; then moltenvk_license "$dir/$exe"; fi
     touch "$envs"
     # A pull request only reads the server, as with ccache.
     if [ -n "$server" ] && [ "$restored" = false ] && [ "${CI_PIPELINE_EVENT:-}" != pull_request ]; then
@@ -525,9 +527,6 @@ setup_pixi() {
                 remember "CXX_$target" clang++
                 remember "CARGO_TARGET_$(echo "$target" | tr '[:lower:]' '[:upper:]')_LINKER" clang
             done
-            # The games carry MoltenVK with its license (port/cmake/Dependencies.cmake looks in
-            # share/doc/MoltenVK). conda keeps that license only in its package cache.
-            moltenvk_license
             ;;
         MINGW* | MSYS*)
             # build_port.py would take an LLVM installed on the machine before the one on PATH.
@@ -587,12 +586,24 @@ EOF
     done
 }
 
+# The games carry MoltenVK with its license (port/cmake/Dependencies.cmake looks in
+# share/doc/MoltenVK). conda keeps that license only in its package cache, which an environment
+# from the cache server comes without: pixi ($1) then installs the package again, which fills it.
 moltenvk_license() {
-    local doc=$CONDA_PREFIX/share/doc/MoltenVK
-    [ -f "$doc/LICENSE" ] && return 0
-    python3 - "$CONDA_PREFIX" "$doc" << 'EOF'
+    local prefix
+    prefix=$("$1" info --json | sed -n 's/^ *"prefix": "\(.*\/envs\/default\)",\{0,1\}$/\1/p')
+    [ ! -f "$prefix/share/doc/MoltenVK/LICENSE" ] || return 0
+    copy_moltenvk_license "$prefix" && return 0
+    "$1" reinstall --locked --quiet -e default moltenvk
+    copy_moltenvk_license "$prefix" || { echo "pixi's MoltenVK package has no license file" >&2; exit 1; }
+}
+
+# False when the package cache does not have the license.
+copy_moltenvk_license() {
+    "$1/bin/python3" - "$1" << 'EOF'
 import glob, json, os, shutil, sys
-prefix, doc = sys.argv[1:]
+prefix = sys.argv[1]
+doc = os.path.join(prefix, "share", "doc", "MoltenVK")
 for meta in glob.glob(os.path.join(prefix, "conda-meta", "moltenvk-*.json")):
     with open(meta) as file:
         pkg = json.load(file).get("extracted_package_dir", "")
@@ -602,7 +613,7 @@ for meta in glob.glob(os.path.join(prefix, "conda-meta", "moltenvk-*.json")):
             os.makedirs(doc, exist_ok=True)
             shutil.copyfile(src, os.path.join(doc, "LICENSE"))
             sys.exit(0)
-sys.exit("pixi's MoltenVK package has no license file")
+sys.exit(1)
 EOF
 }
 
