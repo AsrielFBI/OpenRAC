@@ -231,7 +231,8 @@ pub(crate) mod tests {
             let mut results = Vec::new();
             for _ in 0..count {
                 let (mut tcp, _) = listener.accept().unwrap();
-                tcp.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+                // Only against a client that never speaks: a busy build machine may hold one for seconds.
+                tcp.set_read_timeout(Some(Duration::from_secs(60))).unwrap();
                 let mut tls = ServerConnection::new(config.clone()).unwrap();
                 tls.complete_io(&mut tcp).unwrap();
                 let mut stream = StreamOwned::new(tls, tcp);
