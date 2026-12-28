@@ -220,6 +220,11 @@ setup_mesa_cache() {
     echo "$cpu" > "$dir/cpu"
     remember MESA_SHADER_CACHE_DIR "$dir"
     remember MESA_SHADER_CACHE_MAX_SIZE 1G
+    # Without XDG_RUNTIME_DIR every Vulkan program makes /tmp/xdg-runtime-mesa-<uid> for itself, and
+    # of two that start together one fails to and crashes. The folder must be the user's alone.
+    mkdir -p "$out/xdg-runtime"
+    chmod 700 "$out/xdg-runtime"
+    remember XDG_RUNTIME_DIR "$out/xdg-runtime"
 }
 
 # The pinned dependency sources of preset $1's build folder from the agent's cache folder
