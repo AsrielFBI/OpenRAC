@@ -9,14 +9,17 @@
 
 #include <cmath>
 #include <cstring>
+#include <limits>
 #include <span>
 #include <vector>
 
 #include "common/c_boundary.h"
+#include "common/env.h"
 #include "common/log.h"
 #include "game/common/sound_host.h"
 #include "openrac/game_host.h"
 #include "taunter/api/engine.h"
+#include "taunter/streams/scene_sync.h"
 
 namespace {
 
@@ -64,6 +67,20 @@ openrac::taunter::Host game_host() {
 // The program's engine.
 Engine& engine() {
     return openrac::sound_engine();
+}
+
+// Whether a movie's picture can follow its sound: something mixes it, at the game's own pace.
+bool movie_can_be_followed() {
+    const openrac::taunter::HeardLink* const link = engine().heard_link();
+
+    // The ticks, however fast they are.
+    if (engine().streams().reads_at_once()) {
+        return true;
+    }
+
+    // An output; a game that is run faster than its pace would only wait for it.
+    return link != nullptr && link->clock.load(std::memory_order_acquire) != nullptr
+           && !openrac::env::flag(openrac::env::Var::Uncapped);
 }
 
 // Whether `group` is one of the library's volume groups.
@@ -139,6 +156,10 @@ int openrac_sound_snapshot_load(const void* input, size_t size) {
     });
 }
 
+void openrac_sound_in_step(int in_step) {
+    call("openrac_sound_in_step", [&] { engine().go_in_step(in_step != 0); });
+}
+
 size_t openrac_sound_handles_save(void* output, size_t capacity) {
     if (output == nullptr) {
         return 0;
@@ -164,7 +185,8 @@ void openrac_sound_heard(uint32_t sound, int32_t volume) {
 }
 
 void openrac_sound_set_playback_mode(int32_t mode) {
-    // The first two libraries leave both tones and recordings as they are.
+    // The first two libraries leave both tones and recordings as they are. In the third the modes but mono are placed
+    // alike here: how a surround decoder hears them is the only difference.
     if (asked().game.library == openrac::taunter::LibraryVersion::Third) {
         call("openrac_sound_set_playback_mode", [&] { engine().sounds().set_mono(mode == 1); });
     }
@@ -261,6 +283,16 @@ void openrac_sound_pause_groups(uint32_t mask) {
 
 void openrac_sound_continue_groups(uint32_t mask) {
     call("openrac_sound_continue_groups", [&] { engine().sounds().continue_groups(mask); });
+}
+
+void openrac_sound_pause(uint32_t sound, int paused) {
+    call("openrac_sound_pause", [&] { engine().sounds().pause(sound, paused != 0); });
+}
+
+void openrac_sound_set_global_register(int32_t number, int32_t value) {
+    call("openrac_sound_set_global_register", [&] {
+        engine().sounds().set_register(number, static_cast<std::int8_t>(value));
+    });
 }
 
 uint32_t openrac_sound_command(uint32_t command, const void* data, uint32_t size) {
@@ -489,6 +521,50 @@ int openrac_sound_mod_set(uint32_t voice, float volume, float pitch) {
 
 void openrac_sound_mod_stop(uint32_t voice) {
     call("openrac_sound_mod_stop", [&] { engine().mods().stop(voice); });
+}
+
+void openrac_movie_sound_begin(void) {
+    call("openrac_movie_sound_begin", [] {
+        // Nobody hears a program without one, as in the calls below.
+        if (openrac::taunter::MovieSound* const movie = engine().movie()) {
+            movie->begin();
+        }
+    });
+}
+
+size_t openrac_movie_sound_push(const int16_t* interleaved, size_t frames) {
+    return call("openrac_movie_sound_push", std::size_t{0}, [&] {
+        openrac::taunter::MovieSound* const movie = engine().movie();
+
+        return movie != nullptr ? movie->push({interleaved, frames * 2}) : 0;
+    });
+}
+
+size_t openrac_movie_sound_queued(void) {
+    // Without an answer the player must not push for ever.
+    constexpr std::size_t kNoRoom = std::numeric_limits<std::size_t>::max();
+
+    return call("openrac_movie_sound_queued", kNoRoom, [] {
+        const openrac::taunter::MovieSound* const movie = engine().movie();
+
+        return movie != nullptr ? movie->queued() : kNoRoom;
+    });
+}
+
+double openrac_movie_sound_heard(int64_t ahead_ns) {
+    return call("openrac_movie_sound_heard", -1.0, [&] {
+        openrac::taunter::MovieSound* const movie = engine().movie();
+
+        return movie != nullptr && movie_can_be_followed() ? movie->heard(ahead_ns) : -1.0;
+    });
+}
+
+void openrac_movie_sound_stop(void) {
+    call("openrac_movie_sound_stop", [] {
+        if (openrac::taunter::MovieSound* const movie = engine().movie()) {
+            movie->stop();
+        }
+    });
 }
 
 }  // extern "C"

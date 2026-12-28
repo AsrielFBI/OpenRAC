@@ -49,10 +49,39 @@ void Library::reset() noexcept {
     m_voices.cut_all();
     m_random = Random{};
     m_registers.fill(0);
+    m_mono = false;
     m_group_volumes.fill(kFullVolume);
     m_ducks.fill(1.0f);
     m_ticks = 0;
     m_unsupported.fill(0);
+}
+
+void Library::add_to(Checksum& sum) const noexcept {
+    sum.add(m_random.state());
+
+    for (const std::int8_t value : m_registers) {
+        sum.add(static_cast<std::uint8_t>(value));
+    }
+}
+
+void Library::add_to(Checksum& sum, const Script& script) const noexcept {
+    // Its place in its grains, how loud the game wants it, and what it was told. How loud it is heard here is this
+    // computer's alone.
+    for (const std::int64_t value : {
+             std::int64_t{script.handle},
+             std::int64_t{script.next},
+             std::int64_t{script.countdown},
+             std::int64_t{script.to_run},
+             std::int64_t{script.to_skip},
+             std::int64_t{script.asked.volume},
+             std::int64_t{script.children},
+             std::int64_t{script.done} | std::int64_t{script.paused} << 1
+                 | std::int64_t{script.stopping} << 2 | std::int64_t{script.quiet} << 3,
+         }) {
+        sum.add(static_cast<std::uint64_t>(value));
+    }
+
+    sum.add(m_voices.of(script.handle));
 }
 
 // ---- Tones ----
@@ -97,7 +126,7 @@ void Library::start_tone(Script& script, const assets::Tone& tone) noexcept {
          .tone = tone,
          .group = script.group,
          .speed = speed_of(script, tone),
-         .place = script.place}
+         .place = spot_of(script)}
     );
     m_voices.voices().set_gain(*voice, gains_in_group(script, use.sides));
 }
@@ -107,14 +136,21 @@ std::array<std::int16_t, 2> Library::sides(
 ) const noexcept {
     const bool narrows = (script.sound->flags & assets::kSoundNarrows) != 0;
 
+    // Its own way with the volumes, in mono too.
     if (m_rules.separate_volumes) {
         return separate_sides(
             script.heard < 0 ? script.asked.volume : script.heard,
             script.own_volume,
             script.waves.volume,
             {volume, script.now.pan + (narrows ? narrowed(pan, script.asked.volume) : pan)},
-            m_mono
+            m_mono,
+            m_rules.squares_every_volume
         );
+    }
+
+    // Nothing of a pan is left.
+    if (m_mono) {
+        return both_sides_of(script.now.volume, volume);
     }
 
     return sides_of(
@@ -122,6 +158,14 @@ std::array<std::int16_t, 2> Library::sides(
         {volume, narrows ? narrowed(pan, script.asked.volume) : pan},
         m_rules.squares_pan
     );
+}
+
+SoundSpot Library::spot_of(const Script& script) const noexcept {
+    SoundSpot spot = script.place;
+
+    spot.placed = spot.placed && !m_mono;
+
+    return spot;
 }
 
 float Library::speed_of(const Script& script, const assets::Tone& tone) noexcept {

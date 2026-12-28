@@ -616,6 +616,79 @@ void test_recorded_frame() {
     }
 }
 
+// A strip of the 2D layer keeps its place among the quads, and its depth, its material and its
+// projected image with it; one that samples a snapshot has that turned over.
+void test_a_strip_among_the_quads() {
+    TexturePool textures;
+    UiPainter painter(textures);
+    FrameRecording r;
+    UiItem flat;
+
+    flat.flags = kUiItemFlat;
+    flat.x[1] = flat.x[3] = 64.0f;
+    flat.y[2] = flat.y[3] = 64.0f;
+    r.ui_items = {flat};
+    r.images = {{1, std::make_shared<const Rgba8Image>(8, 8), nullptr}};
+    r.strip_vertices = {
+        {0.0f, 0.0f, 0.25f, 0.0f, 0.0f, kGrey, 1.0f},
+        {128.0f, 0.0f, 0.25f, 0.5f, 0.0f, kGrey, 0.5f},
+        {0.0f, 208.0f, 1.0f, 0.0f, 0.5f, kGrey, 0.5f},
+        {128.0f, 208.0f, 1.0f, 0.5f, 0.5f, kGrey, 0.5f},
+    };
+    StripRecord strip;
+
+    strip.count = 4;
+    strip.projected = strip.tested = true;
+    strip.state.blend.enabled = false;
+    strip.state.depth_write = true;
+    strip.state.alpha_test = {Compare::Greater, 0, FailWrites::Nothing};
+    strip.state.repeat_s = false;
+    StripRecord copy = strip;
+
+    copy.snapshot = 7;
+    r.strips = {strip, copy};
+    FrameCommand item;
+
+    item.op = FrameOp::UiItem;
+    FrameCommand first;
+
+    first.op = FrameOp::ScreenStrip;
+    first.screen_height = 416.0f;
+    FrameCommand second = first;
+
+    second.index = 1;
+    // One that the recording does not hold.
+    FrameCommand missing = first;
+
+    missing.index = 2;
+    r.commands = {item, first, item, second, missing};
+    const std::vector<FrameSplice> splices{{0, 0}, {0, 1}, {0, 2}, {0, 3}, {0, 4}};
+
+    painter.run(r, splices);
+    CHECK(painter.draws().size() == 4);
+
+    // The draws are read only when all are there.
+    if (painter.draws().size() == 4) {
+        const DirectState& s = painter.draws()[1].state;
+        const DirectVertex* v = &painter.vertices()[painter.draws()[1].first];
+
+        CHECK(painter.draws()[1].count == 6 && s.textured && s.texture != 0);
+        CHECK(s.depth.enabled && s.depth.compare == DepthCompare::GreaterEqual && s.depth_write);
+        CHECK(!s.blend.enabled && s.alpha_test.compare == Compare::Greater);
+        CHECK(s.clamp_s && !s.clamp_t && s.tcc);
+        // A quarter across, half down; the depth from 0 to 1 is -1 to 1.
+        CHECK(near(v[1].x, -0.5f) && near(v[1].y, 1.0f) && near(v[1].z, -0.5f));
+        CHECK(near(v[2].x, -1.0f) && near(v[2].y, 0.0f) && near(v[2].z, 1.0f));
+        CHECK(near(v[1].s, 0.5f) && near(v[1].q, 0.5f));
+
+        const DirectState& kept = painter.draws()[3].state;
+        const DirectVertex* k = &painter.vertices()[painter.draws()[3].first];
+
+        CHECK(kept.snapshot_picture == 7 && kept.texture == 0);
+        CHECK(near(k[0].t, 1.0f) && near(k[2].t, 0.0f));
+    }
+}
+
 // The stencil of the 2D layer: a shape goes into the depth alone, a quad outside it is tested
 // against it, and a quad may add its colour.
 void test_shapes() {
@@ -1379,6 +1452,7 @@ int main() {
     test_shapes();
     test_masked_zoom();
     test_added_light();
+    test_a_strip_among_the_quads();
     test_recorded_screen_effect();
     test_flat_item_to_the_edges();
     test_recorded_native_hud_placement();

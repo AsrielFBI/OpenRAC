@@ -21,6 +21,9 @@ public:
         return static_cast<std::int32_t>((m_state >> 16) & 0x7FFF);
     }
 
+    // Returns what all the numbers to come depend on.
+    [[nodiscard]] std::uint32_t state() const noexcept { return m_state; }
+
 private:
     std::uint32_t m_state = 1;  // The seed at first.
 };

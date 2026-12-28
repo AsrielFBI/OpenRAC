@@ -12,6 +12,7 @@
 
 #include "taunter/api/types.h"
 #include "taunter/control/events.h"
+#include "taunter/control/handles.h"
 #include "taunter/formats/sound_bank.h"
 #include "taunter/sequencer/library_rules.h"
 #include "taunter/sequencer/random.h"
@@ -74,9 +75,6 @@ public:
     void pause(Script& script) noexcept;
     void resume(Script& script) noexcept;
 
-    // The third library gives both sides the whole tone in mono.
-    void set_mono(bool mono) noexcept { m_mono = mono; }
-
     // Works the script's volume and pan out from what is asked and the waves, and gives them to its
     // voices when they changed. A paused script's voices stay silent.
     void apply_volume(Script& script) noexcept;
@@ -89,6 +87,17 @@ public:
 
     // Sets what the duckers leave of `group`, 0 to 1, over its volume; its sounds are the caller's to tell.
     void set_duck(std::size_t group, float gain) noexcept { m_ducks[group] = gain; }
+
+    // Has the sides of each sound be alike from its next change on, or as its pan says (Sounds::set_mono).
+    void set_mono(bool mono) noexcept { m_mono = mono; }
+
+    // Returns where `script` is heard: nowhere in mono.
+    [[nodiscard]] SoundSpot spot_of(const Script& script) const noexcept;
+
+    // Sets the global register `number`, below kGlobalRegisters.
+    void set_register(std::size_t number, std::int8_t value) noexcept {
+        m_registers[number] = value;
+    }
 
     // Returns the register `which` of a script's grains: 0 to 3 its own, below 0 a global one. One
     // there is not is the last there is.
@@ -119,6 +128,11 @@ public:
         const Script& script, std::int32_t selector, std::int32_t scale
     ) noexcept;
 
+    // Adds to `sum` what the grains to come depend on: the random numbers and the global registers; and
+    // `script`: how far it is, and which voices it has.
+    void add_to(Checksum& sum) const noexcept;
+    void add_to(Checksum& sum, const Script& script) const noexcept;
+
     // Puts everything back as the constructor had it. The voices are cut.
     void reset() noexcept;
 
@@ -142,10 +156,10 @@ private:
     VoiceTable m_voices;                                           // Whose each voice is.
     EventQueue& m_events;                                          // The engine's.
     Family& m_family;                                              // The scripts.
-    bool m_mono = false;                                           // The game's playback mode.
     const LibraryRules m_rules;                                    // Its version's.
     Random m_random;                                               // One sequence for all scripts.
-    std::array<std::int8_t, 32> m_registers{};                     // The global registers.
+    std::array<std::int8_t, kGlobalRegisters> m_registers{};       // The global registers.
+    bool m_mono = false;                                           // set_mono()'s.
     std::array<std::int32_t, kVolumeGroups> m_group_volumes{};     // By group.
     std::array<float, kVolumeGroups> m_ducks{};                    // set_duck()'s.
     std::uint64_t m_ticks = 0;                                     // The script ticks so far.

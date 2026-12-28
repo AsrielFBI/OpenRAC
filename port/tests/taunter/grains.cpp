@@ -825,6 +825,12 @@ void separate_volumes() {
     CHECK(std::abs(separate_sides(1024, 64, 0, {127, 90}, false)[1] * 4 - full[1]) < 1200);
     CHECK(std::abs(separate_sides(1024, 127, 0, {64, 90}, false)[1] * 4 - full[1]) < 1200);
     CHECK(pan_gains(90)[0] == 0.0f && pan_gains(-90)[1] == 0.0f && pan_gains(270)[0] == 1.0f);
+    // The volume asked for and the waves' are not squared, but where a game's library squares every one.
+    CHECK(std::abs(separate_sides(512, 127, 0, {127, 90}, false)[1] * 2 - full[1]) < 600);
+    CHECK(std::abs(separate_sides(512, 127, 0, {127, 90}, false, true)[1] * 4 - full[1]) < 1200);
+    CHECK(std::abs(separate_sides(1024, 127, -63, {127, 90}, false, true)[1] * 4 - full[1]) < 1200);
+    CHECK(separate_sides(1024, 127, 0, {127, 90}, false, true) == full);
+    CHECK(!rules_of(GameSound{.library = LibraryVersion::Third}).squares_every_volume);
 
     Rig rig(
         std::vector<ScriptSound>{{.grains = {tone(1)}, .group = 3}}, rules_of(LibraryVersion::Third)

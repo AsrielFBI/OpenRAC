@@ -143,6 +143,13 @@ def read_tables(path: Path) -> tuple[dict[tuple[int, int], list[str]], dict[str,
     return at, where
 
 
+def read_module_places(path: Path) -> dict[int, list[int]]:
+    """The rows of OPENRAC_PLACE in a functions.c: overlay -> what each number is there. Empty without modules."""
+    text = path.read_text(encoding="utf-8")
+    return {int(m[1]): [int(n, 16) for n in re.findall(r"0x([0-9A-F]+)u", m[2])]
+            for m in re.finditer(r"^static const gaddr k_places_(\d+)\[\] = \{\n(.*?)^\};", text, re.M | re.S)}
+
+
 def _balanced(text: str, start: int) -> int:
     """The index just past the parenthesis closing the one at text[start]."""
     depth = 0

@@ -1227,7 +1227,7 @@ void TouchPad::apply_look(Pad& pad, const StickDeadZone& dead_zone) const {
     }
 }
 
-void TouchPad::apply(Pad& pad, const StickDeadZone& dead_zone) const {
+void TouchPad::apply(Pad& pad, const StickDeadZones& dead_zones) const {
     // While editing, the pad gives the game nothing.
     if (m_editing) {
         return;  // the fingers move the controls, not Ratchet
@@ -1271,13 +1271,13 @@ void TouchPad::apply(Pad& pad, const StickDeadZone& dead_zone) const {
         dx /= c.radius;
         dy /= c.radius;
         square_stick(dx, dy);
-        stick_pair_bytes(dx, dy, dead_zone, pad.left_x, pad.left_y);
+        stick_pair_bytes(dx, dy, dead_zones.left, pad.left_x, pad.left_y);
     }
 
     // A finger steering an action: the stick all the way toward its slide, once it has slid.
-    apply_steering(pad, dead_zone);
+    apply_steering(pad, dead_zones.left);
     // The camera: the right stick, under the finger that turns it.
-    apply_look(pad, dead_zone);
+    apply_look(pad, dead_zones.right);
 }
 
 }  // namespace openrac::platform

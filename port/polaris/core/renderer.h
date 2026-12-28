@@ -142,6 +142,7 @@ struct EffectVertex {
     float x, y, z;       // Position in world space.
     float s, t;          // Texture coordinates.
     std::uint32_t rgba;  // the chip's bytes, R low (0x80 = 1.0)
+    float q = 1.0f;      // What s and t are divided by, on a strip with EffectStrip::projected.
 };
 
 // Strips laid round a free camera (openrac_frame_strips_follow), which goes on moving while the game
@@ -194,6 +195,8 @@ struct EffectStrip {
     std::uint32_t view = 0;
     // A textured strip's pixels take the alpha test of `state`; without it they are all drawn.
     bool tested = false;
+    // The image is projected on the strip: s and t are divided by q at every pixel.
+    bool projected = false;
     // The strip samples a snapshot of the target taken before the pass's first such strip, its ST
     // the place in the game's picture (Up Your Arsenal's heat haze).
     bool frame_copy = false;

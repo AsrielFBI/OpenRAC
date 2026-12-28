@@ -59,6 +59,9 @@ public:
 
     // ---- The mixer's thread ----
 
+    // Leaves out what cut() says, whose next frames fade out on that bus. Before the buses are mixed, so that the fade
+    // begins where the sound ends.
+    void leave_out(Mixer& mixer) noexcept;
     // Adds the next `frames` frames to the movies' bus of `mixer`, with a short fade where there are none.
     // Nothing when no movie plays.
     void mix(Mixer& mixer, std::size_t frames) noexcept;
@@ -71,9 +74,6 @@ private:
         return static_cast<float>(m_samples[static_cast<std::size_t>(frame % kRoom) * 2 + side])
                * m_scale;
     }
-
-    // Leaves out what cut() says, whose next frames fade out.
-    void leave_out(Mixer& mixer) noexcept;
 
     const float m_scale;  // From 16 bits to full scale, and the gain.
     std::array<std::int16_t, static_cast<std::size_t>(kRoom) * 2> m_samples{};  // Used in turn.

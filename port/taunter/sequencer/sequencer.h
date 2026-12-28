@@ -54,6 +54,10 @@ public:
     // Returns how many sounds there are, those that release and those that others started included.
     [[nodiscard]] std::size_t sounds() const noexcept { return m_scripts.size(); }
 
+    // Adds to `sum` all that the ticks to come depend on. Two of them with the same sum that get the same commands
+    // end each sound at the same tick.
+    void add_to(Checksum& sum) const noexcept;
+
     // Returns what the scripts share.
     [[nodiscard]] const Library& library() const noexcept { return m_library; }
 

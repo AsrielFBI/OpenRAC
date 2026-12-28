@@ -17,7 +17,7 @@
 
 #include "common/env.h"
 #include "common/log.h"
-#include "taunter/control/snapshot.h"
+#include "taunter/control/handles.h"
 #include "taunter/mix/float_mode.h"
 
 namespace openrac::taunter {
@@ -140,12 +140,6 @@ void EngineSounds::set_heard(std::uint32_t sound, std::int32_t volume) {
     }
 }
 
-void EngineSounds::set_mono(bool mono) {
-    if (m_calls.on_game_thread()) {
-        m_registry.send(SetMono{mono});
-    }
-}
-
 void EngineSounds::set_group_volume(std::int32_t group, std::int32_t volume) {
     if (m_calls.on_game_thread()) {
         m_registry.set_group_volume(static_cast<std::size_t>(group), volume);
@@ -163,6 +157,31 @@ void EngineSounds::continue_groups(std::uint32_t mask) {
     if (m_calls.on_game_thread()) {
         m_registry.continue_groups(mask);
         m_recordings.note_pause(mask, false);
+    }
+}
+
+void EngineSounds::pause(std::uint32_t sound, bool paused) {
+    // Another thread's call.
+    if (!m_calls.counted()) {
+        return;
+    }
+
+    if (is_recording(sound)) {
+        m_recordings.pause_whole(sound, paused);
+    } else {
+        m_registry.pause(sound, paused);
+    }
+}
+
+void EngineSounds::set_register(std::int32_t number, std::int8_t value) {
+    if (m_calls.on_game_thread()) {
+        m_registry.set_register(number, value);
+    }
+}
+
+void EngineSounds::set_mono(bool mono) {
+    if (m_calls.on_game_thread()) {
+        m_registry.set_mono(mono);
     }
 }
 
@@ -232,8 +251,10 @@ void PlayingEngine::mix(
     std::span<float> out, bool as_audio_thread, Layout layout, std::span<float> around
 ) {
     const bool repeats = m_recordings.reads_at_once();
-    // Asked once, so that all of it is held or nothing.
-    const bool held = m_hold.holds(out.size() / 2, repeats);
+    // Asked once, so that all of it is held or nothing. In step nothing ever is: a slow tick, or the port's menu, is
+    // this computer's alone.
+    const bool held =
+        !m_in_step.load(std::memory_order_relaxed) && m_hold.holds(out.size() / 2, repeats);
 
     // There is no thread that reads ahead in such a run.
     if (repeats) {
@@ -388,53 +409,93 @@ void PlayingEngine::scene_tick(const TickInfo& tick) {
     m_recordings.lock_scene(tick.scene);
 }
 
+void PlayingEngine::go_in_step(bool on) {
+    // A run that repeats goes on as one afterwards.
+    if (!m_in_step.exchange(on, std::memory_order_relaxed)) {
+        m_repeats = m_recordings.reads_at_once();
+    }
+
+    m_recordings.read_at_once(on || m_repeats);
+
+    // Alone again.
+    if (!on) {
+        return;
+    }
+
+    std::array<float, kPiece * kFrontFeeds> unheard{};
+
+    // What was asked for until now is for frames of the output that has gone, none further ahead than this: it is
+    // done here, so that what comes next acts with the first tick.
+    for (std::size_t frames = 0; frames <= static_cast<std::size_t>(kMostAhead); frames += kPiece) {
+        mix(unheard, true, Layout::Stereo);
+    }
+
+    // The game has sounds, and the other program is told of them (save_handles).
+    if (m_registry.has_banks()) {
+        return;
+    }
+
+    // The output has mixed since it was opened, for longer at one computer than at the other: what the scripts share
+    // is as far on. It all begins anew, and that is a command too, which acts here.
+    m_registry.start_afresh();
+    m_recordings.start_afresh();
+    mix(unheard, true, Layout::Stereo);
+}
+
+Registry::MakeBank PlayingEngine::bank_maker() {
+    return [this](std::span<const std::uint8_t> file) {
+        return m_loader.load(file);
+    };
+}
+
+std::size_t PlayingEngine::save_handles(std::span<std::uint8_t> output) {
+    // Another thread's call.
+    if (!m_calls.on_game_thread()) {
+        return 0;
+    }
+
+    Handles handles = m_registry.handles();
+
+    handles.next_stream = m_recordings.next_handle();
+
+    // While an output renders, what plays is its thread's, and another thing at each look.
+    if (m_recordings.reads_at_once()) {
+        Checksum playing;
+
+        m_renderer.sequencer().add_to(playing);
+        m_recordings.add_to(playing);
+        handles.playing = playing.value();
+    }
+
+    return write_handles(handles, output);
+}
+
+bool PlayingEngine::load_handles(std::span<const std::uint8_t> input) {
+    const std::optional<Handles> handles = read_handles(input);
+
+    // A damaged one leaves the recordings alone too.
+    if (!m_calls.on_game_thread() || !handles || !m_registry.take_handles(*handles, bank_maker())) {
+        return false;
+    }
+
+    m_recordings.start_afresh();
+    m_recordings.set_next_handle(handles->next_stream);
+
+    return true;
+}
+
 bool PlayingEngine::save_snapshot(std::span<std::uint8_t> output) {
     return m_calls.on_game_thread() && m_registry.save_snapshot(output);
 }
 
 bool PlayingEngine::load_snapshot(std::span<const std::uint8_t> input) {
-    const auto load = [this](std::span<const std::uint8_t> file) {
-        return m_loader.load(file);
-    };
-
-    // A damaged one leaves the recordings alone too.
-    if (!m_calls.on_game_thread() || !m_registry.load_snapshot(input, load)) {
+    // The same.
+    if (!m_calls.on_game_thread() || !m_registry.load_snapshot(input, bank_maker())) {
         return false;
     }
 
     // Those that play are cut, held music included.
     m_recordings.start_afresh();
-
-    return true;
-}
-
-std::size_t PlayingEngine::save_handles(std::span<std::uint8_t> output) {
-    if (!m_calls.on_game_thread()) {
-        return 0;
-    }
-
-    return write_handles(m_registry.snapshot(), m_recordings.next_handle(), output);
-}
-
-bool PlayingEngine::load_handles(std::span<const std::uint8_t> input) {
-    if (!m_calls.on_game_thread()) {
-        return false;
-    }
-
-    std::uint32_t next = 0;
-    const auto snapshot = read_handles(input, m_registry.snapshot(), next);
-
-    const auto load = [this](std::span<const std::uint8_t> file) {
-        return m_loader.load(file);
-    };
-
-    // Validate every bank before changing either the sounds or the recordings.
-    if (!snapshot || !m_registry.restore(*snapshot, load)) {
-        return false;
-    }
-
-    m_recordings.start_afresh();
-    m_recordings.set_next_handle(next);
 
     return true;
 }

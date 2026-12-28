@@ -36,6 +36,9 @@ std::array<std::int16_t, 2> sides_of(
     const Place& sound, const Place& tone, bool squares_pan = true
 ) noexcept;
 
+// Returns the same in mono, where no pan counts: each side has all of the volume.
+std::array<std::int16_t, 2> both_sides_of(int sound_volume, int tone_volume) noexcept;
+
 // Returns a tone's `pan`, 0 to 359, in a sound the game asks for at `volume`, for sounds with the
 // flag for it: all of it from 854 on, none from 170 down, and in a line between. So a sound close
 // by is wide and one far off is a point.
@@ -47,9 +50,10 @@ std::array<float, 2> gains_of(
     const std::array<std::int16_t, 2>& sides, std::int32_t group
 ) noexcept;
 
-// The third library rounds after each multiplication, before placing the tone on the pan curve.
+// The third library rounds after each multiplication, before placing the tone on the pan curve. It squares the sound's
+// `own` volume and the tone's; with `squares_every` the waves' (`lfo`) and the `asked` one too.
 std::array<std::int16_t, 2> separate_sides(
-    int asked, int own, int lfo, const Place& tone, bool mono
+    int asked, int own, int lfo, const Place& tone, bool mono, bool squares_every = false
 ) noexcept;
 
 // Constant-power pan of one recording.

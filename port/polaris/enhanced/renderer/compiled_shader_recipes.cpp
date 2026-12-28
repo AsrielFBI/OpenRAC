@@ -133,6 +133,12 @@ void emit_effect(
                 "OPENRAC_EFFECT_LAYERS"
             )
         );
+        // And the strips that an image is projected on (EffectRenderer::prepare_projected).
+        recipes.graphics(
+            "effect material projected",
+            effect_sources::with_define(effect_sources::vertex(vertex), "OPENRAC_EFFECT_PROJECTED"),
+            effect_sources::fragment(effect_sources::base_fragment(false), material)
+        );
     }
 
     recipes.graphics(

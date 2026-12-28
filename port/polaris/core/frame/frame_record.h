@@ -40,6 +40,7 @@ enum class FrameOp : std::uint8_t {
     Clear,       // colour and/or depth of the target: rgba, clear
     Picture,     // picture `index` (a port id; kImagePicture: images[value]) over rect, rgba, blend
     Snapshot,    // the frame drawn so far kept as picture `index`
+    Previous,    // picture `index` is what the last recording drawn kept as `index` + 1; value: run
     TargetBegin,  // draws go into panel `index` (a port id >= kRecordedTargets), width x height
     TargetEnd,    // back to the screen
     Scissor,      // what follows is cut to rect (or the whole target)
@@ -58,6 +59,7 @@ enum class FrameOp : std::uint8_t {
     ViewEnd,       // the open view ends (FrameRecording::views has its camera)
     ScreenEffect,  // screen_effects[index], a native post pass over the target as drawn so far
     Strip,         // strips[index]: a world effect strip, value its split-view owner or 0
+    ScreenStrip,   // strips[index]: a strip of the 2D layer, its vertices on the 2D screen
     Upload,        // uploads[index]: an image the 2D layer's quads after it sample by its place
 };
 
@@ -114,6 +116,7 @@ struct StripVertex {
     float x, y, z;       // Position in world space.
     float s, t;          // Texture coordinates.
     std::uint32_t rgba;  // 0xAABBGGRR, 0x80 = 1.0
+    float q = 1.0f;      // What s and t are divided by (StripRecord::projected).
 };
 
 struct CameraStrips;  // polaris/core/renderer.h
@@ -130,6 +133,8 @@ struct StripRecord {
     bool frame_copy = false;    // samples the picture drawn so far, no image
     bool game_cut = false;      // cut with `cut`, as the game cuts it
     bool tested = false;        // its pixels take the material's alpha test
+    bool projected = false;     // its vertices have a q
+    std::uint32_t snapshot = 0;    // ScreenStrip: the snapshot it samples, 0 for `image`
     std::array<float, 16> cut{};   // the matrix the game cuts with, by columns
     bool fogged = false;           // Whether `fog` applies.
     std::array<float, 4> fog{};    // slope per unit of view depth, offset, lower and upper bound
@@ -283,13 +288,15 @@ struct FrameRecording {
     std::uint32_t list_root = 0;
     // The build's generation, counted by the recorder; 0: legacy mode.
     std::uint64_t list_generation = 0;
-    std::vector<FrameCommand> commands;        // The commands, in call order.
-    std::vector<UiQuad> ui_quads;              // The UiQuad commands' records.
-    std::vector<UiItem> ui_items;              // The UiItem commands' records.
-    std::vector<ImageUpload> uploads;          // The Upload commands' images.
-    std::vector<UiImage> images;               // Pictures and strip images.
-    std::vector<StripRecord> strips;           // The Strip commands' records.
-    std::vector<StripVertex> strip_vertices;   // The strips' vertices.
+    std::vector<FrameCommand> commands;       // The commands, in call order.
+    std::vector<UiQuad> ui_quads;             // The UiQuad commands' records.
+    std::vector<UiItem> ui_items;             // The UiItem commands' records.
+    std::vector<ImageUpload> uploads;         // The Upload commands' images.
+    std::vector<UiImage> images;              // Pictures and strip images.
+    std::vector<StripRecord> strips;          // The Strip commands' records.
+    std::vector<StripVertex> strip_vertices;  // The strips' vertices.
+    // Where each of them was in the last picture; empty when no strip said so.
+    std::vector<Vec3> strip_previous;
     std::vector<WaterMotion> water_motions;    // The WaterMotion commands' records.
     std::vector<ScreenEffect> screen_effects;  // The ScreenEffect commands' records.
     // The split-screen views drawn in it, in the order they ended; none for a full-screen frame.

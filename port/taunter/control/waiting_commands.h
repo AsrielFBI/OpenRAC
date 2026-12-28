@@ -5,15 +5,16 @@
 // mixer takes from it: there is no device, or the app is in the background. That can last for hours
 // while the game goes on, so this keeps what the mixer will have to do, not all that was asked:
 //
-// - a value set again replaces the one that waits;
+// - a value set again replaces the one that waits, but a pause of one sound comes last, as it may be against
+//   its group's;
 // - what cuts sounds drops the commands that wait for them;
 // - a bank taken away before the mixer saw it is dropped with its sounds, and a stream stopped before
 //   it is dropped with its recordings.
 //
-// So what waits is bounded by what there is: for each sound the registry has a play, a change and a
-// stop, for each bank's place two commands, for each stream's place its recordings (kMostParts) and
-// four more, for each group's volume and each ducker one, a pause between two plays, and six more. A stop is dropped
-// only with the sound or the stream it is for.
+// So what waits is bounded by what there is: for each sound the registry has a play, a change, a pause, a stop and
+// how loud it is heard here, for each bank's place two commands, for each stream's place its recordings
+// (kMostParts) and four more, for each group's volume, each ducker and each register one, a pause of groups between
+// two plays or pauses of one, and seven more. A stop is dropped only with the sound or the stream it is for.
 
 #pragma once
 

@@ -56,6 +56,7 @@ from translator.links import extract  # noqa: E402
 from translator.links import addresses, facts  # noqa: E402
 from translator.mips import asmext  # noqa: E402
 from translator.csource import clangast  # noqa: E402
+from translator.csource import cxx_c  # noqa: E402
 from translator.csource import trees  # noqa: E402
 from translator import reuse  # noqa: E402
 from translator.catalogue import derived  # noqa: E402
@@ -819,6 +820,11 @@ def other_levels_unit(rel: str, cfg: dict) -> bool:
     return level is not None and level not in levels
 
 
+def cxx_unit(entry: str) -> str | None:
+    """The unit of a "sources" entry that is a C++ file, None for any other: prepare_sources writes it as C."""
+    return PurePosixPath(entry).with_suffix(".c").as_posix() if entry.endswith(".cc") else None
+
+
 def c_files(entry: Path) -> list[Path]:
     """The C files of a "sources" entry: the file itself when it names one (a body a decompilation
     keeps in another program's folder), else every one below the folder."""
@@ -830,13 +836,18 @@ def units_of(root: Path, cfg: dict) -> list[str]:
     units = []
     # A checkout whose files have names is listed by their addresses, as the build names its own.
     moved = decomp_view.address_paths(root) if cfg.get("game") in decomp_view.GAMES else {}
+    from_cxx = {cxx_unit(src) for src in cfg["sources"]}
     for src in cfg["sources"]:
+        if unit := cxx_unit(src):
+            units.append(unit)
+            continue
         found = (p.relative_to(root).as_posix() for p in c_files(root / src))
         # In the same order on Windows, whose own paths sort without regard to case.
         for rel in sorted((moved.get(rel, rel) for rel in found), key=PurePosixPath):
             if left_out_by(cfg, rel) or other_levels_unit(rel, cfg):
                 continue
-            units.append(rel)
+            if rel not in from_cxx:
+                units.append(rel)
     # The bodies of relocatable modules (modules.py), which the prepared copy has with names of their own.
     units += cfg["module_view"].units() if cfg.get("module_view") else []
     # The levels' copies that run the front end's C (frontbin_copy_units): the prepared copy has
@@ -1073,8 +1084,17 @@ def rows_without_function(program: Program, host_rows: dict) -> list[str]:
     """The library table's host, wrap and hook rows that name no function of the program. Such a
     row binds nothing: a renamed or moved function would run its console C, or lose its wrap,
     without a word. hostgen fails on them."""
-    rows = set(host_rows) | program.wrap | set(program.hook)
-    return sorted(sym for sym in rows if sym not in program.functions)
+    around = program.wrap | set(program.hook)
+    return sorted(sym for sym in set(host_rows) | around if sym not in program.functions
+                  or sym in around and has_c_by_another_name(program, sym))
+
+
+def has_c_by_another_name(program: Program, sym: str) -> bool:
+    """Whether SYM is a name that some caller uses for a function whose C has another one
+    (Program.canonical): every call goes to that one, so what stands around SYM never runs."""
+    other = program.functions.get(program.canonical(sym))
+    return (other is not None and other.symbol != sym and other.unit is not None
+            and program.functions[sym].unit is None)
 
 
 def map_copy_text(program: Program, name: str, parent: str) -> str:
@@ -1786,7 +1806,9 @@ def add_derived_names(cfg: dict, args: argparse.Namespace, source: Path) -> Path
 def add_modules(cfg: dict, args: argparse.Namespace, source: Path) -> None:
     """The program's relocatable modules (hostgen.json "modules", modules.py): their units, and where the
     assembly stage finds what has no C on the disc."""
-    view = module_view.configured(source, args.game.resolve().parent, cfg)
+    game = args.game.resolve().parent
+    own = read_table_of_c(game / cfg["own_units"], shared=Shared(game, cfg)) if cfg.get("own_units") else {}
+    view = module_view.configured(source, game, cfg, answered=frozenset(host_table(game, cfg)) | frozenset(own))
     cfg["module_view"] = view
     if view is None:
         return
@@ -1965,6 +1987,23 @@ def scoped_candidates(candidates: dict[str, str], scopes: dict[str, str], source
             if scopes.get(name, source_dir) == source_dir}
 
 
+def write_cxx_as_c(cfg: dict, source: Path, folder: Path) -> dict[str, tuple[Path, str]]:
+    """The C++ files that "sources" names, as C under FOLDER (cxx_c.py): each entry -> FOLDER and the unit's
+    path there. A folder's C++ files are not read: one that is wanted is named."""
+    out = {}
+    for entry in cfg["sources"]:
+        if unit := cxx_unit(entry):
+            path = folder / unit
+            path.parent.mkdir(parents=True, exist_ok=True)
+            try:
+                text = cxx_c.convert((source / entry).read_text(encoding="utf-8"), path.with_suffix(".cc"))
+            except cxx_c.NotC as e:
+                raise cxx_c.NotC(f"{entry}: {e}") from None
+            path.write_text(text, encoding="utf-8", newline="\n")
+            out[entry] = folder, unit
+    return out
+
+
 def prepare_sources(args: argparse.Namespace, cfg: dict, source: Path, root: Path,
                     replacements: dict) -> tuple[set[str], set[str]]:
     """The prepared copy of the decompilation under root (prep.py), with the port's C put in.
@@ -1972,17 +2011,20 @@ def prepare_sources(args: argparse.Namespace, cfg: dict, source: Path, root: Pat
     used: set[str] = set()
     overridden: set[str] = set()
     drafts = read_drafts(args.game.parent, cfg)
+    as_c = write_cxx_as_c(cfg, source, root.with_name("prep_cxx"))
     kept_at, tool = root.with_name(root.name + PREPARED_CACHE), tool_digest()
     kept = reuse.load(kept_at, tool)
     kept_at.unlink(missing_ok=True)  # until this run is through: one that is stopped leaves files half done
-    for d in sorted(set(cfg["sources"] + cfg["includes"])):
-        if (source / d).exists():
+    # A folder comes before its files: copying it takes out what it does not have, the C of its C++ files too.
+    for entry in sorted(set(cfg["sources"] + cfg["includes"])):
+        origin, d = as_c.get(entry, (source, entry))
+        if (origin / d).exists():
             candidates = scoped_candidates(replacements["candidates"], replacements.get("candidate_scopes", {}), d)
             hand, own = read_hand(args.game.parent, cfg, d), read_overrides(args.game.parent, cfg, d)
             if replacements["aliases"]:
                 texts = {id(c): prep.unalias(c, replacements["aliases"]) for c in [*hand.values(), *own.values()]}
                 hand, own = ({n: texts[id(c)] for n, c in table.items()} for table in (hand, own))
-            prep.copy_tree(source / d, root / d, candidates={**candidates, **hand}, used=used, drafts=drafts,
+            prep.copy_tree(origin / d, root / d, candidates={**candidates, **hand}, used=used, drafts=drafts,
                            prefix=d, aliases=replacements["aliases"], long_long_128=replacements["long_long_128"],
                            overrides={**replacements["overrides"], **own},
                            overridden=overridden, release=RELEASE,
@@ -2005,7 +2047,8 @@ def prepare_sources(args: argparse.Namespace, cfg: dict, source: Path, root: Pat
         view = args.out.resolve() / "view"
         cfg["module_view"].write(view, args.jobs)
         prep.copy_tree(view / module_view.UNITS, root / module_view.UNITS, prefix=module_view.UNITS,
-                       overrides=replacements["overrides"], overridden=overridden, jobs=args.jobs)
+                       overrides=replacements["overrides"], overridden=overridden, jobs=args.jobs,
+                       left_out=cfg.get("arguments_left_out"))
     if cfg.get("headers"):
         # A quoted #include finds a header beside the source before any -I folder: there too the
         # port's copy takes the decompilation's place.
@@ -2758,6 +2801,7 @@ def configure_program(program: Program, args: argparse.Namespace, cfg: dict, sou
     program.stack_arguments = {k: int(v) for k, v in cfg.get("stack_arguments", {}).items()}
     program.unpassed_registers = bool(cfg.get("unpassed_registers"))
     program.fallen_results = bool(cfg.get("fallen_results"))
+    program.file_statics = bool(cfg.get("file_statics"))
     program.caller_aliases = bool(cfg.get("caller_aliases"))
     # The game's entry as an address (func_0013ADA8), which a required retail program must have.
     entry_name = re.fullmatch(r"func_([0-9A-Fa-f]{8})", cfg.get("entry") or "")
@@ -3424,7 +3468,9 @@ def write_outputs(out: Path, args: argparse.Namespace, cfg: dict, program: Progr
     extra["bound_libraries"] = write_libraries(program, out, host_rows, library_api(args.game.parent, cfg))
     extra["rows_without_function"] = rows_without_function(program, host_rows)
     for sym in extra["rows_without_function"]:
-        print(f"hostgen: error: libraries.tsv binds {sym}, which is no function of this program", file=sys.stderr)
+        why = (f"but the C is {program.canonical(sym)}'s: name that" if sym in program.functions
+               else "which is no function of this program")
+        print(f"hostgen: error: libraries.tsv binds {sym}, {why}", file=sys.stderr)
     if extra["rows_without_function"]:
         return None
     write_game_info(program, out, cfg)
@@ -3925,7 +3971,7 @@ def translate(args: argparse.Namespace, cfg: dict, source: Path, address_view: b
         replacements = read_replacements(args, cfg, source)
         try:
             used, overridden = prepare_sources(args, cfg, source, root, replacements)
-        except module_view.ModuleError as e:
+        except (module_view.ModuleError, cxx_c.NotC) as e:
             print(f"hostgen: error: {e}", file=sys.stderr)
             return 1
         frontbin_copy_units(cfg, root, first_sources(args, cfg, source, out))
@@ -4010,6 +4056,7 @@ def translate(args: argparse.Namespace, cfg: dict, source: Path, address_view: b
         with open(args.program_out, "wb") as f:
             SortedPickler(f, protocol=4).dump({"format": asmext.FORMAT, "program": program,
                                                "host_text": port_host_text(args, cfg),
+                                               "modules": (cfg.get("asm") or {}).get("modules"),
                                                "title": cfg.get("title", cfg.get("name", ""))})
     if args.links_out:
         return extract.write(program, cfg["asm"], source, args.links_out)

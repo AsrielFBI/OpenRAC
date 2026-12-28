@@ -291,6 +291,9 @@ bool controller_section(std::string_view section);
 // else draw_tab's one page. False when nothing of it is shown.
 bool draw_controls_tab(std::uint8_t where);
 
+// The page for a match with another computer (openrac/match_room.h), on both too.
+void match_room_panel();
+
 // The multiplayer panel is shared by the desktop menu and mobile drawer.
 void chat_panel(bool controls);
 void open_chat_controls();

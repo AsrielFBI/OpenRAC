@@ -9,6 +9,7 @@
 #include "polaris/features/effects/effects.h"
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <cstddef>
 #include <limits>
@@ -76,6 +77,11 @@ std::vector<TextureHandle> EffectRenderer::image_textures(
                           )
                         : 0
         );
+
+        // A shadow's picture is another one every tick.
+        if (image.image && image.passing) {
+            state.textures.set_passing(textures.back());
+        }
     }
 
     return textures;
@@ -574,6 +580,40 @@ void EffectRenderer::build_layer_shader() {
     }
 }
 
+void EffectRenderer::prepare_projected(const FrameInput& input) {
+    const auto mine = [this](const EffectStrip& strip) {
+        return strip.projected && draws(strip);
+    };
+
+    // One try a run, at the first such strip.
+    if (m_projected_tried || !std::ranges::any_of(input.strips, mine)) {
+        return;
+    }
+
+    m_projected_tried = true;
+    std::string fragment = effect_sources::base_fragment(false);
+    const auto plain = m_material ? m_material->quad_fragment_source() : std::nullopt;
+
+    // With a material the strips take its plain source.
+    if (plain) {
+        fragment = effect_sources::fragment(std::move(fragment), *plain);
+    }
+
+    std::string error;
+
+    if (!m_projected_shader.build(
+            "effect projected strips",
+            effect_sources::with_define(
+                std::string(shaders::effect_vert), "OPENRAC_EFFECT_PROJECTED"
+            ),
+            fragment,
+            error
+        )) {
+        log::warn("Projected effect strips are not drawn: {}", error);
+        m_projected_shader.release();
+    }
+}
+
 std::vector<StripLayers> EffectRenderer::pair_layers(const FrameInput& input) {
     std::vector<StripLayers> layers;
 
@@ -700,7 +740,10 @@ void EffectRenderer::make_inputs(
         gpu::VertexField{0, gpu::VertexFormat::Float3, offsetof(Vertex, x)},
         gpu::VertexField{1, gpu::VertexFormat::Float2, offsetof(Vertex, s)},
         gpu::VertexField{2, gpu::VertexFormat::UnitByte4, offsetof(Vertex, r)},
-        gpu::VertexField{kPairLocation, gpu::VertexFormat::UnitByte1, offsetof(Vertex, pair)},
+        gpu::VertexField{kPairLocation, gpu::VertexFormat::UnitByte1, offsetof(Vertex, pair_or_q)},
+        gpu::VertexField{
+            kProjectionLocation, gpu::VertexFormat::Float1, offsetof(Vertex, pair_or_q)
+        },
     };
     const gpu::VertexStream vertices{
         .buffer = stream.id(),
@@ -854,7 +897,8 @@ EffectRenderer::Vertex EffectRenderer::vertex_of(const EffectVertex& e) {
         static_cast<std::uint8_t>(e.rgba & 0xFF),
         static_cast<std::uint8_t>((e.rgba >> 8) & 0xFF),
         static_cast<std::uint8_t>((e.rgba >> 16) & 0xFF),
-        static_cast<std::uint8_t>(e.rgba >> 24)
+        static_cast<std::uint8_t>(e.rgba >> 24),
+        std::bit_cast<std::uint32_t>(e.q)
     };
 }
 
@@ -1179,6 +1223,7 @@ void EffectRenderer::render(const FrameInput& input, RenderState& state) {
 
     std::vector<StripLayers> layers = pair_layers(input);
 
+    prepare_projected(input);
     begin_colour_pass(input, state);
 
     // Every strip and quad as triangles in one buffer, sent once; consecutive ones with the same
@@ -1658,6 +1703,8 @@ void EffectRenderer::release() {
     m_untextured_shader.release();
     m_layer_shader.release();
     m_layer_tried = false;
+    m_projected_shader.release();
+    m_projected_tried = false;
     m_layer_inputs.release();
     m_glow_shader.release();
     m_glow_tried = false;

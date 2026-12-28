@@ -239,8 +239,9 @@ struct EffectRenderer::DrawPass {
 
         // The untextured shader keeps the alpha test in its source too (it is not built with
         // EffectStaticControls).
-        const bool tested =
-            r.m_active_shader == &r.m_test_shader || r.m_active_shader == &r.m_untextured_shader;
+        const bool tested = r.m_active_shader == &r.m_test_shader
+                            || r.m_active_shader == &r.m_untextured_shader
+                            || r.m_active_shader == &r.m_projected_shader;
         const EffectPasses passes =
             effect_passes(test, applied.material.depth_write, writes, tested);
 
@@ -353,6 +354,7 @@ struct EffectRenderer::DrawPass {
         if (r.m_material) {
             // Plain variants retain the original surface-zero material behavior.
             if (r.m_active_shader == &r.m_quad_shader || r.m_active_shader == &r.m_layer_shader
+                || r.m_active_shader == &r.m_projected_shader
                 || (r.m_active_shader == &r.m_test_shader && r.m_test_plain)) {
                 r.m_material->bind_quads(*r.m_active_shader, input, reads.scene);
             } else {
@@ -467,13 +469,16 @@ struct EffectRenderer::DrawPass {
             return;
         }
 
-        // Without its shader an untextured strip is left out.
-        if (strip.untextured && r.m_untextured_shader.id() == 0) {
+        const bool projected = strip.projected && !strip.untextured && !mesh;
+
+        // Without its shader an untextured or a projected strip is left out.
+        if ((strip.untextured && r.m_untextured_shader.id() == 0)
+            || (projected && r.m_projected_shader.id() == 0)) {
             at += count;
             return;
         }
 
-        const bool plain_strip = !mesh && !strip.untextured && strip.surface == 0
+        const bool plain_strip = !mesh && !projected && !strip.untextured && strip.surface == 0
                                  && !strip.uv_motion.enabled && r.m_quad_shader.id()
                                  && r.m_material->plain_strips_supported()
                                  && render_opt::enabled(render_opt::Opt::EffectStripShader);
@@ -482,7 +487,8 @@ struct EffectRenderer::DrawPass {
         const bool tested = strip.tested && !mesh && compare != Compare::Always
                             && compare != Compare::Never && r.m_test_shader.id() != 0;
         Shader& plain_shader = plain_strip ? r.m_quad_shader : r.m_shader;
-        Shader& textured_shader = tested ? r.m_test_shader : plain_shader;
+        Shader& tested_shader = tested ? r.m_test_shader : plain_shader;
+        Shader& textured_shader = projected ? r.m_projected_shader : tested_shader;
         Shader& wanted_shader = strip.untextured ? r.m_untextured_shader : textured_shader;
 
         // Shader changes flush the current batch before switching uniforms.
@@ -507,6 +513,12 @@ struct EffectRenderer::DrawPass {
         wanted.surface = strip.surface;
         wanted.motion = strip.uv_motion;
         wanted.fog = EffectFog::of(strip);
+
+        // The projected strips' shader keeps the alpha test, which this one may not ask for.
+        if (projected && !strip.tested && compare != Compare::Never) {
+            wanted.material.alpha_test = {};
+        }
+
         add(wanted, at, count, !strip.untextured);
         at += count;
     }

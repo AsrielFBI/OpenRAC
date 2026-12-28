@@ -1124,6 +1124,7 @@ void forget_render_work(RenderReset reason) {
     g->images.reset(reason);
     g->water_impulses.clear();
     pacing.split = {};
+    pacing.picture = {};
 
     // The temporal pass, when there is one, forgets the frames before the restore.
     if (g->render.temporal) {

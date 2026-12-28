@@ -27,11 +27,12 @@ constexpr float kEyeDepth = 1.0e-3f;
 // Its sides, in half widths of the view: past the edges of the picture, so that no cut shows there.
 constexpr float kSides = 2.0f;
 
-// A vertex while it is cut: its place in clip space, its world position, ST and colour.
+// A vertex while it is cut: its place in clip space, its world position, STQ and colour.
 struct ClipVertex {
-    std::array<float, 4> p{};                 // Its place in clip space: x, y, z, w.
-    float x = 0, y = 0, z = 0, s = 0, t = 0;  // Its world position and ST.
-    std::array<float, 4> rgba{};              // Its colour, one float per byte.
+    std::array<float, 4> p{};     // Its place in clip space: x, y, z, w.
+    float x = 0, y = 0, z = 0;    // Its world position.
+    float s = 0, t = 0, q = 1;    // Its texture coordinates.
+    std::array<float, 4> rgba{};  // Its colour, one float per byte.
 };
 
 // CLIP's bits for one vertex: +x 1, -x 2, +y 4, -y 8, +z 16, -z 32, each against |w|.
@@ -59,6 +60,7 @@ ClipVertex mix(const ClipVertex& a, const ClipVertex& b, float k) {
     v.z = a.z + (b.z - a.z) * k;
     v.s = a.s + (b.s - a.s) * k;
     v.t = a.t + (b.t - a.t) * k;
+    v.q = a.q + (b.q - a.q) * k;
 
     return v;
 }
@@ -150,7 +152,7 @@ EffectVertex effect_vertex(const ClipVertex& v) {
         rgba |= static_cast<std::uint32_t>(byte) << (8 * i);
     }
 
-    return {v.x, v.y, v.z, v.s, v.t, rgba};
+    return {v.x, v.y, v.z, v.s, v.t, rgba, v.q};
 }
 
 // Returns `e` put in clip space by `clip`, with its colour as floats.
@@ -168,6 +170,7 @@ ClipVertex clip_vertex(const std::array<float, 16>& clip, const EffectVertex& e)
     v.z = e.z;
     v.s = e.s;
     v.t = e.t;
+    v.q = e.q;
 
     return v;
 }

@@ -17,6 +17,7 @@
 #include "taunter/api/engine.h"
 #include "taunter/control/bank_loader.h"
 #include "taunter/control/game_calls.h"
+#include "taunter/control/handles.h"
 #include "taunter/control/registry.h"
 #include "taunter/streams/decode_worker.h"
 #include "taunter/streams/positions.h"
@@ -57,7 +58,16 @@ public:
     std::size_t states(std::span<StreamState> states) override;
 
     void read_at_once(bool at_once) override {
+        // Those that were are read on by the thread.
+        if (!at_once) {
+            m_parts.worker.hand_over();
+        }
+
         m_at_once.store(at_once, std::memory_order_relaxed);
+    }
+
+    [[nodiscard]] bool reads_at_once() const override {
+        return m_at_once.load(std::memory_order_relaxed);
     }
 
     void stop_readers() override { m_parts.worker.stop(); }
@@ -70,6 +80,8 @@ public:
     // and is still being heard.
     bool only_heard(std::uint32_t stream);
     void forget_heard(std::uint32_t stream);
+    // Sounds::pause for one: going on, it plays although its group was paused.
+    void pause_whole(std::uint32_t stream, bool paused);
     // Notes that the groups of `mask` are paused, or go on; the registry has sent it.
     void note_pause(std::uint32_t mask, bool paused);
 
@@ -83,14 +95,16 @@ public:
 
     // Forgets every stream: a save state was loaded, and the mixer has none any more.
     void start_afresh();
+    // Cuts the streams of the groups of `mask` (Sounds::stop_groups).
     void stop_groups(std::uint32_t mask);
 
+    // Adds to `sum` which streams there are and how far each is.
+    void add_to(Checksum& sum);
+
+    // Returns the number the next recording's handle gets, and sets it (Engine::save_handles).
     [[nodiscard]] std::uint32_t next_handle() const { return m_next; }
 
     void set_next_handle(std::uint32_t next) { m_next = next; }
-
-    // Returns whether recordings are read at once, in a run that repeats. Any thread.
-    [[nodiscard]] bool reads_at_once() const { return m_at_once.load(std::memory_order_relaxed); }
 
 private:
     // A stream there is.
@@ -135,11 +149,19 @@ private:
     [[nodiscard]] bool waits(const Stream& stream) const;
     // Returns how much of what `stream` has played is not heard yet, in frames of 48 kHz at its own tempo.
     [[nodiscard]] std::int64_t unheard(const Stream& stream) const;
+
     // Sets a stream's pause or volume, and tells the mixer when that is new.
-    void cut(const Stream& stream);
-    void set_paused(Stream& stream, bool paused);
-    void send_volume(const Stream& stream);
+    void set_paused(Stream& stream, bool paused) {
+        set_pauses(stream, paused, stream.group_paused);
+    }
+
+    // The same for its own pause and its group's together.
+    void set_pauses(Stream& stream, bool paused, bool group_paused);
     void set_stream_volume(Stream& stream, std::int32_t volume);
+    // Tells the mixer the stream's volume and pan.
+    void send_volume(const Stream& stream);
+    // Cuts `stream` in the mixer, and frees its place. The caller forgets it.
+    void cut(const Stream& stream);
 
     RecordingParts m_parts;                    // The engine's.
     std::vector<Stream> m_streams;             // In the order they started.

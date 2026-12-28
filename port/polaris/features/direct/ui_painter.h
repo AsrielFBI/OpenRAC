@@ -146,6 +146,8 @@ private:
     void run_picture(const FrameRecording& recording, const FrameCommand& command);
     // Keeps the target as drawn so far as the snapshot `id`.
     void push_snapshot(std::uint32_t id);
+    // From here on picture `command.index` is the frame before (FrameOp::Previous).
+    void push_previous(const FrameRecording& recording, const FrameCommand& command);
     // A screen effect over the target as drawn so far.
     void push_screen_effect(const FrameRecording& recording, const FrameCommand& command);
     // Opens a panel: what follows goes into it.
@@ -216,6 +218,11 @@ private:
     [[nodiscard]] static HudItemsMove item_move(const UiItem& item);
     void append_item(const UiItem& item, const DirectVertex (&corners)[4]);
     void item_corners(const UiItem& item, const UiImage* image, DirectVertex (&corners)[4]) const;
+
+    // Draws a strip of the 2D layer (FrameOp::ScreenStrip).
+    void paint_screen_strip(const FrameRecording& recording, const FrameCommand& command);
+    // Returns the state it is drawn with; `image` null for a snapshot, or without a texture.
+    DirectState screen_strip_state(const StripRecord& strip, const UiImage* image);
 
     // Draws a fill, a clear or a picture over `command`'s rectangle.
     void paint_area(const FrameCommand& command, const DirectState& state, float depth);

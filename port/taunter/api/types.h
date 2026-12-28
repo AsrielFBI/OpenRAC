@@ -52,6 +52,11 @@ struct GameSound {
     // The volume of the group its movies are in, 0x400 being full, with the game's own options as they come: ours do
     // not follow those, or a player who turns the effects off there would have silent movies.
     std::int32_t movie_volume = 0x400;
+    // Whether the library plays its movies' sound. One that has another driver for them is as loud as on the disc.
+    bool library_movies = true;
+    // Whether its third library squares every volume of a bank's sound, that the game asks for and its waves' too, as
+    // it does with a switch that its start sets.
+    bool squares_every_volume = false;
 };
 
 // How a bank's sound is played: 989snd's four numbers. Sounds::set_params takes some of them.

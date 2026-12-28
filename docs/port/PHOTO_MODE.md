@@ -16,7 +16,7 @@ An online match cannot wait, so photo mode does not start in one. The menu, paus
 not stop an online match either.
 
 Photo mode is available in the levels and cutscenes of Ratchet & Clank, Going Commando,
-Up Your Arsenal and Deadlocked.
+Up Your Arsenal, Deadlocked and Size Matters.
 
 ## Game logic
 

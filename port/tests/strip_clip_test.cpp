@@ -155,6 +155,20 @@ int main() {
     check_quads();
     check_strips_past_the_camera();
 
+    // What a projected vertex is divided by is cut with it: halfway from 1 to 1.5 is 1.25.
+    {
+        EffectVertex out_of_view = at(3, 0, 0);
+
+        out_of_view.q = 1.5f;
+        float most = 0.0f;
+
+        for (const EffectVertex& v : cut({at(-1, 0, 0), out_of_view, at(-1, 1, 0)})) {
+            most = std::max(most, v.q);
+        }
+
+        CHECK(std::abs(most - 1.25f) < 1.0e-5f);
+    }
+
     // Inside every plane: the triangle as it came.
     {
         const auto out = cut({at(0, 0, 0), at(0.5f, 0, 0), at(0, 0.5f, 0)});

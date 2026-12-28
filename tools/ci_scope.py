@@ -114,7 +114,7 @@ def shared_game_dirs(root=ROOT):
 # PAL release (its own code and release tables), and Up Your Arsenal's programs, whose ~34,000
 # generated files and two translations (the game and its multiplayer executable) are the biggest a
 # player's Windows build makes. A disc held back (game.json "unready") has none.
-WINDOWS_PARTS = ("rac1-pal", "rac2-pal", "rac3-pal", "rac3-ntsc", "rac4-ntsc")
+WINDOWS_PARTS = ("rac1-pal", "rac2-pal", "rac3-pal", "rac3-ntsc", "rac4-ntsc", "rac5-ntsc")
 # The Windows parts a change builds when it touches what they read: the game's own
 # folders and its decomp, hostgen (which translates the decomp's C on the player's computer), and
 # the build the launcher runs (tools/build_port.py, the games' CMake). Up Your Arsenal had never
@@ -125,6 +125,7 @@ WINDOWS_GAME_PARTS = {
     "rac2": ("rac2-pal",),
     "rac3": ("rac3-pal", "rac3-ntsc"),
     "rac4": ("rac4-ntsc",),
+    "rac5": ("rac5-ntsc",),
 }
 WINDOWS_BUILD_READS = ("port/trespasser/", "port/cmake/Games.cmake", "port/CMakePresets.json",
                        "tools/build_port.py", "tools/build_port_tools.py", "tools/openrac_common/")

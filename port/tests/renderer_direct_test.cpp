@@ -596,6 +596,57 @@ void test_widescreen_tiles() {
     renderer.release();
 }
 
+// Draws a frame of `red` with half of the one before it over it, and returns the red it has then.
+int red_with_trail(
+    Renderer& renderer,
+    FrameBuffer& frame,
+    std::uint64_t serial,
+    std::uint32_t run,
+    std::uint32_t red
+) {
+    constexpr std::uint32_t kTrail = 0x2000;
+    UiFrame picture;
+    FrameCommand last;
+
+    picture.recording.serial = serial;
+    // Not over the whole frame, which would be the game's clear of it.
+    picture.quad(flat_rect({200, 200}, {300, 300}, 0x8000'0000u | red));
+    picture.command(FrameOp::Previous, kTrail, run);
+    last.op = FrameOp::Picture;
+    last.index = kTrail;
+    last.rgba = 0x4080'8080u;
+    last.blend = BlendMode::Mix;
+    picture.add(last);
+    // Kept without holes: the next frame mixes it by its alpha too, whose 1.0 counts as 0xFF there.
+    FrameCommand opaque;
+
+    opaque.op = FrameOp::Fill;
+    opaque.rgba = 0x4000'0000u;
+    opaque.writes = kWriteAlpha;
+    picture.add(opaque);
+    picture.command(FrameOp::Snapshot, kTrail + 1);
+    renderer.render(input_of(picture), RenderTarget{frame.id(), kWidth, kHeight});
+
+    return static_cast<int>(Pixels{frame.read_rgba()}.at(256, 224) & 0xFF);
+}
+
+// Each of the game's frames has half of the one before it, however often the window draws one, and
+// whichever it leaves out. The first frame of a run has nothing.
+void test_a_trail_is_mixed_once(Renderer& renderer, FrameBuffer& frame) {
+    const auto near = [](int got, int wanted) {
+        return std::abs(got - wanted) <= 3;
+    };
+
+    CHECK(near(red_with_trail(renderer, frame, 1, 1, 200), 200));
+    CHECK(near(red_with_trail(renderer, frame, 2, 1, 0), 100));
+    CHECK(near(red_with_trail(renderer, frame, 2, 1, 0), 100));
+    CHECK(near(red_with_trail(renderer, frame, 2, 1, 0), 100));
+    // The third was left out.
+    CHECK(near(red_with_trail(renderer, frame, 4, 1, 0), 50));
+    CHECK(near(red_with_trail(renderer, frame, 5, 2, 80), 80));
+    CHECK(near(red_with_trail(renderer, frame, 6, 2, 0), 40));
+}
+
 }  // namespace
 
 // Opens a GPU context, runs the skipped tick check, then draws the scene and checks its pixels,
@@ -637,6 +688,7 @@ int main() {
     test_a_views_depth_is_kept(renderer, frame);
     test_wide_preview(frame);
     test_widescreen_tiles();
+    test_a_trail_is_mixed_once(renderer, frame);
 
     frame.release();
     renderer.release();

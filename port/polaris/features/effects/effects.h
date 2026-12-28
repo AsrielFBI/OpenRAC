@@ -262,12 +262,17 @@ private:
     // The mask strip's vertex input locations (effect.vert's `mask_st` and `mask_alpha`).
     static constexpr unsigned kMaskStLocation = 5;
     static constexpr unsigned kMaskAlphaLocation = 6;
+    // The input location of a projected strip's q (effect.vert's `q`).
+    static constexpr unsigned kProjectionLocation = 7;
 
     // Per strip of the frame, how it and the next are one draw (strip_layers); empty when none are.
     // The first pair builds their shader, so a game without them pays nothing.
     std::vector<StripLayers> pair_layers(const FrameInput& input);
     // Builds the layered strips' shader; on failure the strips stay two draws.
     void build_layer_shader();
+    // Builds the projected strips' shader when this part draws the frame's first one; on failure
+    // they are left out.
+    void prepare_projected(const FrameInput& input);
     // Makes m_layer_inputs read the vertices from `light` on, and beside them the mask's from `mask`.
     void make_layer_inputs(std::size_t mask, std::size_t light);
 
@@ -474,9 +479,9 @@ private:
         float s, t;
         // The colour, 0x80 as 1.
         std::uint8_t r, g, b, a;
-        // 0xFF: the quad samples its pair run's second texture (kPairUnit), else 0.
-        std::uint8_t pair = 0;
-        std::uint8_t unused[3]{};  // Padding.
+        // A quad's: its lowest byte is 0xFF when it samples its pair run's second texture
+        // (kPairUnit), else 0. A strip's: the bits of the float its s and t are divided by.
+        std::uint32_t pair_or_q = 0;
     };
 
     // Whether this pass draws `strip` (m_part).
@@ -523,6 +528,10 @@ private:
     // failed (m_layer_tried).
     Shader m_layer_shader;
     bool m_layer_tried = false;
+    // The projected strips (EffectStrip::projected), with their alpha test; built as the layered
+    // ones' is.
+    Shader m_projected_shader;
+    bool m_projected_tried = false;
     // mark_glow's shader, built by the first effect that may glow (m_glow_tried), its vertices, how
     // it reads them, and the frame's marks.
     Shader m_glow_shader;

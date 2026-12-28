@@ -93,6 +93,7 @@ renderer::StripRecord strip_record(
     out.fogged = (d.flags & OPENRAC_STRIP_FOG) != 0;
     out.fog_inverse = (d.flags & OPENRAC_STRIP_FOG_INVERSE) != 0;
     out.tested = (d.flags & OPENRAC_STRIP_ALPHA_TEST) != 0;
+    out.projected = (d.flags & OPENRAC_STRIP_PROJECTED) != 0;
     out.chain_depth = (d.flags & OPENRAC_STRIP_CHAIN_DEPTH) != 0;
     out.second_layer = (d.flags & OPENRAC_STRIP_SECOND_LAYER) != 0;
     out.frame_copy = (d.flags & OPENRAC_STRIP_FRAME_COPY) != 0;
@@ -105,10 +106,41 @@ renderer::StripRecord strip_record(
     return out;
 }
 
+// Whether `d` has what a strip needs, and asks for nothing that the contract does not name.
+bool whole_strip(const openrac_frame_strip_desc& d) {
+    constexpr std::uint32_t kKnown = OPENRAC_STRIP_LIQUID | OPENRAC_STRIP_FOG
+                                     | OPENRAC_STRIP_CHAIN_DEPTH | OPENRAC_STRIP_GAME_CUT
+                                     | OPENRAC_STRIP_SECOND_LAYER | OPENRAC_STRIP_FRAME_COPY
+                                     | OPENRAC_STRIP_FOG_INVERSE | OPENRAC_STRIP_ALPHA_TEST
+                                     | OPENRAC_STRIP_PROJECTED | OPENRAC_STRIP_SCREEN;
+    // The 2D layer has no fog, no part of the world and no cut of the game's.
+    constexpr std::uint32_t kOnScreen =
+        OPENRAC_STRIP_SCREEN | OPENRAC_STRIP_ALPHA_TEST | OPENRAC_STRIP_PROJECTED;
+    const bool untextured = (d.material.flags & OPENRAC_MATERIAL_UNTEXTURED) != 0;
+
+    // Its arrays, and from 3 vertices (one triangle) to the most the contract allows.
+    if (d.count < 3 || d.count > OPENRAC_STRIP_MOST_VERTICES || d.position == nullptr
+        || d.st == nullptr || d.rgba == nullptr || (d.flags & ~kKnown) != 0
+        || ((d.flags & OPENRAC_STRIP_SCREEN) != 0 && (d.flags & ~kOnScreen) != 0)) {
+        return false;
+    }
+
+    // Only an image can be projected, and each vertex has to say how.
+    if ((d.flags & OPENRAC_STRIP_PROJECTED) != 0
+        && (untextured || (d.flags & OPENRAC_STRIP_FRAME_COPY) != 0 || d.q == nullptr)) {
+        return false;
+    }
+
+    // The untextured shader has no fog line.
+    return !untextured || (d.flags & OPENRAC_STRIP_FOG) == 0;
+}
+
 // Appends `d`'s vertices to `vertices`.
 void add_strip_vertices(
     const openrac_frame_strip_desc& d, std::vector<renderer::StripVertex>& vertices
 ) {
+    const bool projected = (d.flags & OPENRAC_STRIP_PROJECTED) != 0;
+
     // Each vertex: its position's three floats, its texture's two, and its colour.
     for (std::uint32_t k = 0; k < d.count; ++k) {
         const std::size_t n = k;
@@ -119,8 +151,40 @@ void add_strip_vertices(
              d.position[3 * n + 2],
              d.st[2 * n],
              d.st[2 * n + 1],
-             d.rgba[k]}
+             d.rgba[k],
+             projected ? d.q[n] : 1.0f}
         );
+    }
+}
+
+// Appends where `d`'s vertices were in the last picture to `recording`, which holds them by now.
+void add_strip_previous(const openrac_frame_strip_desc& d, renderer::FrameRecording& recording) {
+    auto& previous = recording.strip_previous;
+
+    // Nothing in the recording has said so yet.
+    if (d.previous == nullptr && previous.empty()) {
+        return;
+    }
+
+    const std::size_t known = previous.size();
+
+    // Not a reserve for each strip: it would take just that much, and move all of it every time.
+    previous.resize(recording.strip_vertices.size());
+
+    // The strips before the first that says so, and any other that does not, stay where they are.
+    for (std::size_t n = known; n < previous.size(); ++n) {
+        const renderer::StripVertex& v = recording.strip_vertices[n];
+
+        previous[n] = {v.x, v.y, v.z};
+    }
+
+    // This one's vertices are the last.
+    if (d.previous != nullptr) {
+        const std::size_t first = previous.size() - d.count;
+
+        for (std::size_t n = 0; n < d.count; ++n) {
+            previous[first + n] = {d.previous[3 * n], d.previous[3 * n + 1], d.previous[3 * n + 2]};
+        }
     }
 }
 
@@ -149,6 +213,13 @@ void set_image_resolver(ImageResolver resolver) {
 renderer::UiImage effect_image(
     std::span<const std::uint8_t> ram, const openrac_game_ui_image& image
 ) {
+    // A host picture is decoded already.
+    if (image.bits == 0) {
+        const auto picture = g->pictures.find(image.pixels);
+
+        return picture != g->pictures.end() ? picture->second : renderer::UiImage{};
+    }
+
     // Without the window's cache there is nothing to decode with: no image.
     if (!g_resolver) {
         return {};
@@ -388,10 +459,8 @@ bool texture(std::span<const std::uint8_t> ram, const openrac_frame_texture_desc
 }
 
 bool strip(std::span<const std::uint8_t> ram, const openrac_frame_strip_desc& d) {
-    // A strip needs a native recording, a resolver, its arrays, and from 3 vertices (one triangle)
-    // to the most the contract allows.
-    if (!native() || !g_resolver || d.count < 3 || d.count > OPENRAC_STRIP_MOST_VERTICES
-        || d.position == nullptr || d.st == nullptr || d.rgba == nullptr) {
+    // The window draws nothing, or the call is not one of the contract's.
+    if (!native() || !g_resolver || !whole_strip(d)) {
         return false;
     }
 
@@ -401,19 +470,7 @@ bool strip(std::span<const std::uint8_t> ram, const openrac_frame_strip_desc& d)
     }
 
     const bool untextured = (d.material.flags & OPENRAC_MATERIAL_UNTEXTURED) != 0;
-    const bool fogged = (d.flags & OPENRAC_STRIP_FOG) != 0;
-
-    // The untextured shader has no fog line.
-    // A flag the contract does not name is refused.
-    if ((d.flags
-         & ~(OPENRAC_STRIP_LIQUID | OPENRAC_STRIP_FOG | OPENRAC_STRIP_CHAIN_DEPTH
-             | OPENRAC_STRIP_GAME_CUT | OPENRAC_STRIP_SECOND_LAYER | OPENRAC_STRIP_FRAME_COPY
-             | OPENRAC_STRIP_FOG_INVERSE | OPENRAC_STRIP_ALPHA_TEST))
-            != 0
-        || (untextured && fogged)) {
-        return false;
-    }
-
+    const bool on_screen = (d.flags & OPENRAC_STRIP_SCREEN) != 0;
     const std::optional<renderer::EffectState> state = effect_state(d.material);
 
     // A material the native effects cannot draw stays with the game.
@@ -427,12 +484,15 @@ bool strip(std::span<const std::uint8_t> ram, const openrac_frame_strip_desc& d)
     if (!untextured && !out.frame_copy) {
         const renderer::UiImage found = effect_image(ram, d.image);
 
-        // An image that cannot be decoded leaves the strip to the game.
-        if (!found.image) {
+        // The name of a snapshot has no pixels here: the renderer keeps them.
+        if (!found.image && on_screen && d.image.bits == 0) {
+            out.snapshot = d.image.pixels;
+        } else if (!found.image) {
+            // An image that cannot be decoded leaves the strip to the game.
             return false;
+        } else {
+            out.image = keep_image(found);
         }
-
-        out.image = keep_image(found);
     }
 
     auto& recording = g->recorder.open();
@@ -441,10 +501,11 @@ bool strip(std::span<const std::uint8_t> ram, const openrac_frame_strip_desc& d)
     out.count = d.count;
     out.follow = g_follow;
     add_strip_vertices(d, recording.strip_vertices);
+    add_strip_previous(d, recording);
     recording.strips.push_back(out);
     renderer::FrameCommand c;
 
-    c.op = renderer::FrameOp::Strip;
+    c.op = on_screen ? renderer::FrameOp::ScreenStrip : renderer::FrameOp::Strip;
     c.value = g->recorder.view_open() ? d.owner : 0;
     c.index = static_cast<std::uint32_t>(recording.strips.size() - 1);
     g->recorder.push(c);
@@ -633,6 +694,18 @@ void snapshot(std::uint32_t id) {
         c.op = renderer::FrameOp::Snapshot;
         c.index = id;
         g->pictures.erase(id);
+        g->recorder.push(c);
+    }
+}
+
+void previous(std::uint32_t id, std::uint32_t run) {
+    // With no window open there is no recording to add to.
+    if (g) {
+        renderer::FrameCommand c;
+
+        c.op = renderer::FrameOp::Previous;
+        c.index = id;
+        c.value = run;
         g->recorder.push(c);
     }
 }

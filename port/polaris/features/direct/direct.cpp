@@ -277,6 +277,7 @@ void DirectRenderer::release() {
     }
 
     m_pictures.clear();
+    m_previous.clear();
     m_snapshot_retry = {};
     m_screen_effects.release();
 }
@@ -667,6 +668,27 @@ gpu::Rect DirectRenderer::scissor_of(const DirectState& s, const RenderTarget& t
     return {x0, target.height - y1, std::max(0, x1 - x0), std::max(0, y1 - y0)};
 }
 
+void DirectRenderer::turn_previous(const PreviousPicture& previous) {
+    PreviousPicture& done = m_previous[previous.id];
+
+    // The picture is what it was when this recording is drawn again.
+    if (done == previous) {
+        return;
+    }
+
+    gpu::Texture& picture = m_pictures[previous.id];
+    gpu::Texture& kept = m_pictures[previous.id + 1];
+
+    std::swap(picture, kept);
+
+    // The frame that was kept is of another run: a picture without a texture is left out.
+    if (done.run != previous.run) {
+        picture.release();
+    }
+
+    done = previous;
+}
+
 void DirectRenderer::keep_snapshot(std::uint32_t id, const RenderTarget& target) {
     gpu::Texture& picture = m_pictures[id];
     const bool made_before = picture.id() != 0;
@@ -755,6 +777,13 @@ void DirectRenderer::draw(const DirectDraw& d, RenderState& render_state) {
     // A screen effect draws over the target as drawn so far.
     if (d.screen.kind != ScreenEffectKind::None) {
         draw_screen_effect(d, render_state);
+        return;
+    }
+
+    // The frame before this one is a picture from here on. What is queued was drawn before.
+    if (d.previous.id != 0) {
+        draw_queued();
+        turn_previous(d.previous);
         return;
     }
 
@@ -1030,7 +1059,7 @@ void DirectRenderer::flush(RenderState& state, bool background) {
 
     const bool snapshots =
         std::any_of(m_painter->draws().begin(), m_painter->draws().end(), [](const DirectDraw& d) {
-            return d.snapshot != 0 || d.screen.kind != ScreenEffectKind::None;
+            return d.snapshot != 0 || d.previous.id != 0 || d.screen.kind != ScreenEffectKind::None;
         });
 
     // Nothing to draw and no snapshot to keep: the list is cleared and the flush ends.
@@ -1202,7 +1231,8 @@ void DirectRenderer::draw_runs(const std::vector<DrawRun>& runs, RenderState& st
                 r.draw->centre_y,
                 r.draw->clear_depth,
                 r.draw->snapshot,
-                r.draw->screen
+                r.draw->screen,
+                r.draw->previous
             },
             state
         );

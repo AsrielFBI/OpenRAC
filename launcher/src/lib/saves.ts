@@ -32,6 +32,17 @@ export function stampSeconds(stamp: string | null): number | null {
   return Number.isNaN(date.getTime()) ? null : Math.floor(date.getTime() / 1000);
 }
 
+/** The day of a slot whose game keeps no hour ("2026-12-27", Size Matters), in seconds since 1970;
+ *  null for any other stamp. */
+export function stampDay(stamp: string | null): number | null {
+  const m = stamp?.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+
+  if (!m) return null;
+  const [, y, mo, d] = m.map(Number);
+
+  return Math.floor(new Date(y ?? 0, (mo ?? 1) - 1, d ?? 1).getTime() / 1000);
+}
+
 /** What a backup is called: its note, starting with a capital ("Before the last boss"), else "Backup". */
 export function backupLabel(b: Pick<SaveBackupInfo, "note">): string {
   const note = b.note?.trim();

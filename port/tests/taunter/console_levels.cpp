@@ -54,6 +54,10 @@ void the_envelopes() {
     CHECK(rules_of(LibraryVersion::Second).recording == kRecordingEnvelope);
     CHECK(rules_of(LibraryVersion::Third).recording == 1.0f);
     CHECK(rules_of(LibraryVersion::Unknown).recording == 1.0f);
+
+    // A movie of the library's, and one that another driver plays.
+    CHECK(movie_gain({.library = LibraryVersion::Third}) == kRecordingEnvelope);
+    CHECK(movie_gain({.library = LibraryVersion::Third, .library_movies = false}) == 1.0f);
 }
 
 // Mixes a passage with a core that has the library `version`: a recording that is turned

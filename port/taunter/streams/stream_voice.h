@@ -31,7 +31,7 @@ struct StreamLoudness {
     std::size_t at = 0;       // Which frame of the block these begin with.
     int pan = 0;              // The turn of a pair, or the pan of a mono recording.
     bool place = false;       // The third library positions each voice.
-    bool mono = false;        // Both sides whole.
+    bool mono = false;        // Both sides whole, on each side.
     bool one_voice = false;   // A mono recording on one voice takes the pan.
 };
 
@@ -181,6 +181,7 @@ private:
     // 1 while it plays, 0 while the ring is dry, and the way between; also up from 0 after a pause.
     Ramp m_fade;
     Ramp m_volume;            // StreamLoudness::volume, on its way.
+    Ramp m_mono{0.0f};        // The same for StreamLoudness::mono, 1 for mono.
     bool m_waits = false;     // True while it is dry.
     std::uint32_t m_gap = 0;  // The frames it has been, until take_gap().
 };

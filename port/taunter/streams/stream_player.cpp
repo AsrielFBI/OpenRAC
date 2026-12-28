@@ -57,6 +57,7 @@ void StreamPlayer::act(const Action& action, std::int64_t frame) noexcept {
     } else if (const auto* pause = std::get_if<PauseStream>(&action)) {
         if (Stream* const stream = find(pause->stream, pause->slot)) {
             stream->paused = pause->paused;
+            stream->group_paused = pause->group_paused;
             stream->tick = m_sync.tick_now();
         }
     } else if (const auto* hold = std::get_if<HoldMusic>(&action)) {
@@ -161,6 +162,7 @@ void StreamPlayer::reset(std::int64_t frame) noexcept {
     m_group_volumes.fill(kFullVolume);
     m_ducks.fill(Ramp());
     m_music_held = false;
+    m_mono = false;
 }
 
 StreamPlayer::Stream* StreamPlayer::find(std::uint32_t stream, std::size_t slot) noexcept {

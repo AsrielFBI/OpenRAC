@@ -97,6 +97,8 @@ allow	voice	game/common
 allow	game/rac3	game/rac3-pal
 # Deadlocked's built-ins (game/rac4) hook the host C, which lives in rac4-ntsc.
 allow	game/rac4	game/rac4-ntsc
+# Size Matters' built-ins (game/rac5) ask the host C, which lives in rac5-ntsc for both discs.
+allow	game/rac5	game/rac5-ntsc
 
 # Known violations (docs/restructure/PROGRESS.md names the packages).
 # platform -> renderer: the window opens the backend itself, Vulkan or OpenGL; no package yet.

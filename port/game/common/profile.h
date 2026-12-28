@@ -16,6 +16,7 @@
 
 #include <array>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <optional>
@@ -82,6 +83,9 @@ struct GameState {
     // The two defaults are the game's usual view before the first read (assumed).
     float tan_half_fov_x = 0.63f;  // The tangent of half the horizontal field of view.
     float tan_half_fov_y = 0.48f;  // The tangent of half the vertical one.
+    // The game says that the camera cut to another shot since the last picture: nothing moves from
+    // the one to the other. A camera that only looks like a cut is found without it (geometry.h).
+    bool new_shot = false;
 
     // The focal lengths in the view context, in the chip's pixels (+0xC0 and +0xD4, a 32nd of
     // them): 256 / 0.63 and 208 / 0.488 for the frame. 0 when unreadable.
@@ -186,16 +190,25 @@ struct GoldBoltReads {
     std::uint32_t frame_seconds = 0;
 };
 
-// The game's table of the sounds it plays (sound_slots.h): at `address`, `count` slots of `stride` bytes. Each has the
-// sound library's handle at +0x00 and its place, three floats, at +0x20.
+// The game's table of the sounds it plays (sound_slots.h): at `address`, `count` slots of `stride`
+// bytes. What follows the first six says how a slot is laid out, and is the same in most games.
 struct SoundSlots {
     std::uint32_t address = 0;  // The first slot, in game memory.
     std::uint32_t count = 0;    // How many; 0 for a game whose table is not known.
     std::uint32_t stride = 0;   // From one to the next.
-    std::uint32_t flags =
-        0;  // Where a slot keeps its flags, whose bit 0 has it played from the middle.
-    std::uint32_t state = 0;  // And its state, a byte, 1 while the library is asked to start it,
+    std::uint32_t flags = 0;    // Where a slot keeps its flags, a word (`from_middle`...),
+    std::uint32_t state = 0;    // its state, a byte, `starting` while the library is asked for it,
     std::uint32_t definition = 0;  // and the address of what the game knows of the sound.
+
+    std::uint32_t handle = 0x00;        // Where it keeps the sound library's handle,
+    std::uint32_t position = 0x20;      // and its place, three floats.
+    std::uint8_t starting = 1;          // The state of one that the library is asked for.
+    std::uint32_t from_middle = 0x01;   // The flag by which a sound comes from the middle,
+    std::uint32_t placed = 0;           // the one without which it does, 0 for none,
+    std::uint32_t full_volume = 0x10;   // and the one by which it is as loud at any distance.
+    std::uint32_t number = 0x1A;        // Where a definition keeps the sound's number, 16 bits,
+    std::uint32_t kinds = 0x19;         // and a byte of flags, of which
+    std::uint8_t through_walls = 0x02;  // this has it heard through walls; 0 for none.
 };
 
 // Where the game keeps what the effects on the sound want to know of its world (sound_world.h), guest addresses; 0
@@ -205,6 +218,10 @@ struct SoundWorldPlaces {
     std::uint32_t underwater = 0;  // The word that is not 0 while the camera is under water.
     std::uint32_t second_eye =
         0;  // The second player's camera position, three floats, when two share the screen.
+    std::uint32_t grid = 0;  // The word with the level's collision as a grid (level_grid.h).
+    std::optional<float> sea =
+        std::nullopt;    // How high the water is that is everywhere in the level.
+    std::size_t up = 2;  // The axis that points up: 2 for z.
 };
 
 // What one game version tells the host program about its memory.
@@ -476,6 +493,11 @@ public:
         return {-1, -1, -1};
     }
 
+    // Whether the game may show a picture of its world for several ticks (30 pictures a second at 60
+    // ticks): the frames drawn until the next picture then move over all of them, and a tick that
+    // brings no picture is one more of the last one's (frontend/pacing.h, PictureClock).
+    [[nodiscard]] virtual bool pictures_may_last_ticks() const { return false; }
+
     // The split-screen loop draws all views together and can wait another blank without
     // sending a picture. Only that intervening blank continues the same motion.
     [[nodiscard]] virtual bool interpolates_split_screen() const { return false; }
@@ -620,6 +642,10 @@ public:
     // port/game/<game>/draw_distance_ties.tsv; null for a game that lists none.
     [[nodiscard]] virtual const DrawDistanceList* game_distance_ties() const { return nullptr; }
 
+    // Whether the game's world has Y up instead of Z: the freecam and photo mode, whose axes have Z
+    // up, turn its camera into them and back (debug_camera.h).
+    [[nodiscard]] virtual bool up_is_y() const { return false; }
+
     // The value of the game's mode word (openrac_game_mode) while a real-time cutscene plays in a
     // level, which enhanced motion blur takes the cutscene's tuning for; none for a game without
     // one known.
@@ -659,6 +685,12 @@ public:
     // from {inner} away from 0x7F and is full {span} beyond (platform/pad.h's StickDeadZone);
     // {0, 0} for a game without a known one.
     [[nodiscard]] virtual std::array<int, 2> stick_dead_zone() const { return {0, 0}; }
+
+    // The same for the right stick, for a game whose camera reads it with another than its hero
+    // reads the left one.
+    [[nodiscard]] virtual std::array<int, 2> camera_stick_dead_zone() const {
+        return stick_dead_zone();
+    }
 
     // Where the gold bolt preview reads the game's numbers; none for a game without one.
     [[nodiscard]] virtual std::optional<GoldBoltReads> gold_bolt_reads() const {

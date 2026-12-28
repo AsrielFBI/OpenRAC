@@ -340,6 +340,30 @@ void Registry::continue_groups(std::uint32_t mask) {
     send(PauseGroups{.resume = mask});
 }
 
+void Registry::pause(std::uint32_t sound, bool paused) {
+    read_events();
+    const auto it = m_sounds.find(sound);
+
+    // Over, for the game or in the mix.
+    if (it != m_sounds.end() && !it->second.mix_end) {
+        send(PauseSound{sound, paused});
+    }
+}
+
+void Registry::set_register(std::int32_t number, std::int8_t value) {
+    // The library's own check: it has no others.
+    if (number >= 0 && number < kGlobalRegisters) {
+        send(SetRegister{static_cast<std::uint32_t>(number), value});
+    }
+}
+
+void Registry::set_mono(bool mono) {
+    // The game may say it again and again.
+    if (std::exchange(m_mono, mono) != mono) {
+        send(SetMono{mono});
+    }
+}
+
 void Registry::set_reverb(
     std::int32_t type, std::int32_t depth, std::int32_t delay, std::int32_t feedback
 ) {
@@ -558,22 +582,75 @@ bool Registry::save_snapshot(std::span<std::uint8_t> output) {
     return write_snapshot(snapshot(), output);
 }
 
-bool Registry::load_snapshot(
-    std::span<const std::uint8_t> input,
-    const std::function<std::unique_ptr<LoadedBank>(std::span<const std::uint8_t>)>& make_bank
-) {
-    const auto saved = read_snapshot(input);
+bool Registry::load_snapshot(std::span<const std::uint8_t> input, const MakeBank& make_bank) {
+    const std::optional<Snapshot> saved = read_snapshot(input);
 
+    // Not when it is damaged.
     return saved && restore(*saved, make_bank);
 }
 
-bool Registry::restore(
-    const Snapshot& saved,
-    const std::function<std::unique_ptr<LoadedBank>(std::span<const std::uint8_t>)>& make_bank
-) {
+Handles Registry::handles() const {
+    Handles handles{
+        .next_bank = m_next_bank,
+        .next_sound = m_next_sound,
+        .next_stream = 1,
+        .playing = 0,
+        .group_volumes = m_group_volumes,
+        .banks = {},
+    };
+
+    for (const auto& [handle, record] : m_banks) {
+        const std::span<const std::uint8_t> file = record.bank->file();
+
+        handles.banks.push_back({handle, static_cast<std::uint32_t>(file.size()), checksum(file)});
+    }
+
+    return handles;
+}
+
+bool Registry::take_handles(const Handles& handles, const MakeBank& make_bank) {
+    const Handles here = this->handles();
+    Snapshot saved{
+        .next_bank = handles.next_bank,
+        .next_sound = handles.next_sound,
+        .group_volumes = handles.group_volumes,
+        .banks = {},
+    };
+
+    // As a save state of this program would have been with those handles.
+    for (const BankHandle& bank : handles.banks) {
+        const auto same = std::ranges::find_if(here.banks, [&bank](const BankHandle& own) {
+            return own.size == bank.size && own.sum == bank.sum;
+        });
+
+        // The two programs are not at the same place of the game.
+        if (same == here.banks.end()) {
+            return false;
+        }
+
+        saved.banks.push_back({bank.handle, m_banks.at(same->handle).bank->file()});
+    }
+
+    return restore(saved, make_bank);
+}
+
+void Registry::start_afresh() {
+    // Nothing of it can fail.
+    (void)restore(
+        {
+            .next_bank = m_next_bank,
+            .next_sound = m_next_sound,
+            .group_volumes = m_group_volumes,
+            .banks = {},
+        },
+        {}
+    );
+}
+
+bool Registry::restore(const Snapshot& saved, const MakeBank& make_bank) {
     read_events();
 
-    // Damaged, or more than there is room for beside what the mixer still has.
+    // More than there is room for beside what the mixer still has.
     if (saved.banks.size() > kBankSlots || saved.banks.size() > kMostLent - m_lent.size()) {
         return false;
     }
@@ -603,12 +680,17 @@ bool Registry::restore(
     m_next_bank = saved.next_bank;
     m_next_sound = saved.next_sound;
 
-    // The volumes as saved, and the reverb and the duckers as they are now, which a snapshot does not hold.
+    // The volumes as saved; mono, the reverb and the duckers as they are now, which a snapshot does not hold.
     for (std::size_t group = 0; group < kVolumeGroups; ++group) {
         set_group_volume(group, saved.group_volumes[group]);
     }
 
-    // The mixer has none after the Reset, and no ducker.
+    // The mixer is not in mono after the Reset.
+    if (m_mono) {
+        send(SetMono{true});
+    }
+
+    // Nor has it a reverb or a ducker.
     send_reverb(true);
 
     for (std::size_t index = 0; index < kDuckers; ++index) {

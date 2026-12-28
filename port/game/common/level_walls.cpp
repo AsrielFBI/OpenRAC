@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <limits>
 
+#include "game/common/cell_walk.h"
 #include "game/common/guest_read.h"
 
 namespace openrac::host {
@@ -172,41 +173,23 @@ std::optional<float> LevelWalls::first(const renderer::Vec3& from, const rendere
     }
 
     const renderer::Vec3 way = minus(to, from);
-    std::array<int, 3> cell{};
-    std::array<int, 3> step{};
-    std::array<float, 3> next{};   // How far on the way the next cell begins, by axis,
-    std::array<float, 3> width{};  // and how far one is from the next.
+    std::optional<float> found;
 
-    for (std::size_t axis = 0; axis < 3; ++axis) {
-        cell[axis] = static_cast<int>(std::floor(from[axis] / kCell));
-        step[axis] = way[axis] < 0.0f ? -1 : 1;
-        const float edge = static_cast<float>(cell[axis] + (step[axis] > 0 ? 1 : 0)) * kCell;
-        const bool moves = std::abs(way[axis]) > 1e-6f;
+    // A face is listed in every cell it is in, so the first cell with a hit has the nearest, near
+    // enough. No more cells than there are.
+    walk_cells(
+        {.low = {}, .size = {kCell, kCell, kCell}},
+        from,
+        to,
+        kCells * 3,
+        [&](const std::array<int, 3>& cell, float /*until*/) {
+            found = in_cell(cell, from, way);
 
-        next[axis] =
-            moves ? (edge - from[axis]) / way[axis] : std::numeric_limits<float>::infinity();
-        width[axis] = moves ? kCell / std::abs(way[axis]) : std::numeric_limits<float>::infinity();
-    }
-
-    // Cell by cell, no more than there are.
-    for (int n = 0; n < kCells * 3; ++n) {
-        // A face is listed in every cell it is in, so the first cell with a hit has the nearest, near enough.
-        if (const std::optional<float> t = in_cell(cell, from, way)) {
-            return t;
+            return found.has_value();
         }
+    );
 
-        const auto axis = static_cast<std::size_t>(std::ranges::min_element(next) - next.begin());
-
-        // The line ends in this one.
-        if (next[axis] > 1.0f) {
-            break;
-        }
-
-        cell[axis] += step[axis];
-        next[axis] += width[axis];
-    }
-
-    return std::nullopt;
+    return found;
 }
 
 }  // namespace openrac::host

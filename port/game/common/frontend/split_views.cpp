@@ -59,9 +59,12 @@ ViewPixels view_pixels(const std::array<float, 4>& share, int width, int height)
 renderer::Camera view_camera(const SceneFrame& frame, const renderer::FrameView& v, float aspect) {
     host::GameState state = frame.scene.state;
 
-    // A view the game gave a camera of its own is drawn with that camera.
+    // A view the game gave a camera of its own is drawn with that camera, part way from the last
+    // picture's in a frame between the two.
     if (v.has_camera) {
-        const auto eye = frame.scene.split_motion.camera(v, frame.output.alpha);
+        const renderer::FrameViewCamera eye =
+            frame.scene.split_motion.camera(v, frame.output.alpha);
+
         state.camera_position = eye.position;
         state.forward = eye.forward;
         state.left = eye.left;

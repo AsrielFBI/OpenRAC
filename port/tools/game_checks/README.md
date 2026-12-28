@@ -18,6 +18,7 @@ prints and the pictures it draws. Those need the player's disc, so CI does not r
 | `rac4/online.py` | Deadlocked: plays an online match with two or more hidden consoles and a server on this computer, prints how late and how far off each console sees the others, and fails unless everybody is in the match and moves. `--link` puts them on a bad connection. |
 | `rac4/sweep.py` | Deadlocked: starts every level, mission and local match with seeded players who walk, shoot, pause and die, and tables what crashed, hung, grew in memory or showed one colour. `--headless` needs no graphics card. |
 | `rac4/menus.py` | Deadlocked: walks the title, a new game, saving and loading, the pause menu and every page of its options at 4:3, 16:9 and 21:9, and checks each page prints, responds and is the same at every aspect. |
+| `rac5/memory_sums.py` | Size Matters: no run of its own; compares the memory of two runs, blank by blank, from what `OPENRAC_MEMORY_SUMS` wrote. Two computers can play in step only while there is no difference. |
 
 ## The network lab
 

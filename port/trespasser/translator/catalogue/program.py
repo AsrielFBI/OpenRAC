@@ -385,6 +385,17 @@ class Program:
         base = _SECOND_NAME.sub("", symbol)
         return base if base in self.looked_up else None
 
+    def unit_modules(self) -> dict[str, set[int]]:
+        """The relocatable modules that the functions of each unit are in."""
+        modules = getattr(self, "_unit_modules", None)
+        if modules is None:
+            modules = self._unit_modules = {}
+            for name, function in self.functions.items():
+                inside = {overlay for overlay, _ in self.code_places(name) if overlay >= 0} if function.unit else set()
+                if inside:
+                    modules.setdefault(function.unit, set()).update(inside)
+        return modules
+
     def looked_up_number(self, name: str) -> int:
         """Where NAME is in the table of looked-up places."""
         numbers = getattr(self, "_looked_up_numbers", None)

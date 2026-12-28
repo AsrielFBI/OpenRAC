@@ -146,7 +146,7 @@ the player's preferences.
 | Touch controls: Camera speed | `touch_camera` | `100`, `25` to `300` (percent) | How short a push of the finger on the right of the screen, from where it landed, turns the camera at full speed: 200 halves the push. Above 100%, a full sideways swipe also turns the camera faster (rac1, rac2) |
 | Touch controls: Edit layout | `touch_layout` | empty, `GROUP DX DY [SIZE], ...` | How far the player moved each group, in screen heights, and its size if changed (`0.6` to `1.6`, the edit panel's "This button"): `dpad 0.0200 -0.0500 1.20, face ...`. Groups: `stick`, `dpad`, `face`, `l1`, `l2`, `r1`, `r2`, `select`, `start`, `menu`, and the action button slots `arc0` to `arc7`, `left0` to `left2`, `top0`, `top1`, `hint0` to `hint2`. Empty: nothing moved |
 | (the launcher's Detailed logs) | `verbose_log` | `0`, `1` | The detailed log, as `OPENRAC_LOG=verbose` ([DEBUGGING.md](DEBUGGING.md#logs-and-traces)). Written only when on |
-| (the game's own options) | `game_language`, `game_playback`, `game_music_volume`, `game_sound_volume` | the game's values | Options the game keeps in its own memory, which a console forgets at power off: Ratchet & Clank's language and its **Options, Sound** page (the playback mode, and the music and sound volumes, `0` to `1024`). Written as the game changes them, put back at the next start, and kept when a save is loaded ([rac1/host/options.c](../../port/game/rac1/host/options.c)). The language starts the game as the console's setting would (`1` English, `2` French, `3` Spanish, `4` German, `5` Italian). A file may hold any whole number from -1000000 to 1000000; a program without a window keeps none |
+| (the game's own options) | `game_language`, `game_playback`, `game_music_volume`, `game_sound_volume` | the game's values | Options the game keeps in its own memory, which a console forgets at power off: Ratchet & Clank's language and its **Options, Sound** page (the playback mode, and the music and sound volumes, `0` to `1024`). Written as the game changes them, put back at the next start, and kept when a save is loaded ([rac1/host/options.c](../../port/game/rac1/host/options.c)). The language starts the game as the console's setting would (`1` English, `2` French, `3` Spanish, `4` German, `5` Italian). For a game whose disc has languages but whose own menus offer none (Size Matters, NTSC-U) the menu has a row for it, **Game > Language** ([rac5-ntsc/host/options.c](../../port/game/rac5-ntsc/host/options.c)). A file may hold any whole number from -1000000 to 1000000; a program without a window keeps none |
 
 **Weak GPUs.** On an Adreno below 640, a Mali-G below G71, a Mali-T or
 Mali-400, a PowerVR, Intel HD, UHD or Iris graphics, AMD's older integrated
@@ -169,6 +169,11 @@ shown, `OPENRAC_FRAME_COST=N` where a frame's time goes (section 5),
 `OPENRAC_SLOW_FRAME=MS` makes every frame that much slower.
 
 ### Multiplayer settings
+
+`match_server` is the server of the page **Two computers** in the Multiplayer tab, which games have that two computers
+play in step ([Size Matters](../../port/game/rac5-ntsc/docs/MULTIPLAYER.md#starting-a-match)): `HOST` or `HOST:PORT` of a
+hub or a game server. It is written only for a server of the player's own; without it the port asks the hub that online
+play uses. `OPENRAC_SERVER` names another for one run.
 
 The [Multiplayer tab](MATCH_OVERLAYS.md) and the touch drawer share the same settings.
 `game_phrase_0` through `game_phrase_7` hold one line of up to 128 UTF-8 bytes each.

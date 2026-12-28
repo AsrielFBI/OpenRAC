@@ -388,6 +388,7 @@ struct ListDecoder {
         strip.frame_copy = r.frame_copy;
         strip.second_layer = r.second_layer;
         strip.tested = r.tested;
+        strip.projected = r.projected;
         strip.follow = r.follow;
         strip.surface = surface;
         strip.uv_motion = uv_motion;
@@ -418,7 +419,14 @@ struct ListDecoder {
         for (std::uint32_t k = 0; k < r.count; ++k) {
             const renderer::StripVertex& v = recording->strip_vertices[r.first + k];
 
-            decoded.strip_vertices.push_back({v.x, v.y, v.z, v.s, v.t, v.rgba});
+            decoded.strip_vertices.push_back({v.x, v.y, v.z, v.s, v.t, v.rgba, v.q});
+        }
+
+        // Where they were in the last picture, when the recording says so of all its strips.
+        if (recording->strip_previous.size() == recording->strip_vertices.size()) {
+            const auto from = recording->strip_previous.begin() + r.first;
+
+            decoded.strip_previous.insert(decoded.strip_previous.end(), from, from + r.count);
         }
 
         decoded.strips.push_back(strip);
@@ -665,6 +673,10 @@ struct ListDecoder {
     // and the mobys of lists of their own. A strip recorded in a view of a split screen is that
     // player's alone; those before a view's mobys are drawn before them.
     void take_strips() {
+        // A whole world: its vertices are moved once, not each time there is no more room.
+        decoded.strip_vertices.reserve(recording->strip_vertices.size());
+        decoded.strip_previous.reserve(recording->strip_previous.size());
+
         // Each command in call order; a view of a split screen has a world of its own.
         for (const renderer::FrameCommand& c : recording->commands) {
             // The view is the strips' until it ends.

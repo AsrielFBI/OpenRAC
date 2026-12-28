@@ -100,6 +100,10 @@ public:
     // Returns the `n`th in order; `n` is below size().
     [[nodiscard]] Script& operator[](std::size_t n) noexcept { return m_scripts[m_order[n]]; }
 
+    [[nodiscard]] const Script& operator[](std::size_t n) const noexcept {
+        return m_scripts[m_order[n]];
+    }
+
 private:
     // Returns where in the order `handle` is, or would be.
     [[nodiscard]] std::size_t place_of(std::uint32_t handle) const noexcept;

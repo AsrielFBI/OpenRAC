@@ -40,6 +40,7 @@ DATA = {
     "rac2-ntsc": ("build/rac2-data", "build/rac2-levels"),
     "rac3-pal": ("build/rac3-data", "assets/port/rac3/pal"),
     "rac4-ntsc": ("build/rac4-data", "assets/port/rac4/ntsc"),
+    "rac5-ntsc": ("build/rac5-data", None),  # it draws its levels from the disc's own files
 }
 
 
@@ -53,10 +54,12 @@ def main_checkout() -> Path:
         return REPO
 
 
-def default_inputs(game: str) -> tuple[Path, Path]:
+def default_inputs(game: str) -> tuple[Path, Path | None]:
     """The game's data and levels folders: this checkout's when both are there, else the main
-    checkout's."""
+    checkout's. No levels folder for a game that needs none."""
     data, levels = DATA[game]
+    if levels is None:
+        return next((root for root in (REPO, main_checkout()) if (root / data).is_dir()), main_checkout()) / data, None
     for root in (REPO, main_checkout()):
         if (root / data).is_dir() and (root / levels).is_dir():
             return root / data, root / levels
@@ -120,14 +123,16 @@ def run_env(route: routes_mod.Route, out: Path, extra_env: dict | None = None) -
     return env
 
 
-def run_command(game: str, route: routes_mod.Route, exe: Path, data: Path, levels: Path, out: Path,
+def run_command(game: str, route: routes_mod.Route, exe: Path, data: Path, levels: Path | None, out: Path,
                 settings: dict | None = None, extra_args: list[str] | None = None,
                 cards: Path | None = None) -> list[str]:
     """The command line of a route's run in OUT, with OUT's card and settings file made ready."""
     for name in ("trace.jsonl", "reach.json", "coverage.json", "state.json"):
         (out / name).unlink(missing_ok=True)
-    cmd = [str(exe), "--data", str(data), "--levels", str(levels), "--window", "--skip-movies",
+    cmd = [str(exe), "--data", str(data), "--window", "--skip-movies",
            "--settings", str(out / "settings.ini"), "--frames", str(route.max_frames)]
+    if levels is not None:
+        cmd += ["--levels", str(levels)]
     if route.start == "direct":
         cmd += ["--level", str(route.level)]
     if route.card == "empty":
@@ -154,7 +159,7 @@ def run_command(game: str, route: routes_mod.Route, exe: Path, data: Path, level
     return cmd
 
 
-def run_level(game: str, route: routes_mod.Route, exe: Path, data: Path, levels: Path, out: Path,
+def run_level(game: str, route: routes_mod.Route, exe: Path, data: Path, levels: Path | None, out: Path,
               extra_env: dict | None = None, settings: dict | None = None, extra_args: list[str] | None = None,
               cards: Path | None = None) -> dict:
     """extra_args: more of the program's options (an interface run's --interface-run FILE). cards: the
@@ -239,7 +244,7 @@ def run(game: str, levels: list[int] | None, build: Path, out: Path | None = Non
     """Plays a set's routes (the standard level routes by default) whose level is in levels and,
     with only, whose key is listed; env: switches every run gets (OPENRAC_SOFTWARE_GL=1 on a
     machine without a graphics card); settings: settings.ini lines every run starts from."""
-    if game.startswith(("rac3", "rac4")):
+    if game.startswith(("rac3", "rac4", "rac5")):
         # Their presses count window frames: frames between ticks would land them on other game ticks each run.
         settings = {"frame_rate": "original", **(settings or {})}
     exe = game_exe(build, game)
@@ -247,7 +252,7 @@ def run(game: str, levels: list[int] | None, build: Path, out: Path | None = Non
     data = data or d
     level_dir = level_dir or lv
     for p in (data, level_dir):
-        if not p.is_dir():
+        if p is not None and not p.is_dir():
             raise SystemExit(f"no {p}: pass --data and --levels")
     spec = routes_mod.load(routes_file) if routes_file else routes_mod.load()
     standard = route_set in (None, "", "standard")
@@ -261,7 +266,7 @@ def run(game: str, levels: list[int] | None, build: Path, out: Path | None = Non
     out.mkdir(parents=True, exist_ok=True)
     started = time.monotonic()
     meta = {"game": game, "build": str(build), "exe": str(exe.resolve()), "data": str(data),
-            "levels_dir": str(level_dir), "started": datetime.now().isoformat(timespec="seconds"),
+            "levels_dir": str(level_dir) if level_dir else None, "started": datetime.now().isoformat(timespec="seconds"),
             "commit": _commit(build), "set": "standard" if standard else route_set, "levels": {}}
 
     def one(r: routes_mod.Route) -> dict:

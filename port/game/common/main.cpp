@@ -360,6 +360,7 @@ const char* openrac_game_destination_dir(int index) {
 
 struct openrac_online_session openrac_online{};
 int openrac_game_language = 1;
+unsigned openrac_game_languages = 0;
 int openrac_game_no_card = 0;
 int openrac_game_start_level = -1;
 int openrac_game_direct_start = 0;

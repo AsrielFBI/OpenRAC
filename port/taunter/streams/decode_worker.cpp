@@ -6,6 +6,7 @@
 #include "taunter/streams/decode_worker.h"
 
 #include <chrono>
+#include <utility>
 
 namespace openrac::taunter {
 namespace {
@@ -62,6 +63,13 @@ void DecodeWorker::add(Track& track, bool at_once) {
 void DecodeWorker::fill_here() {
     // Ends when every ring is full or its recording at its end.
     while (work(m_here)) {
+    }
+}
+
+void DecodeWorker::hand_over() {
+    // As a new one each; after stop() there is none.
+    for (Track* const track : std::exchange(m_here, {})) {
+        add(*track, false);
     }
 }
 

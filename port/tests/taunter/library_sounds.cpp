@@ -5,6 +5,7 @@
 // stopped, the grains that skip and end, copies that give way, groups paused and turned down, and a bank taken away.
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -240,6 +241,97 @@ void pausing_and_groups() {
     CHECK(!registry.playing(sound) && library.voices() == 0 && library.play() == 0);
 }
 
+// Checks that one sound is paused and goes on alone, and that this lets one go on whose group was paused.
+void one_sound_has_one_pause() {
+    // Both play the same looping tone, so that two are louder than one.
+    const Library library({{.grains = {tone()}, .group = 3}});
+    Registry& registry = library.core->registry;
+    const std::uint32_t first = library.play();
+    const std::uint32_t second = library.play();
+
+    (void)library.heard(8);
+    const float both = library.loudest(8);
+
+    registry.pause(first, true);
+    (void)library.heard(8);
+    const float one = library.loudest(8);
+
+    CHECK(one > 0.0f && one < both * 0.75f);
+    registry.pause_groups(1u << 3);
+    (void)library.heard(8);
+    CHECK(library.loudest(8) == 0.0f);
+    registry.pause(first, false);
+    (void)library.heard(8);
+    CHECK(std::abs(library.loudest(8) - one) < 0.001f);
+    CHECK(registry.playing(first) && registry.playing(second));
+    // One that is over is left alone.
+    registry.stop_all();
+    registry.pause(first, true);
+    (void)library.heard(8);
+    CHECK(library.voices() == 0);
+}
+
+// Checks that a script reads the register that the game sets for all of them.
+void scripts_read_the_global_registers() {
+    // -1 is the first: the tone is skipped unless that is 4.
+    const Library library({{
+        .grains = {
+            control_grain(GrainType::TestRegister, {-1, 1, 4}),
+            tone(),
+            control_grain(GrainType::Stop, {}, 100),
+        },
+    }});
+    Registry& registry = library.core->registry;
+
+    (void)library.play();
+    CHECK(library.loudest(8) == 0.0f);
+    registry.set_register(0, 4);
+    (void)library.play();
+    CHECK(library.loudest(8) > 0.03f);
+    // There are 32.
+    registry.set_register(32, 4);
+    registry.set_register(-1, 4);
+    (void)library.heard(8);
+}
+
+// Checks that in mono a tone has all of its volume on both sides, wherever it is.
+void mono_has_no_pan() {
+    constexpr std::array<std::int16_t, 2> kAll{0x7FFE, 0x7FFE};
+
+    CHECK(
+        both_sides_of(127, 127) == kAll && (both_sides_of(127, 0) == std::array<std::int16_t, 2>{})
+    );
+
+    const Library library({{.grains = {tone()}, .pan = 90}});
+    Registry& registry = library.core->registry;
+    const auto sides = [&library] {
+        (void)library.heard(8);
+        const std::vector<float> mix = library.heard(8);
+        std::array<float, 2> loudest{};
+
+        for (std::size_t n = 0; n < mix.size(); ++n) {
+            loudest[n % 2] = std::max(loudest[n % 2], std::abs(mix[n]));
+        }
+
+        return loudest;
+    };
+
+    (void)library.play();
+    const std::array<float, 2> right = sides();
+
+    CHECK(right[0] < 0.001f && right[1] > 0.03f);
+    registry.stop_all();
+    registry.set_mono(true);
+    (void)library.play();
+    const std::array<float, 2> both = sides();
+
+    CHECK(both[0] == both[1] && std::abs(both[0] - right[1]) < 0.001f);
+    registry.stop_all();
+    registry.set_mono(false);
+    (void)library.play();
+    CHECK(sides()[0] < 0.001f);
+}
+
 // Checks that a pause holds the envelope where it was, in the attack and in the release.
 void pausing_keeps_envelopes() {
     // An attack of 0.2 s and a release of about a third of a second.
@@ -289,6 +381,9 @@ int main() {
     faded_tones_free_their_voices();
     instance_limits();
     pausing_and_groups();
+    one_sound_has_one_pause();
+    scripts_read_the_global_registers();
+    mono_has_no_pan();
     pausing_keeps_envelopes();
 
     return test::result();

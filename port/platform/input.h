@@ -288,9 +288,9 @@ public:
     // False: the keyboard table no longer presses its player's buttons (a mod took the keyboard).
     void set_keyboard_table(bool on) { m_keyboard_table = on; }
 
-    // The game's dead zone on its sticks' axes (pad.h): the sticks are pushed out past it. None by
-    // default.
-    void set_stick_dead_zone(const StickDeadZone& dead_zone) { m_dead_zone = dead_zone; }
+    // The game's dead zones on its sticks' axes (pad.h): the sticks are pushed out past them. None
+    // by default.
+    void set_stick_dead_zones(const StickDeadZones& dead_zones) { m_dead_zones = dead_zones; }
 
     // Whether the cursor is captured now (the frontend sets it: SDL's relative mouse mode).
     void set_captured(bool captured);
@@ -526,7 +526,7 @@ private:
     bool m_typing = false;
     bool m_started_text = false;
     std::vector<std::uint32_t> m_typed;
-    StickDeadZone m_dead_zone;  // the game's own stick dead zone
+    StickDeadZones m_dead_zones;  // the game's own stick dead zones
     // Gathered from the events between two update()s.
     std::array<std::uint8_t, kKeyCount> m_went_down{};
     // Keys held back from the mods' table (m_km) until let go, as m_key_latch holds them back from

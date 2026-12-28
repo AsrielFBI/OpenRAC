@@ -28,6 +28,7 @@
 #include "mod_touch.h"
 #include "mods.h"
 #include "openrac/game_host.h"
+#include "openrac/match_room.h"
 #include "openrac/sound_engine.h"
 #include "options_menu.h"
 #include "polaris/assets/textures/pcsx2_pack.h"
@@ -191,10 +192,41 @@ Item row_choice(int row) {
 // other, 1 side by side.
 constexpr std::string_view kSplitScreen = "game_split_screen";
 
+// The language of a game whose own menus offer none, by the console's numbers from 1 (game_host.h,
+// openrac_game_languages).
+constexpr std::string_view kLanguage = "game_language";
+constexpr std::array<const char*, 6> kLanguages{
+    "", "English", "Français", "Español", "Deutsch", "Italiano"
+};
+
+// Returns the language that is set, one of kLanguages' numbers.
+int game_language() {
+    return std::clamp(
+        settings::game_option(kLanguage, 1), 1, static_cast<int>(kLanguages.size()) - 1
+    );
+}
+
+// Returns the next language after `now` that the game has, up or down by the sign of `by`; `now`
+// where there is none.
+int next_language(int now, int by) {
+    const int step = by < 0 ? -1 : 1;
+
+    // Each language that way.
+    for (int i = now + step; i > 0 && i < static_cast<int>(kLanguages.size()); i += step) {
+        // The game has this one.
+        if ((openrac_game_languages >> static_cast<unsigned>(i) & 1u) != 0) {
+            return i;
+        }
+    }
+
+    return now;
+}
+
 // Why the enhanced graphics cannot be changed now, or nothing when they can.
 const char* enhanced_reason() {
     // A build without the enhanced renderer has no reason to give: its rows are not shown at all.
-    if (!kEnhancedBuilt) {
+    // Neither has a game whose levels are not the window's to draw.
+    if (!kEnhancedBuilt || !draws_levels()) {
         return nullptr;
     }
 
@@ -278,11 +310,18 @@ std::optional<Item> screen_item(Id id, std::uint8_t where) {
         case Id::Msaa:
             return row_choice(kMsaa);
         case Id::Anisotropy:
-            return row_choice(kAnisotropy);
+            it = row_choice(kAnisotropy);
+            // Only the levels' extracted textures have the smaller sizes that it filters between.
+            it.shown = draws_levels();
+            return it;
         case Id::DrawDistance:
-            return row_choice(kDrawDistance);
+            it = row_choice(kDrawDistance);
+            it.shown = draws_levels();
+            return it;
         case Id::ActiveDistance:
-            return row_choice(kActiveDistance);
+            it = row_choice(kActiveDistance);
+            it.shown = draws_levels();
+            return it;
         case Id::LiveMapBackdrop:
             it.shown = openrac_game_front_end && openrac_game_front_end->backdrop_camera;
             it.enabled = set.effects_detail != renderer::render_opt::EffectsDetail::Low;
@@ -582,11 +621,11 @@ std::optional<Item> enhanced_pages_item(Id id, std::uint8_t /*where*/) {
 
             return it;
         case Id::EnhancedAdvanced:
-            it.shown = renderer::enhanced_rendering_available();
+            it.shown = renderer::enhanced_rendering_available() && draws_levels();
             it.on = s.enhanced_settings;
             return it;
         case Id::EnhancedMaterials:
-            it.shown = renderer::enhanced_rendering_available();
+            it.shown = renderer::enhanced_rendering_available() && draws_levels();
             it.on = s.material_settings;
             return it;
         // An entry of another part.
@@ -710,11 +749,22 @@ std::optional<Item> game_item(Id id, std::uint8_t /*where*/) {
             return it;
         case Id::SkipCutscenes:
             it.on = set.skip_cutscenes;
+            // A game without these skips its scenes by itself, and no setting changes that.
+            it.shown = openrac_game_skip_buttons != nullptr || openrac_game_skip != nullptr;
             return it;
         case Id::ExpandedCutscenes:
             it.on = set.expanded_cutscenes;
-            it.shown = set.aspect != settings::Aspect::Standard;
+            it.shown = set.aspect != settings::Aspect::Standard && knows_cutscenes();
             return it;
+        case Id::Language: {
+            const int now = game_language();
+
+            it.shown = openrac_game_languages != 0;
+            it.value = kLanguages[static_cast<std::size_t>(now)];
+            it.can_lower = next_language(now, -1) != now;
+            it.can_raise = next_language(now, 1) != now;
+            return it;
+        }
         case Id::PhotoMode:
             // The menu opened over photo mode ends it.
             if (s.photo.on) {
@@ -791,6 +841,9 @@ std::optional<Item> touch_item(Id id, std::uint8_t /*where*/) {
     switch (id) {
         case Id::KeyboardMouse:
             it.shown = keyboard_mouse_shown();
+            return it;
+        case Id::MatchRoom:
+            it.shown = openrac_game_match_room != nullptr;
             return it;
         case Id::MultiplayerChat:
         case Id::ChatControls:
@@ -1020,6 +1073,7 @@ ItemPart item_part(Id id) {
         case Id::SkipCutscenes:
         case Id::ExpandedCutscenes:
         case Id::PhotoMode:
+        case Id::Language:
         case Id::Quit:
             return &game_item;
         case Id::VolumeEffects:
@@ -1058,6 +1112,7 @@ ItemPart item_part(Id id) {
         case Id::ControlsReset:
             return &controls_item;
         case Id::KeyboardMouse:
+        case Id::MatchRoom:
         case Id::MultiplayerChat:
         case Id::ChatControls:
         case Id::Shortcuts:
@@ -1557,6 +1612,9 @@ std::optional<bool> game_act(Id id, int by) {
         case Id::ExpandedCutscenes:
             change_setting(kExpandedCutscenes, 1);
             return false;
+        case Id::Language:
+            settings::set_game_option(kLanguage, next_language(game_language(), by));
+            return false;
         case Id::PhotoMode:
             // Photo mode starts or ends once the menu closes; it needs the picture free.
             if (s.photo.on) {
@@ -1612,6 +1670,7 @@ std::optional<bool> controls_entry_act(Id id, int by) {
             controls_act(id, by);
             return false;
         case Id::KeyboardMouse:  // its rows (debug/menu_keyboard_mouse.cpp)
+        case Id::MatchRoom:      // its page (debug/menu_match_room.cpp)
         case Id::MultiplayerChat:
         case Id::ChatControls:
         case Id::Shortcuts:      // its panel (debug/menu_controls.cpp)
@@ -1814,6 +1873,7 @@ ActPart act_part(Id id) {
         case Id::SkipCutscenes:
         case Id::ExpandedCutscenes:
         case Id::PhotoMode:
+        case Id::Language:
         case Id::Quit:
             return &game_act;
         case Id::VolumeEffects:
@@ -1851,6 +1911,7 @@ ActPart act_part(Id id) {
         case Id::MenuOpen:
         case Id::ControlsReset:
         case Id::KeyboardMouse:
+        case Id::MatchRoom:
         case Id::MultiplayerChat:
         case Id::ChatControls:
         case Id::Shortcuts:
@@ -2300,7 +2361,9 @@ void draw_entry(Id id, std::uint8_t where) {
             note_entry(id, it, where);
             return;
         case menu::Kind::Panel:
-            if (id == Id::MultiplayerChat || id == Id::ChatControls) {
+            if (id == Id::MatchRoom) {
+                match_room_panel();
+            } else if (id == Id::MultiplayerChat || id == Id::ChatControls) {
                 chat_panel(id == Id::ChatControls);
             } else if (id == Id::SoundEffects) {
                 sound_effects_panel();

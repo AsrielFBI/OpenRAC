@@ -7,7 +7,7 @@ that nobody has to put a compiler's environment together by hand.
 
 GAME is one of the port's games (port/game/<id>/hostgen.json: rac1-pal,
 rac1-ntsc, ...), rac1-pal when none is named, or one whose port is only being
-tried (hostgen.trial.json: rac5-ntsc). The build makes openrac-GAME
+tried (hostgen.trial.json). The build makes openrac-GAME
 for each, and the C++ extractor (openrac-extractor), in port/build/PRESET
 (a CMake preset, "release" by default). The first run configures that
 folder; later runs rebuild only what changed, hostgen included when the

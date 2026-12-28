@@ -200,6 +200,17 @@ int openrac_frame_mobys(gaddr list, int count);
 #define OPENRAC_STRIP_FOG_INVERSE 64u
 /* A textured strip's pixels take its material's alpha test. Without it they are all drawn. */
 #define OPENRAC_STRIP_ALPHA_TEST 128u
+/* The picture is projected on the strip: each vertex's ST is still to be divided by its `q`, at
+ * every pixel. Where `q` is 0 or less the point is behind what projects it, and has the picture's
+ * edge. */
+#define OPENRAC_STRIP_PROJECTED 256u
+/* The strip is of the 2D layer, not of the world: it is drawn where the call puts it among the
+ * quads. `position` is the place on the game's 2D screen in pixels (openrac_frame_screen), and the
+ * depth, from 0 for the farthest to 1, compared with what the world, the strips before and
+ * openrac_frame_fill_depth left. An image of zero bits that is no picture with pixels of its own
+ * names a snapshot (openrac_frame_snapshot), its ST 0, 0 at the top left. Of the flags above only
+ * OPENRAC_STRIP_ALPHA_TEST and OPENRAC_STRIP_PROJECTED go with it. */
+#define OPENRAC_STRIP_SCREEN 512u
 #define OPENRAC_STRIP_MOST_VERTICES 8192u
 
 /* A world effect strip (the seas, liquids and other callback meshes): `count` vertices as one
@@ -208,19 +219,22 @@ int openrac_frame_mobys(gaddr list, int count);
  * OPENRAC_MATERIAL_UNTEXTURED, which a fogged strip may not be). With OPENRAC_STRIP_FOG the F of
  * each vertex is the game's fog line over the view depth: slope per unit, offset, lower and upper
  * bound (another with OPENRAC_STRIP_FOG_INVERSE), towards `fog_colour` (0x00BBGGRR). No GS word
- * anywhere; the arrays are copied by the call. */
+ * anywhere; the arrays are copied by the call. `previous`: where the vertices were in the game's
+ * last picture, for a game that knows; the frames between the two show them on the way. */
 typedef struct openrac_frame_strip_desc {
     uint32_t count;
     const float* position; /* 3 floats per vertex */
     const float* st;       /* 2 floats per vertex */
     const uint32_t* rgba;  /* 1 word per vertex */
+    const float* q;        /* 1 float per vertex, read with OPENRAC_STRIP_PROJECTED alone */
     openrac_material material;
     openrac_game_ui_image image;
     uint32_t flags;
     float fog[4];
     uint32_t fog_colour;
     float cut[16]; /* with OPENRAC_STRIP_GAME_CUT: the matrix the game cuts with, by columns */
-    uint64_t owner; /* For motion within a split view, 0 when unknown. */
+    const float* previous; /* 3 floats per vertex, or NULL: they stay where they are */
+    uint64_t owner;        /* For motion within a split view, 0 when unknown. */
 } openrac_frame_strip_desc;
 
 /* Records the strip at the place of the call (the anchor in effect). 1 when the window takes it;
@@ -331,6 +345,12 @@ void openrac_frame_picture_image(
 void openrac_frame_picture_set(uint32_t id, const uint8_t* rgba, int width, int height);
 /* Keeps the frame drawn so far as port picture `id`. */
 void openrac_frame_snapshot(uint32_t id);
+/* What a picture shows of the one before it, as a trail: from here on port picture `id` is the
+ * frame that was kept as `id` + 1 (openrac_frame_snapshot) in the last of the game's pictures that
+ * the window drew before this one. The window can draw one picture of the game's more than once,
+ * or leave some out. Nothing is drawn of `id` when that frame was kept with another `run`: the
+ * game counts it up when it begins again after a pause. */
+void openrac_frame_previous(uint32_t id, uint32_t run);
 /* The target as drawn so far drawn over itself, as strongly as its alpha says (OPENRAC_UI_MASK):
  * the part `part` (x0, y0, x1, y1, 0 to 1 of the picture) spread over the whole of it, modulated by
  * `rgba`. */

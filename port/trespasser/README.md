@@ -36,6 +36,7 @@ for Jak's pointers. hostgen writes the C against it:
 | a pointer, of any type | a `gaddr`: the 32-bit game address it held on the console |
 | `*p`, `p->f`, `p[i]` | an access to game memory: `GREF(T, addr)`, `((S *)G(p))->f` |
 | pointer arithmetic | scaled by the pointee's size, which is the console's: every record keeps its layout, since its pointers are 4-byte `gaddr`s too |
+| a record's bit-fields | the same, where the console's compiler put them. Windows' layout gives a run of them whole units of their declared types, which moves what follows (Size Matters' camera, by 4 bytes); such a run is written with types whose units end where the console's run does ([bitfields.py](translator/csource/bitfields.py)) |
 | a global (`D_0013E650`, or a named one with its address) | the object at its retail address in game memory |
 | a literal address made a pointer (`*(s32 *)0x1610A8`, `((S *)0x160F08)->f`) | the global a name at that address would be, relocated the same way: in a range the levels move (`relocate`), the loaded level's copy, not the executable's under it |
 | a local whose address is taken, a local array, struct or union | a slot in a frame on the game stack (`GFRAME`), given back when the function returns; an array or record with no machine mode of its own (a `float v[3]`) gets a slot aligned to 16 and rounded up to 16 bytes, as the console's compiler gave it, since the game writes whole quadwords into such locals |
@@ -115,7 +116,9 @@ the port's own headers (`"headers"`), or the value is whatever memory held.
 Loading a constant (`li %0, -1`) is written as that assignment.
 
 `"sources"` names folders, or single files where a decompilation keeps a body in
-another program's folder.
+another program's folder. A C++ file is read only when it is named: its unit is
+the same path with `.c`, and its C is what
+[cxx_c.py](translator/csource/cxx_c.py) makes of it.
 
 ## Functions with no C: C from their assembly
 
@@ -545,6 +548,8 @@ describes every key). What hostgen itself reads:
 | `data_copies` | a table of the level functions whose global does not pair between levels: `function`, `address`. The running copy's own address is read (`openrac_data_in_copy`). With two more columns, `level` and `address`, the C names the global in the wrong level, and that place is used |
 | `data_copies_by_place` | `true`: a `data_copies` row also applies to a global the C names by another release's address, by the address this release has it at; so do the globals of a function with two places in one level |
 | `fallen_results` | `true`: a function with an integer or pointer result whose body ends without a return gives its callers what the EE's `$v0` holds there: the result of the call it ends with, or of the call that its closing `if` tests against zero before the one branch that returns (otherwise the C leaves the result undefined). Up Your Arsenal's certificate readers in the multiplayer (func_L39_004FAA68) return only on an error, and their callers read the length that is left; the report's `results_fallen` lists them |
+| `file_statics` | `true`: a file's own `static` with an initializer that no symbol table places (newlib's `static const char blanks[]`, fdlibm's tables) gets game memory of the port's, with the C's values, as a function's own `static` has it: one variable for the functions of its file; a constant one that is a number is that number, whatever address the symbols have for its name. Without it a function that names one is left to its assembly. Not for a game whose assembly the port still translates and that shares such a variable with the C: the assembly uses the console's |
+| `locals_from_zero` | `true`: a local that the C reads before it sets it is 0, whatever compiler and system built the game: `-ftrivial-auto-var-init=zero` ([Games.cmake](../cmake/Games.cmake)) for the host's stack, a cleared frame (`GFRAME`, [guest.h](../runtime/include/openrac/guest.h)) for the game's. On the console it is what an earlier call left. Two computers that play in step need the same |
 | `quad_registers` | `true`: a call with the EE's registers (`openrac_guest_call_regs`: a folded callee, a computed address, a cast to another prototype) keeps all 128 bits of a vector passed or given back by value, its upper half in `openrac_guest_hi_args` and `openrac_guest_hi_result`; the functions that take or give one go by their thunk on every platform. Without it such a vector loses z and w: Deadlocked's hover drone aims with func_L01_0064F680's |
 | `unpassed_registers` | `true`: an argument a call to a K&R function leaves out is the register the caller left there, its own argument in that position, as for a prototyped callee (Calls, above), not 0. Clang refuses such a call, so [clangast.py](translator/csource/clangast.py) fills the missing arguments with `openrac_hostgen_unset()`, which [lower.py](translator/lower/lower.py) drops when this is on and writes as 0 otherwise. Up Your Arsenal's func_003ABB30 calls `func_003AB3F0()` to hand it its own three arguments. A call through a computed address of a K&R type (`void (*)()`) hands on the caller's own arguments the same way (`openrac_guest_call_regs`), since the function reached is known only at run time: the front end's page dispatchers (func_003E73D0 to func_003E7470) call a page's callback `fn()` with the page still in `$a0`, and the pages' updates take it (without it, backing out of LOAD GAME wrote through a host address's low word and crashed) |
 | `records_by_address` | `true`: a record of more than eight bytes passed by value goes by its address, as the EE's ABI (EABI) has it, and the function that takes it makes a copy ([program.py](translator/catalogue/program.py) `by_address`) |
@@ -720,6 +725,7 @@ translated for each module by itself.
 | `"modules"` | |
 |---|---|
 | `names` | the folder of the port's two tables: `functions.tsv`, each function's places, a check of the names of its C and where those go that do not go where they are spelled; `data.tsv`, the places of each datum that several modules use |
+| `release` | for a second release of the game, read from the same decompilation: `tables`, the decompilation's folder with that release's places (`bodies.tsv`, and `addresses.tsv`, which says where each stretch of a module went), and `symbols`, the port's table of the executable's names there. The names of the C state the first release's offsets, and go where those things went |
 | `programs` | for each module its `overlay`, the `folder` of its units (`modules/levels/<folder>/<offset>.c`), its `file` on the disc and its `base`, where the game loads it. The first modules give their names to what several have |
 
 The bodies are the rows of the decompilation's `config/levels/bodies.tsv`. A function whose C cannot be read is
@@ -738,9 +744,12 @@ tables, and stops when a source has other names than they were written for. Afte
 with the folder of objects that its level gate leaves:
 
 ```sh
-python3 port/trespasser/translator/match/module_names.py --game port/game/rac5-ntsc/hostgen.trial.json \
+python3 port/trespasser/translator/match/module_names.py --game port/game/rac5-ntsc/hostgen.json \
     --source <rac5-sm-decomp> --objects <the gate's output folder> --image <the disc image>
 ```
+
+Another release's port is written from the first one's by [release_carry_rac5.py](translator/match/release_carry_rac5.py),
+which runs this too ([rac5-pal](../game/rac5-pal/README.md)).
 
 ## Files
 
@@ -752,10 +761,11 @@ python3 port/trespasser/translator/match/module_names.py --game port/game/rac5-n
 | [ctype.py](translator/csource/ctype.py) | C types as Clang prints them, parsed and printed back for the host |
 | [program.py](translator/catalogue/program.py) | what the whole program defines: signatures, addresses, typedefs |
 | [lower.py](translator/lower/lower.py) | the translation of one unit |
+| [bitfields.py](translator/csource/bitfields.py) | the types a record's bit-fields are written with, so that Windows places them as the console |
 | [asm.py](translator/disc/asm.py), [asmc.py](translator/mips/asmc.py) | reading the decompilation's assembly, and C from it for the functions with no C |
 | [retail.py](translator/disc/retail.py), [test_retail.py](tests/test_retail.py) | the same instructions from the retail program (the disc image, or the executable and level dumps) |
 | [derived.py](translator/catalogue/derived.py), [test_derived.py](tests/test_derived.py) | the names a decompilation's build derives: which table is read, and the port's copy written again |
-| [release.py](translator/catalogue/release.py), [release_rac1.py](translator/match/release_rac1.py), [release_carry.py](translator/match/release_carry.py), [release_rac3.py](translator/match/release_rac3.py), [test_release.py](tests/test_release.py) | another release's names for the primary's (the release view), its port tables carried (rac1, rac2), and rac3-ntsc's table |
+| [release.py](translator/catalogue/release.py), [release_rac1.py](translator/match/release_rac1.py), [release_carry.py](translator/match/release_carry.py), [release_rac3.py](translator/match/release_rac3.py), [release_carry_rac5.py](translator/match/release_carry_rac5.py), [test_release.py](tests/test_release.py) | another release's names for the primary's (the release view), its port tables carried (rac1, rac2, rac5), and rac3-ntsc's table |
 | [modules.py](translator/catalogue/modules.py), [shared_modules.py](translator/catalogue/shared_modules.py), [module_names.py](translator/match/module_names.py), [cxx_c.py](translator/csource/cxx_c.py), [test_modules.py](tests/test_modules.py) | levels that are relocatable modules: their C with one name for each thing, the tables of where the names go, and their C++ sources as C |
 | [no_c.py](translator/checks/no_c.py), [test_no_c.py](tests/test_no_c.py) | which functions with no C need C: each game's `no_c.tsv` |
 | [data_refs.py](translator/links/data_refs.py) | the places the disc's data holds a function's address: each game's `data_refs.tsv`, for data_guard |

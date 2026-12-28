@@ -434,6 +434,11 @@ static inline int openrac_roster_row(const struct openrac_chat_member* player, i
  * 3 Spanish, 4 German, 5 Italian. */
 extern int openrac_game_language;
 
+/* The languages that are on the disc of a game whose own menus offer none: a bit for each, 1 << its
+ * number above. The port's menu then has a row for them, which only sets "game_language" below; the
+ * game's host C takes it from there. 0, as it starts, for every other game. */
+extern unsigned openrac_game_languages;
+
 /* An option the game keeps in its own memory, which a console forgets at power off (rac1: the
  * language and the Sound page), remembered between runs in the port's settings (key game_*): its
  * value, or `fallback` while none is remembered; and remember one (the file is written when it
@@ -451,6 +456,11 @@ const char* openrac_game_quick_phrase(int id, const char* text);
  * the renderer has, pump input, keep the frame rate. Returns the field the
  * console would report (0 or 1, alternating). */
 int openrac_game_vsync(void);
+
+/* About how long it takes from now until a picture that the game draws now is on the screen, in
+ * nanoseconds: for a game whose own movie player chooses the picture by the sound
+ * (openrac_movie_sound_heard). 0 without a window. */
+int64_t openrac_game_picture_delay_ns(void);
 
 /* Nonzero: from here on each tick mixes its own sound, and the player's device plays that. What the game
  * asks the sound engine is then answered alike in every game played in step (rac4's campaign online),
@@ -1692,6 +1702,14 @@ extern int openrac_game_no_card;
  * the addresses in rac1_version.h); without a call they are lib/mc.c's own. */
 void openrac_game_mc_state(gaddr command, gaddr result);
 
+/* Answers of the console's card driver (the disc's MCMAN.IRX) that lib/mc.c gives only to a game whose
+ * host C asks for them at start-up. sceMcGetInfo's first answer about a card is -1, "another card than the
+ * last time", and 0 from then on, and without a card it is below -10; sceMcGetDir answers -4, "not found",
+ * for a folder that is not there, not a listing of no entries, and lists a folder by name. Size Matters shows
+ * its card as missing until it has the first, takes a port without a card for a card that fails, one with no
+ * save for a damaged one, and knows the three files of its save by their places in the listing. */
+void openrac_game_mc_strict(void);
+
 /* The card filter (lib/mc.c says how it works): what the game's writes to its saves do while a
  * party plays: 0 reach the card, 1 are dropped, 2 go to the card folder `folder`, into the slot
  * openrac_game_card_slot named (-1: the game's). The game is told they worked. 0 for a mode or
@@ -1737,6 +1755,10 @@ int openrac_game_player_input(int port, char* name, int size);
 /* Opens the port's menu at its Multiplayer tab, as the player's menu button would: the game waits,
  * and an online match goes on. Nothing happens without a window or while the menu is open. */
 void openrac_game_multiplayer_menu(void);
+
+/* Whether a controller is `port`'s player's (0 or 1) now, also while they play on the keyboard beside
+ * it. For a game that tells its player when one is pulled out. 0 without a window. */
+int openrac_game_controller(int port);
 
 /* The game's own text entry is up (an on-screen keyboard): nonzero, the player's keyboard types
  * into it (each frame it is up), and no longer presses the pad; zero, it is the pad's again. Off

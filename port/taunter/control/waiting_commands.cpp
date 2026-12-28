@@ -80,6 +80,11 @@ std::uint32_t sound_of(const Action& action) {
         return place->handle;
     }
 
+    // And a pause of its own.
+    if (const auto* pause = std::get_if<PauseSound>(&action)) {
+        return pause->handle;
+    }
+
     const auto* stop = std::get_if<StopSound>(&action);
 
     return stop != nullptr ? stop->handle : 0;
@@ -100,6 +105,12 @@ std::uint32_t stream_of(const Action& action) {
     );
 }
 
+// Whether `action` pauses one sound or one stream, or lets it go on.
+bool pauses_one(const Action& action) {
+    return std::holds_alternative<PauseSound>(action)
+           || std::holds_alternative<PauseStream>(action);
+}
+
 // Whether `later` sets the very thing `first` does, so that it can take its place.
 bool same_target(const Action& first, const Action& later) {
     // A glide after the reverb was set moves on from there; the other way round the set rules.
@@ -117,14 +128,20 @@ bool same_target(const Action& first, const Action& later) {
         return volume->group == std::get_if<SetGroupVolume>(&later)->group;
     }
 
+    // So is a register's value.
+    if (const auto* number = std::get_if<SetRegister>(&first)) {
+        return number->number == std::get_if<SetRegister>(&later)->number;
+    }
+
     // So is a ducker.
     if (const auto* ducker = std::get_if<SetDucker>(&first)) {
         return ducker->index == std::get_if<SetDucker>(&later)->index;
     }
 
-    // A second change, or a second stop, of the same sound.
+    // A second change, a second stop, or a second pause, of the same sound.
     if (std::holds_alternative<SetSound>(first) || std::holds_alternative<StopSound>(first)
-        || std::holds_alternative<SetHeard>(first) || std::holds_alternative<PlaceSound>(first)) {
+        || std::holds_alternative<SetHeard>(first) || std::holds_alternative<PlaceSound>(first)
+        || std::holds_alternative<PauseSound>(first)) {
         return sound_of(first) == sound_of(later);
     }
 
@@ -171,6 +188,10 @@ void WaitingCommands::add(const Command& command) {
             return std::holds_alternative<LockStream>(a)
                    || std::holds_alternative<UnlockStreams>(a);
         });
+    } else if (pauses_one(action)) {
+        // The last word on it counts, and in its order: a pause of its group may have come in between.
+        drop([&action](const Action& a) { return same_target(a, action); });
+        join_pauses();
     } else if (replace(action)) {
         return;
     }
@@ -298,9 +319,10 @@ void WaitingCommands::join_pauses() {
     // Each run of pauses with no play in between ends up in its first one; the others are emptied,
     // and dropped below.
     for (Command& c : m_commands) {
-        // A pause is for the sounds there are, so one before a play and one after differ.
+        // A pause is for the sounds there are, so one before a play and one after differ; and so they do about one
+        // that is paused, or goes on, by itself.
         if (std::holds_alternative<PlaySound>(c.action)
-            || std::holds_alternative<PlayStream>(c.action)) {
+            || std::holds_alternative<PlayStream>(c.action) || pauses_one(c.action)) {
             last = nullptr;
             continue;
         }

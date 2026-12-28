@@ -45,6 +45,7 @@
 #include "game/common/frontend/step_glide.h"
 #include "mods.h"
 #include "openrac/game_host.h"
+#include "openrac/match_room.h"
 #include "platform/input.h"
 #include "platform/shortcut_keys.h"
 #include "polaris/backends/vulkan/vk.h"
@@ -1200,7 +1201,7 @@ bool visible() {
 }
 
 bool online_match() {
-    return openrac_online.active && openrac_online.match;
+    return (openrac_online.active && openrac_online.match) || openrac_match_room_busy() != 0;
 }
 
 bool takes_input() {

@@ -137,6 +137,12 @@ void apply_sound_settings();
 // Renders one tick's samples and drops them, with OPENRAC_AUDIO_TICKED and a window (audio_ticked).
 void audio_tick();
 
+// The sound of a game that two computers play in step (openrac/in_step.h): while `on` it moves on by
+// one tick's samples at each sound_tick_in_step, and the device takes them from a queue; after that
+// the device asks for it again. The device is opened anew each time.
+void sound_in_step(bool on);
+void sound_tick_in_step();
+
 #ifdef OPENRAC_FRONTEND
 // Every way out runs this (at exit, or in leave): the output's thread stops before the globals it
 // renders from go (its callback ran on into their destruction, a crash at quit).

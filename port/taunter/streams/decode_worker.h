@@ -43,6 +43,8 @@ public:
     // Fills the ring of every recording given at once, as the thread does for the others. For a run
     // that repeats, before each mix.
     void fill_here();
+    // Has the thread go on with those given at once: nobody calls fill_here() any more.
+    void hand_over();
     // Has the lines that wait in the log written soon: by the thread, or, after stop(), here. Once a tick.
     void look_at_log();
     // Ends the thread and waits for it: called before the program takes the disc away. Again does

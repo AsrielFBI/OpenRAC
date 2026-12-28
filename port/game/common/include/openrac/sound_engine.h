@@ -55,9 +55,16 @@ void openrac_sound_set_ducker(
 );
 void openrac_sound_stop(uint32_t sound);
 void openrac_sound_stop_all(void);
-void openrac_sound_set_master_volume(int32_t group, int32_t volume);
-/* Deadlocked's snd_SetPlaybackMode. Mode 1 plays both sides in mono. */
+/* Pauses or continues one sound or stream, whoever paused it: a sound that is continued plays,
+ * though its group was paused (snd_PauseSound, snd_ContinueSound). */
+void openrac_sound_pause(uint32_t sound, int paused);
+/* A register that every sound's script can read (snd_SetSFXGlobalReg): 0 to 31, a signed byte. */
+void openrac_sound_set_global_register(int32_t number, int32_t value);
+/* snd_SetPlaybackMode: 1 is mono, both sides alike, for the sounds and the streams; 0 (for a
+ * surround decoder) and 2 (stereo) place them by their pans, as at the start. Only for the games
+ * whose library is the third (rac4's and rac5's): it changes nothing in the others. */
 void openrac_sound_set_playback_mode(int32_t mode);
+void openrac_sound_set_master_volume(int32_t group, int32_t volume);
 /* Ends the sounds and streams of the groups in `mask` (command 0x61). */
 void openrac_sound_stop_groups(uint32_t mask);
 void openrac_sound_pause_groups(uint32_t mask);
@@ -189,6 +196,28 @@ uint32_t openrac_sound_mod_play(int sound, float volume, float pitch, int loop);
 int openrac_sound_mod_set(uint32_t voice, float volume, float pitch);
 void openrac_sound_mod_stop(uint32_t voice);
 
+/* The sound of a movie that the game's own player decodes (Size Matters' Bink), for the game's
+ * thread: the engine's sound of movies (taunter/api/engine.h, MovieSound), which the port's player
+ * uses too. The five calls are those a movie player makes: begin, push as it decodes, ask what is
+ * heard to choose the picture, stop. It has the player's volume for movies. */
+
+/* Begins a movie: what is left of the one before is not heard any more. */
+void openrac_movie_sound_begin(void);
+/* Adds the movie's next `frames` frames, interleaved stereo at 48 kHz. Returns how many there
+ * was room for: a third of a second when all of it is free. */
+size_t openrac_movie_sound_push(const int16_t* interleaved, size_t frames);
+/* The frames pushed and not mixed yet; a movie that lets them run out has a gap. In a program that
+ * nobody hears there is never room for more. */
+size_t openrac_movie_sound_queued(void);
+/* Which second of the movie's sound is heard `ahead_ns` from now, when a picture chosen now is on
+ * the screen (openrac_game_picture_delay_ns); it never goes back. In a run whose ticks make the
+ * sound (OPENRAC_AUDIO_TICKED) it is what they have made. Below 0 when nothing plays the sound, or
+ * the game is not run at its own pace (OPENRAC_UNCAPPED): the picture then keeps the game's
+ * time. */
+double openrac_movie_sound_heard(int64_t ahead_ns);
+/* Ends it: what was pushed fades out at once. */
+void openrac_movie_sound_stop(void);
+
 /* Nonzero: a stream's file is read before openrac_stream_play returns, not on a thread of its own,
  * so it is ready at the same tick on every run (OPENRAC_AUDIO_TICKED, main.cpp). */
 void openrac_stream_read_at_once(int at_once);
@@ -203,11 +232,19 @@ size_t openrac_sound_snapshot_size(void);
 int openrac_sound_snapshot_save(void* output, size_t capacity);
 int openrac_sound_snapshot_load(const void* input, size_t size);
 
-/* Two programs that play one game in step (rac4's campaign online) must give the game the same answers
- * about its sounds. `save` writes the handles in use and the next ones, with a checksum of each loaded
- * bank; `load` gives this program's own banks those handles. Both programs load it, the one that saved it
- * too: it stops every sound and stream. `save` returns the size, 0 when `capacity` is too small (4 KB
- * hold the banks of any level); `load` -1, with nothing changed, when a bank is not loaded here. */
+/* Nonzero: the game is played in step with another computer (openrac/in_step.h, whose program calls
+ * this with the output closed). Its ticks render the sound, openrac_sound_render_float on the
+ * game's thread, and no answer to the game goes by the time; streams are read as they start. The
+ * sound moves on however long a tick took, and while the port's menu is open, as it does on the
+ * other computer. Said before the first bank is loaded, it begins in both programs alike. */
+void openrac_sound_in_step(int in_step);
+/* Two programs that play one game in step (rac4's campaign online, a match of rac5) must give the
+ * game the same answers about its sounds. `save` writes the handles in use and the next ones, with a
+ * checksum of each loaded bank and, while the ticks render the sound, one of what plays: the same
+ * bytes in two programs mean the same answers. `load` gives this program's own banks those handles.
+ * Both programs load it, the one that saved it too: it stops every sound and stream. `save` returns
+ * the size, 0 when `capacity` is too small (4 KB hold the banks of any level); `load` -1, with
+ * nothing changed, when a bank is not loaded here. */
 size_t openrac_sound_handles_save(void* output, size_t capacity);
 int openrac_sound_handles_load(const void* input, size_t size);
 

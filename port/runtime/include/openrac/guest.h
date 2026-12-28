@@ -198,11 +198,23 @@ static inline void openrac_guest_frame_end(gaddr* saved) {
     openrac_guest_sp = *saved;
 }
 
+/* A frame for GFRAME. A game whose locals begin at 0 (hostgen.json "locals_from_zero") gets it
+ * cleared: what an earlier call left there can differ between two computers. */
+static inline gaddr openrac_guest_new_frame(uint32_t size) {
+    const gaddr frame = openrac_guest_frame(size);
+
+#ifdef OPENRAC_LOCALS_FROM_ZERO
+    memset(openrac_guest_base + frame, 0, size);
+#endif
+
+    return frame;
+}
+
 /* Declares `name`, the address of a frame of `size` bytes, given back when the enclosing block
  * ends, by whatever path. */
 #define GFRAME(name, size)                                                                         \
     gaddr name##_saved_sp __attribute__((cleanup(openrac_guest_frame_end))) = openrac_guest_sp;    \
-    const gaddr name = openrac_guest_frame(size)
+    const gaddr name = openrac_guest_new_frame(size)
 
 /* The slot an aggregate local gets in such a frame, as the console's compiler
  * (GCC 2.95 for the R5900) gives it: a local with no machine mode of its own

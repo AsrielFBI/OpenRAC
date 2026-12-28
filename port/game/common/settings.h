@@ -470,6 +470,9 @@ struct Settings {
     // The on-screen pad's camera speed in percent, and where the player moved its groups.
     int touch_camera = 100;
     std::string touch_layout;
+    // The server for matches with another computer (debug/menu_match_room.cpp), HOST or HOST:PORT;
+    // empty: the one online play uses by default.
+    std::string match_server;
     bool verbose_log =
         false;  // the detailed log (as OPENRAC_LOG=verbose): level loads, pad changes, callers
     // Options the game keeps in its own memory, which a console forgets at power off (keys

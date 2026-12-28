@@ -6,6 +6,7 @@
 #include "taunter/control/movie_feed.h"
 
 #include <algorithm>
+#include <limits>
 
 namespace openrac::taunter {
 namespace {
@@ -68,9 +69,25 @@ std::optional<double> MovieFeed::heard_frame(std::int64_t time_ns) const {
     return std::nullopt;
 }
 
-double MovieFeed::heard(std::int64_t ahead_ns) {
+double MovieFeed::frame_heard(std::int64_t ahead_ns) {
+    // Nothing here goes by the time: the ticks of a run that repeats mix, and the time of day is not to be in
+    // what they are told.
+    if (m_link.clock.load(std::memory_order_acquire) == nullptr && !m_timeline.running()) {
+        return std::numeric_limits<double>::infinity();
+    }
+
     const std::int64_t now = m_timeline.time_ns();
     std::optional<double> word = heard_frame(now);
+
+    // No device: by the timer, which the mixer goes by then.
+    if (!word && m_timeline.running()) {
+        word = static_cast<double>(m_timeline.leaving());
+    }
+
+    return m_delay.frame_at(now, word) + static_cast<double>(ahead_ns) * kFramesPerNs;
+}
+
+double MovieFeed::heard(std::int64_t ahead_ns) {
     MovieMark mark;
 
     // What the mixer has said since.
@@ -78,12 +95,7 @@ double MovieFeed::heard(std::int64_t ahead_ns) {
         m_marks.push_back(mark);
     }
 
-    // No device: by the timer, which the mixer goes by then.
-    if (!word && m_timeline.running()) {
-        word = static_cast<double>(m_timeline.leaving());
-    }
-
-    const double frame = m_delay.frame_at(now, word) + static_cast<double>(ahead_ns) * kFramesPerNs;
+    const double frame = frame_heard(ahead_ns);
 
     // Those before the one that is heard are not needed again.
     while (m_marks.size() > 1 && static_cast<double>(m_marks[1].frame) <= frame) {

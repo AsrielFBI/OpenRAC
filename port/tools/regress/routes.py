@@ -39,7 +39,7 @@ BUTTONS = {
     "triangle": 0x1000, "circle": 0x2000, "cross": 0x4000, "square": 0x8000,
 }
 
-GAMES = ("rac1-pal", "rac1-ntsc", "rac1-pal1", "rac1-jp", "rac2-ntsc", "rac3-pal", "rac4-ntsc")
+GAMES = ("rac1-pal", "rac1-ntsc", "rac1-pal1", "rac1-jp", "rac2-ntsc", "rac3-pal", "rac4-ntsc", "rac5-ntsc")
 LEVELS = range(19)
 # Going Commando's programs on the disc (level 30, the Insomniac Museum, has not been seen to run
 # its own code yet) and its routes, a file of their own beside rac1's.
@@ -53,6 +53,9 @@ ROUTES_RAC3 = HERE / "routes_rac3.json"
 # to 54, need more players than a route has) and its routes.
 RAC4_LEVELS = (1, 2, 4, 5, 6, 7, 8, 10, 11, 13, 14, 15)
 ROUTES_RAC4 = HERE / "routes_rac4.json"
+# Size Matters' levels (20 is the menu before the maps for two players) and its routes.
+RAC5_LEVELS = (*range(1, 11), *range(15, 20), *range(21, 25))
+ROUTES_RAC5 = HERE / "routes_rac5.json"
 
 # What a step can do besides pressing (a set's routes): each becomes words of game memory written
 # from control, at the version's addresses (routes.json "addresses").
@@ -161,6 +164,8 @@ def levels_of(game: str) -> tuple | range:
         return RAC3_LEVELS
     if game == "rac4-ntsc":
         return RAC4_LEVELS
+    if game == "rac5-ntsc":
+        return RAC5_LEVELS
     return RAC2_LEVELS if game == "rac2-ntsc" else LEVELS
 
 
@@ -168,7 +173,8 @@ def load(path: Path = ROUTES) -> dict:
     """The routes file; the default one with the later games' sets and addresses beside rac1's."""
     data = json.loads(Path(path).read_text())
     if Path(path) == ROUTES:
-        for game, file in (("rac2-ntsc", ROUTES_RAC2), ("rac3-pal", ROUTES_RAC3), ("rac4-ntsc", ROUTES_RAC4)):
+        for game, file in (("rac2-ntsc", ROUTES_RAC2), ("rac3-pal", ROUTES_RAC3), ("rac4-ntsc", ROUTES_RAC4),
+                           ("rac5-ntsc", ROUTES_RAC5)):
             own = json.loads(file.read_text())
             data["sets"].update(own["sets"])
             data["addresses"][game] = own["addresses"][game]

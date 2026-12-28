@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
 //
-// Lines through a level's walls (game/common/level_walls.h) and what the effects on the sound are told of the world
-// (game/common/sound_world.h), on a small room made up in the games' own layout.
+// Lines through a level's walls (game/common/level_walls.h, level_grid.h) and what the effects on
+// the sound are told of the world (game/common/sound_world.h), on a small room made up in the
+// games' own layouts.
 
 #include <algorithm>
 #include <array>
@@ -15,6 +16,7 @@
 #include <span>
 #include <vector>
 
+#include "game/common/level_grid.h"
 #include "game/common/level_walls.h"
 #include "game/common/sound_slots.h"
 #include "game/common/sound_world.h"
@@ -166,6 +168,102 @@ std::vector<std::uint8_t> level(std::span<const Face> faces) {
     return ram;
 }
 
+// Returns the plane through `point` with `normal` for its side, made one long.
+std::array<float, 4> plane(const Vec3& normal, const Vec3& point) {
+    const float length = std::sqrt(renderer::dot(normal, normal));
+    const Vec3 side{normal[0] / length, normal[1] / length, normal[2] / length};
+
+    return {side[0], side[1], side[2], -renderer::dot(side, point)};
+}
+
+// Returns a memory with a grid of `faces` between -40 and 60 along each axis, its cells 5, 10 and 5
+// wide, each face listed in every cell its corners span. A quad is two triangles in it.
+std::vector<std::uint8_t> grid(std::span<const Face> faces) {
+    constexpr std::array<int, 3> kCount{20, 10, 20};
+    constexpr Vec3 kSize{5.0f, 10.0f, 5.0f};
+    constexpr float kLow = -40.0f;
+    constexpr std::uint32_t kFaces = kTree + 0x100;
+    constexpr std::uint32_t kInCell = kTree + 0x4000;
+    constexpr std::uint32_t kLists = kTree + 0x8000;
+    std::vector<std::uint8_t> ram(0x200000);
+    std::vector<std::vector<std::uint16_t>> cells(20 * 10 * 20);
+    std::uint16_t made = 0;
+
+    put(ram, kRoot, kTree);
+    put(ram, kTree + 0x0C, kFaces);
+    put(ram, kTree + 0x10, kInCell);
+    put(ram, kTree + 0x14, kLists);
+    put(ram, kTree + 0x1C, kCount);
+    put(ram, kTree + 0x28, kSize);
+    put(ram, kTree + 0x34, Vec3{kLow, kLow, kLow});
+
+    const auto add = [&](const std::array<Vec3, 3>& corners, std::uint16_t kinds) {
+        const auto way = [](const Vec3& from, const Vec3& to) {
+            return Vec3{to[0] - from[0], to[1] - from[1], to[2] - from[2]};
+        };
+        const Vec3 normal =
+            renderer::cross(way(corners[0], corners[1]), way(corners[0], corners[2]));
+        const std::uint32_t at = kFaces + made * 0x4Cu;
+        std::array<int, 3> low{};
+        std::array<int, 3> high{};
+
+        put(ram, at + 0x08, plane(normal, corners[0]));
+        put(ram, at + 0x48, kinds);
+
+        for (std::size_t c = 0; c < 3; ++c) {
+            const Vec3 along = way(corners[c], corners[(c + 1) % 3]);
+
+            put(ram,
+                at + 0x18 + static_cast<std::uint32_t>(c) * 0x10,
+                plane(renderer::cross(along, normal), corners[c]));
+        }
+
+        for (std::size_t axis = 0; axis < 3; ++axis) {
+            const auto [least, most] =
+                std::minmax({corners[0][axis], corners[1][axis], corners[2][axis]});
+
+            low[axis] = static_cast<int>((least - kLow) / kSize[axis]);
+            high[axis] = static_cast<int>((most - kLow) / kSize[axis]);
+        }
+
+        for (int z = low[2]; z <= high[2]; ++z) {
+            for (int y = low[1]; y <= high[1]; ++y) {
+                for (int x = low[0]; x <= high[0]; ++x) {
+                    cells[static_cast<std::size_t>((z * kCount[1] + y) * kCount[0] + x)].push_back(
+                        made
+                    );
+                }
+            }
+        }
+
+        ++made;
+    };
+
+    for (const Face& face : faces) {
+        add({face.corners[0], face.corners[1], face.corners[2]}, face.type);
+
+        if (face.corners.size() == 4) {
+            add({face.corners[0], face.corners[2], face.corners[3]}, face.type);
+        }
+    }
+
+    std::uint32_t list = kTree + 0x10000;
+
+    for (std::size_t n = 0; n < cells.size(); ++n) {
+        const auto cell = static_cast<std::uint32_t>(n);
+
+        put(ram, kInCell + cell * 2, static_cast<std::uint16_t>(cells[n].size()));
+        put(ram, kLists + cell * 4, list);
+
+        for (const std::uint16_t face : cells[n]) {
+            put(ram, list, face);
+            list += 2;
+        }
+    }
+
+    return ram;
+}
+
 // Returns a box's six sides between `low` and `high`, of `type`.
 std::vector<Face> box(const Vec3& low, const Vec3& high, std::uint8_t type = 0) {
     std::vector<Face> faces;
@@ -218,6 +316,84 @@ void lines() {
 
     CHECK(!LevelWalls(open, kRoot).first(middle, {51.0f, 31.0f, 28.0f}));
     CHECK(!LevelWalls(ram, 0).there() && !LevelWalls({}, kRoot).there());
+}
+
+// The same in a grid, below 0 too, with the kinds that are no wall, and what is behind a nearer
+// face.
+void grid_lines() {
+    const std::vector<std::uint8_t> ram = grid(box({-9.0f, -9.0f, -9.0f}, {11.0f, 11.0f, 5.0f}));
+    const LevelGrid level_grid(ram, kRoot);
+    const Vec3 middle{1.0f, 1.0f, -2.0f};
+    const auto near = [](const std::optional<float>& t, float wanted) {
+        return t && std::abs(*t - wanted) < 0.01f;
+    };
+
+    CHECK(level_grid.there());
+    CHECK(near(level_grid.first(middle, {21.0f, 1.0f, -2.0f}), 0.5f));
+    CHECK(near(level_grid.first({21.0f, 1.0f, -2.0f}, middle), 0.5f));
+    CHECK(near(level_grid.first(middle, {1.0f, -19.0f, -2.0f}), 0.5f));
+    CHECK(near(level_grid.first(middle, {21.0f, 21.0f, -2.0f}), 0.5f));
+    CHECK(!level_grid.first(middle, {10.0f, 9.0f, 4.0f}));
+    // From and to outside of it, through both walls: the nearer one counts.
+    CHECK(near(level_grid.first({-60.0f, 1.0f, -2.0f}, {40.0f, 1.0f, -2.0f}), 0.51f));
+    CHECK(!level_grid.first({-60.0f, 50.0f, -2.0f}, {90.0f, 50.0f, -2.0f}));
+    CHECK(!level_grid.first(middle, {std::numeric_limits<float>::quiet_NaN(), 0.0f, 0.0f}));
+    CHECK(!LevelGrid(ram, 0).there() && !LevelGrid({}, kRoot).there());
+
+    // Something else than a grid.
+    std::vector<std::uint8_t> other = ram;
+
+    put(other, kTree + 0x1C, -1);
+    CHECK(!LevelGrid(other, kRoot).there());
+
+    // A water lets sound through, and one the camera goes through does too.
+    for (const std::uint8_t kinds : {std::uint8_t{0x08}, std::uint8_t{0x10}}) {
+        const std::vector<std::uint8_t> open =
+            grid(box({-9.0f, -9.0f, -9.0f}, {11.0f, 11.0f, 5.0f}, kinds));
+
+        CHECK(!LevelGrid(open, kRoot).first(middle, {21.0f, 1.0f, -2.0f}));
+        CHECK(LevelGrid(open, kRoot).water_first(middle, {1.0f, 41.0f, -2.0f}) == (kinds == 0x08));
+    }
+
+    CHECK(!level_grid.water_first(middle, {1.0f, 41.0f, -2.0f}));
+}
+
+// A world with y up: its roof, its water, and one player in it or above.
+void grid_world() {
+    std::vector<Face> faces = box({-9.0f, -9.0f, -9.0f}, {11.0f, 11.0f, 11.0f});
+    const auto look = [](std::span<const Face> made, const Vec3& at, std::optional<float> sea) {
+        const std::vector<std::uint8_t> ram = grid(made);
+        const std::array<Vec3, 1> ear{at};
+        HeardWorld world;
+
+        for (int tick = 0; tick < 13; ++tick) {
+            world.begin(ram, {.grid = kRoot, .sea = sea, .up = 1}, ear, 1.0f / 60.0f);
+            world.look_around();
+        }
+
+        return world.world();
+    };
+
+    CHECK(look(faces, {1.0f, 1.0f, 1.0f}, {}).closed == 1.0f);
+    CHECK(!look(faces, {1.0f, 1.0f, 1.0f}, {}).underwater);
+
+    // Without the side at the top of y, which is the fourth, there is no roof.
+    faces.erase(faces.begin() + 3);
+    CHECK(look(faces, {1.0f, 1.0f, 1.0f}, {}).closed < 0.5f);
+
+    // A pool in it, 4 deep.
+    faces.push_back(
+        {.corners =
+             {{-9.0f, -5.0f, -9.0f},
+              {-9.0f, -5.0f, 11.0f},
+              {11.0f, -5.0f, 11.0f},
+              {11.0f, -5.0f, -9.0f}},
+         .type = 0x08}
+    );
+    CHECK(look(faces, {1.0f, -6.0f, 1.0f}, {}).underwater);
+    CHECK(!look(faces, {1.0f, -4.0f, 1.0f}, {}).underwater);
+    CHECK(look(faces, {30.0f, -4.0f, 1.0f}, -3.0f).underwater);
+    CHECK(!look(faces, {30.0f, -2.0f, 1.0f}, -3.0f).underwater);
 }
 
 // What the effects are told: walls before a sound, no more lines than there may be, the nearest player.
@@ -369,14 +545,67 @@ void starting_sounds() {
     CHECK(!find_starting_sound(ram, slots, state, 7, taken));
 }
 
+// A table that is laid out otherwise: a sound with a place has a flag for it, and the handle, the
+// state and the number are elsewhere.
+void other_slots() {
+    const SoundSlots slots{
+        .address = 0x1000,
+        .count = 4,
+        .stride = 0x58,
+        .flags = 0x20,
+        .state = 0x00,
+        .definition = 0x04,
+        .handle = 0x08,
+        .position = 0x24,
+        .starting = 2,
+        .from_middle = 0,
+        .placed = 0x01,
+        .full_volume = 0x10000,
+        .number = 0x2C,
+        .through_walls = 0,
+    };
+    std::vector<std::uint8_t> ram(0x2000);
+    const GameState state;
+
+    // Free, playing with a place, playing without one, and asked for.
+    for (std::uint32_t n = 1; n < 4; ++n) {
+        const std::uint32_t slot = slots.address + n * slots.stride;
+
+        put(ram, slot, n == 3 ? 2u : 3u);
+        put(ram, slot + 0x04, 0x1800u);
+        put(ram, slot + 0x08, n == 3 ? 0xFFFFFFFFu : 0x100u + n);
+        put(ram, slot + 0x20, n == 2 ? 0x100u : n == 3 ? 0x10001u : 0x101u);
+        put(ram, slot + 0x24, Vec3{static_cast<float>(n), 2.0f, 3.0f});
+    }
+
+    put(ram, 0x1800 + 0x2C, 7);
+    // What the others keep there would say that it goes through walls.
+    put<std::uint8_t>(ram, 0x1800 + 0x19, 0xFF);
+
+    std::vector<HeardSound> sounds;
+    std::vector<std::uint32_t> taken;
+
+    read_heard_sounds(ram, slots, state, sounds);
+    CHECK(sounds.size() == 1 && sounds[0].handle == 0x101u && !sounds[0].through_walls);
+    CHECK(sounds[0].position == (Vec3{1.0f, 2.0f, 3.0f}));
+
+    const std::optional<HeardSound> asked = find_starting_sound(ram, slots, state, 7, taken);
+
+    CHECK(asked && asked->position[0] == 3.0f && asked->through_walls);
+    CHECK(!find_starting_sound(ram, slots, state, 7, taken));
+}
+
 }  // namespace
 
 int main() {
     lines();
+    grid_lines();
+    grid_world();
     walls_before_sounds();
     rooms();
     blasts();
     starting_sounds();
+    other_slots();
 
     return 0;
 }

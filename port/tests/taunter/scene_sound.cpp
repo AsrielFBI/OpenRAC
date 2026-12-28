@@ -143,7 +143,14 @@ void test_the_video_rates() {
     using openrac::program::video_rate;
 
     for (const char* const game : {
-             "rac1-ntsc", "rac1-pal", "rac1-pal1", "rac1-jp", "rac2-ntsc", "rac2-ntsc2", "rac3-ntsc"
+             "rac1-ntsc",
+             "rac1-pal",
+             "rac1-pal1",
+             "rac1-jp",
+             "rac2-ntsc",
+             "rac2-ntsc2",
+             "rac3-ntsc",
+             "rac5-ntsc",
          }) {
         CHECK(std::abs(video_rate(game, 60) - 59.94) < 0.001);
     }

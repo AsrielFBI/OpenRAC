@@ -60,6 +60,7 @@ the window scales them to the target's pixels.
 | `openrac_frame_picture_image(const openrac_game_ui_image*, rect, rgba, blend)` | a full-screen or large picture straight from the game's own data (menu backgrounds, loading pictures, the multiplayer menus' city pictures): decoded once per content into a normal texture, no GS image transfer |
 | `openrac_frame_picture_set(id, const uint8_t* rgba, w, h)` | gives the port picture `id` RGBA pixels the host decoded itself (a movie frame, a picture host C assembled from tiles); the window keeps it until set again |
 | `openrac_frame_snapshot(id)` | keeps the frame drawn so far as picture `id` (pause tiles, Holostar's frame-textured sprite) |
+| `openrac_frame_previous(id, run)` | from here on picture `id` is the frame kept as `id` + 1 in the last of the game's pictures that the window drew before this one, for a trail (Size Matters' flights): once a picture, however often the window draws it or leaves one out; nothing when that frame was kept with another `run` |
 | `openrac_frame_zoom(part, rgba)` | the target drawn over itself by its own alpha: a part of it spread over the whole, tinted (Up Your Arsenal's screen warps, whose mask is a quad with `OPENRAC_UI_MASK`) |
 | `openrac_frame_target_begin(id, w, h)` / `_end()` | draws into the off-screen panel `id` (a port id, never a GS block) until `_end` |
 | `openrac_frame_scissor(rect)` | cuts what follows to `rect` (NULL: the whole target) |
@@ -178,7 +179,18 @@ profiles say `world_in_commands`): its strips are taken in the order of their ca
 `openrac_frame_view_begin` and `openrac_frame_view_end` is drawn in that view only.
 `OPENRAC_STRIP_FOG_INVERSE` is fog by an offset and a slope over the depth, worked out at every pixel.
 `OPENRAC_STRIP_ALPHA_TEST` applies a textured strip's alpha test; without it every pixel is drawn, as the
-strips of the other games are.
+strips of the other games are. `OPENRAC_STRIP_PROJECTED` projects the image on the strip: each vertex
+has a `q` that its ST are divided by, at every pixel (a shadow on uneven ground).
+`OPENRAC_STRIP_SCREEN` makes it a strip of the 2D layer (`FrameOp::ScreenStrip`): its vertices are on the
+2D screen with a depth, and the 2D's painter draws it in its place among the quads, tested against
+the depth that is there. A model in a menu is drawn so, over a rectangle of
+`openrac_frame_fill_depth` that clears the depth, and so is a distortion of the picture, whose image
+is a snapshot.
+
+A strip's `previous` says where its vertices were in the game's last picture. A frame drawn between the
+two shows them on the way (`frontend/picture_motion.h`), unless the camera cut to another shot. Without
+it they stay where they are, as the strips of the other games do. A game that shows a picture for several
+ticks says so in its profile (`pictures_may_last_ticks`): the frames then go over all of them.
 
 Every strip of the first three games is recorded where the game draws it. Each game has one or two routines that
 send a strip; `rac1/host/strips.c`, `rac2/host/strips.c` and `rac3-pal/host/render.c` wrap them. What a
@@ -268,9 +280,10 @@ A recording with no anchors, or a frame with no chain at all, is drawn in call o
 `DirectState` (`polaris/features/direct/direct_draw.h`) is that state plus the textures and targets. `UiItem`s
 are drawn from their own state (the usual 2D blend, no depth, the image's texture or its distance
 field for glyphs); a snapshot is a draw of no vertices that copies the target as drawn so far into
-the picture's texture. A plain fill neither tests nor writes depth. A depth fill's value is `z /
-(2^bits - 1)` in the pass's clip range, so a rectangle at the game's own Z meets the world's depth
-exactly; a depth clear writes the far value (0, clip -1 in the 2D pass).
+the picture's texture, and the frame before is one that swaps two of them. A plain fill neither
+tests nor writes depth. A depth fill's value is `z / (2^bits - 1)` in the pass's clip range, so a
+rectangle at the game's own Z meets the world's depth exactly; a depth clear writes the far value
+(0, clip -1 in the 2D pass).
 
 Images: `openrac_frame_ui_item` and `openrac_frame_picture_image` resolve the game image on the game
 thread through `frontend::recorder::set_image_resolver` (the 2D layer's content-hash cache,

@@ -757,6 +757,11 @@ int player_input(int port, std::string& name) {
     return static_cast<int>(input);
 }
 
+bool has_controller(int port) {
+    // With no window open no controller is read.
+    return g && g->input.controller(port) != nullptr;
+}
+
 void set_typing(bool on) {
     // With no window open there is no keyboard to type with.
     if (g) {

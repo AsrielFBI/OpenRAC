@@ -92,13 +92,21 @@ std::array<std::int16_t, 2> sides_of(
 
 // The third library rounds after each multiplication, before placing the tone on the pan curve.
 std::array<std::int16_t, 2> separate_sides(
-    int asked, int own, int lfo, const Place& tone, bool mono
+    int asked, int own, int lfo, const Place& tone, bool mono, bool squares_every
 ) noexcept {
+    int waves = std::clamp(127 + lfo, 0, 127);
+    int wanted = std::clamp(asked, 0, kFullVolume) * 127 >> 10;
+
+    if (squares_every) {
+        waves = waves * waves / 127;
+        wanted = wanted * wanted / 127;
+    }
+
     int volume = own * own / 127 * 258;
 
     volume = volume * (tone.volume * tone.volume / 127) / 127;
-    volume = volume * std::clamp(127 + lfo, 0, 127) / 127;
-    volume = std::min(volume * (std::clamp(asked, 0, kFullVolume) * 127 >> 10) / 127, 0x7FFE);
+    volume = volume * waves / 127;
+    volume = std::min(volume * wanted / 127, 0x7FFE);
 
     if (mono) {
         const auto whole = static_cast<std::int16_t>(volume);
@@ -121,6 +129,12 @@ std::array<float, 2> pan_gains(int pan) noexcept {
     const auto sides = scaled_sides(kCurveTop, pan, true);
 
     return {static_cast<float>(sides[0]) / kCurveTop, static_cast<float>(sides[1]) / kCurveTop};
+}
+
+std::array<std::int16_t, 2> both_sides_of(int sound_volume, int tone_volume) noexcept {
+    const auto side = static_cast<std::int16_t>(258 * sound_volume * tone_volume / 127);
+
+    return {side, side};
 }
 
 std::array<float, 2> gains_of(

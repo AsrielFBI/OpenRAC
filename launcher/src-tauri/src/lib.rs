@@ -2897,6 +2897,7 @@ fn game_pictures(id: &str) -> Option<openrac_launcher_core::steam::Art<'static>>
         "rac2" => Some(pictures!("rac2")),
         "rac3" => Some(pictures!("rac3")),
         "rac4" => Some(pictures!("rac4")),
+        "rac5" => Some(pictures!("rac5")),
         _ => None,
     }
 }

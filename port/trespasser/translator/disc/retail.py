@@ -36,6 +36,7 @@ import json
 import multiprocessing
 import struct
 import sys
+from collections.abc import Callable
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
@@ -256,12 +257,29 @@ class Retail:
             parts[k] = Part(part.name, part.base, bytes(data), part.code)
         return left
 
+    @property
+    def high(self) -> int:
+        """Where the executable's own memory starts again, above every level's program: a game can load its levels
+        below the executable (Size Matters). The end of memory for the others."""
+        ends = [p.base + len(p.data) for parts in self.levels.values() for p in parts]
+        start = min((p.base for p in self.exe), default=0)
+        return start if ends and start >= max(ends) else RAM[1]
+
+    def home_of(self) -> Callable[[int, int], int]:
+        """home_of()(program, address): whose memory ADDRESS is while PROGRAM is loaded, PROGRAM's or the
+        executable's (-1): below `low` and from `high` on. Past the end of memory nothing is the executable's:
+        a word of data can look like a call there."""
+        low, high = self.low, self.high
+        return lambda program, address: -1 if address < low or high <= address < RAM[1] else program
+
     def program(self, level: int) -> list[Part]:
         """Everything in game memory while program `level` (-1 the executable) is loaded."""
         if level < 0:
             return self.exe
+        high = self.high
         out = [Part(p.name, p.base, p.data[:max(0, self.low - p.base)], p.code) for p in self.exe
                if p.base < self.low]
+        out += [p for p in self.exe if p.base >= high]
         return out + self.levels.get(level, [])
 
     def code_parts(self, home: int) -> list[Part]:
@@ -286,6 +304,7 @@ class Retail:
     def _called_both(self, homes: list[int]) -> dict[bool, set[tuple[int, int]]]:
         """called's answers, without and with the j's targets."""
         calls, jumps = set(), set()
+        home_of = self.home_of()
         for home in homes:
             parts = self.code_parts(home)
             in_code = lambda t: any(q.holds(t) for q in parts) or any(q.holds(t) for q in self.code_parts(-1))
@@ -309,8 +328,7 @@ class Retail:
                         if not in_code(t):
                             t = None
                     if t is not None:
-                        # Below `low` is the executable's code whatever program is loaded.
-                        into.add((home if t >= self.low else -1, t))
+                        into.add((home_of(home, t), t))
         return {False: calls, True: calls | jumps}
 
     def word(self, level: int, addr: int) -> int | None:

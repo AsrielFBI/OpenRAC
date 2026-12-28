@@ -104,6 +104,7 @@ pub mod save_edit_rac4;
 mod save_sections;
 pub mod save_transfer;
 pub mod saves;
+pub mod saves_rac5;
 pub mod session;
 pub mod shortcut;
 pub mod social;

@@ -50,8 +50,6 @@ public:
 
     void set_heard(std::uint32_t /*sound*/, std::int32_t /*volume*/) override {}
 
-    void set_mono(bool /*mono*/) override {}
-
     void set_group_volume(std::int32_t group, std::int32_t volume) override {
         volumes[static_cast<std::size_t>(group)] = volume;
     }
@@ -59,6 +57,12 @@ public:
     void pause_groups(std::uint32_t /*mask*/) override {}
 
     void continue_groups(std::uint32_t /*mask*/) override {}
+
+    void pause(std::uint32_t /*sound*/, bool /*paused*/) override {}
+
+    void set_register(std::int32_t /*number*/, std::int8_t /*value*/) override {}
+
+    void set_mono(bool /*mono*/) override {}
 
     void set_reverb(
         std::int32_t /*type*/,
@@ -104,6 +108,8 @@ public:
     std::size_t states(std::span<StreamState> /*states*/) override { return 0; }
 
     void read_at_once(bool /*at_once*/) override {}
+
+    [[nodiscard]] bool reads_at_once() const override { return false; }
 
     void stop_readers() override {}
 };

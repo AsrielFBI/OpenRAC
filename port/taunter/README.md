@@ -69,7 +69,8 @@ uses the formats, the end of the mix (`mix/master.h`), the output and the menu's
 | `control/waiting_commands.h` | `WaitingCommands`: what a full lane keeps on the sender's side, bounded by what there is |
 | `control/loaded_bank.h` | `LoadedBank`: a bank as the game loaded it, its samples decoded |
 | `control/bank_loader.h` | `BankLoader`: loads banks from memory or the disc, with the packs' sounds; and says what recording is at a sector |
-| `control/snapshot.h` | the sound's part of a save state and the handles shared in Deadlocked co-op |
+| `control/snapshot.h` | the sound's part of a save state, written and read |
+| `control/handles.h` | what two programs that play one game in step agree on: the handles the game holds and gets next |
 | `control/lent_objects.h` | `LentObjects`, `ObjectSlot`: the big things the mixer uses, made and freed on the game thread |
 | `control/spsc_queue.h` | `SpscQueue`: the queue between two threads under both, which never waits |
 | `sequencer/sequencer.h` | `Sequencer`: does the commands about bank sounds, runs their scripts at 240 ticks a second, tells the voices what to play |
@@ -79,8 +80,8 @@ uses the formats, the end of the mix (`mix/master.h`), the output and the menu's
 | `sequencer/library.h` | `Library`: what the scripts share (registers, random numbers, group volumes), and what a script does to its voices; `Family`, what it can do to other sounds, which the `Sequencer` does |
 | `sequencer/voices.h` | `Voices`, what a mixer's voices can be told, and `VoiceTable`, whose each one is |
 | `sequencer/duckers.h` | `Duckers`: the library's own ducking, four duckers, 60 steps a second, for sounds and recordings |
-| `sequencer/library_rules.h` | `LibraryRules`: how loud each version of the console's library plays recordings, movies and a sound in the middle |
-| `sequencer/volume.h`, `sequencer/random.h` | the library's volumes, pans and random numbers. Deadlocked squares the sound, tone and group volumes separately and keeps the requested volume linear |
+| `sequencer/library_rules.h` | `LibraryRules`: how loud each version of the console's library plays recordings, movies and a sound in the middle; a movie that another driver plays (`GameSound::library_movies`) has none of it |
+| `sequencer/volume.h`, `sequencer/random.h` | the library's volumes, pans and random numbers. The third version squares the sound, tone and group volumes separately and keeps the requested volume linear |
 | `dsp/sample.h`, `dsp/envelope.h`, `dsp/voice.h` | `Sample`, a sound decoded whole; `Envelope`, a tone's loudness over time; `Voice`, which plays the one through the other |
 | `dsp/resampler.h` | `Resampler`: how a sample is read between its frames and at any speed: Clean (a sinc over 32 frames) and Original (the console's, `dsp/console_weights.h`) |
 | `dsp/stretch.h` | `Stretch`: a sound slower or faster at its own pitch: it repeats beats of a voice, or leaves some out |
@@ -104,7 +105,7 @@ uses the formats, the end of the mix (`mix/master.h`), the output and the menu's
 | `output/device.h` | `Device`: one playback device, by miniaudio, by SDL3 on iOS, or a test's; `FrameSource`, what it asks for frames |
 | `output/output_core.h`, `output/ring.h` | `OutputCore`: all the output does but its threads: the ring and its size, a device that is late, silent, lost or another, a timer while there is none |
 | `output/output.h` | `Output`: the same with its two threads, the mixer's and the one that opens devices |
-| `output/tick_feed.h` | `TickFeed`: sound that a game's ticks mixed, for a device with a clock of its own (co-op online) |
+| `output/tick_feed.h` | `TickFeed`: sound that a game's ticks mixed, for a device with a clock of its own (a game in step): some hundredths of a second between the two, played a little faster or slower to hold them together |
 | `output/clock.h` | `HeardClock`: which frame leaves the speaker now, from what a device says; `SmoothClock` under it |
 | `output/latency.h` | how each system is asked for a device's delay: `latency_windows.cpp`, `_apple`, `_linux`, `_android` |
 | `mix/float_mode.h` | `AudioFloatMode`: how the audio threads count, held by their owner |
@@ -132,7 +133,16 @@ library hands them on), loads banks, plays sounds, sets volumes and the reverb; 
 passes the sounds the game batched. The game window's output pulls the mix through `make_engine`'s
 `Engine::render`, and `Master` does the rest: the player's volume, the voice chat, the limiters. Music
 and speech (VAG streams) are read ahead in pieces by one worker, a loop queued behind its intro; a
-movie's sound, the menu's and the mods' go through the engine too. Not yet: reverb on streams.
+movie's sound, the menu's and the mods' go through the engine too. A movie's comes from the port's own
+player (`program/movie.cpp`) or, by `openrac_movie_sound_push`, from a game that decodes its movies itself
+(Size Matters' Bink). Not yet: reverb on streams.
+
+A game that two computers play in step ([in_step.h](../game/common/include/openrac/in_step.h)) goes by what it is told
+of its sounds, so both have to be told the same at the same tick. `Engine::go_in_step` has it as in a run that
+repeats: the game's ticks render the sound, no clock is asked, and the output, on a clock of its own, takes it from
+the `TickFeed`. `save_handles` and `load_handles` give both programs the same numbers for their banks and what comes
+next. Deadlocked's campaign online has the same by `openrac_game_sound_by_ticks`: there each vertical blank mixes all
+that the output would, and the device plays that from the `TickFeed`.
 
 ## Effects
 
@@ -249,7 +259,8 @@ to (`tests/taunter/record.h`): every answer to the last bit, the loudness of eac
 - `taunter_duckers`: the library's ducking step by step, for every group, bank sounds and recordings; pause, hold, save
   state, two at once; the mix is the same bit for bit without one.
 - `taunter_library_sounds`: on banks built by the test, through the whole core: volume and pan, a tone keyed on a voice
-  and released, register and skipping grains, instance limits, pausing, group volumes, unloading.
+  and released, register and skipping grains, the registers all scripts read, instance limits, pausing
+  groups and one sound alone, group volumes, mono, unloading.
 - `taunter_sound_replacements`: the sounds packs replace and the keys, with the same answers as
   `extractor/test_audio.py`; a new sample as a voice plays it; what is left alone.
 - `taunter_ui_sounds`: the menu sounds' soft starts, quiet peaks and short ends, and a held arrow's
@@ -311,6 +322,9 @@ to (`tests/taunter/record.h`): every answer to the last bit, the loudness of eac
   voice that has ended does not look at its bank again.
 - `taunter_buses`: the port's sounds and the game's never take each other's voices, each bus has its
   share, a volume group goes on its bus, and an owner that is late changes no other's sound.
+- `taunter_handles`: what two programs in step agree on comes back, and each way it can be damaged is refused.
+- `taunter_tick_feed`: what a game's ticks mixed reaches a device whole, also when the two clocks differ a little; a
+  hitch is silence without a click, and of too much the newest is kept.
 - `taunter_snapshot`: a save state's sound comes back, and each way it can be damaged is refused.
 - `taunter_contract`: the whole engine through the games' contract, with the guard on its mixer thread's part
   (`tests/taunter/watched_engine.cpp`); `taunter_sound_engine_watched` is `sound_engine` with it.
@@ -321,7 +335,7 @@ to (`tests/taunter/record.h`): every answer to the last bit, the loudness of eac
 Two tests of `port/game/common` use it: `snd_client` checks the native request client's
 engine/callback ordering, synchronous waits, 64-bit callback arguments and dropping pending
 callbacks on a program reset, without a game or device; `sound_engine` checks the VAG streams of
-the game's sound engine on a disc made by the test.
+the game's sound engine on a disc made by the test, and a movie's sound in a run whose ticks make it.
 
 ## Further reading
 

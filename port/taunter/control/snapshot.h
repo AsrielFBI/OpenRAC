@@ -40,13 +40,4 @@ bool write_snapshot(const Snapshot& snapshot, std::span<std::uint8_t> output);
 // or no snapshot. The banks' files are not looked into.
 std::optional<Snapshot> read_snapshot(std::span<const std::uint8_t> input);
 
-// The co-op message carries no bank data. Only the loaded banks on this machine can supply it.
-std::size_t write_handles(
-    const Snapshot& snapshot, std::uint32_t next_stream, std::span<std::uint8_t> output
-);
-
-std::optional<Snapshot> read_handles(
-    std::span<const std::uint8_t> input, const Snapshot& local, std::uint32_t& next_stream
-);
-
 }  // namespace openrac::taunter

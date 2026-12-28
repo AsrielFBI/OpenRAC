@@ -90,7 +90,8 @@ struct SoundView {
     host::SoundWorldPlaces world;  // The world (sound_world.h).
 };
 
-// Reads it from the game's main memory `ram`; without a window there is none.
+// Reads it from the game's main memory `ram`; without a window there is none, and while the game
+// shows no world, only its camera.
 SoundView sound_view(std::span<const std::uint8_t> ram);
 // Returns whether two players share the screen.
 bool split_screen();
@@ -186,6 +187,7 @@ void picture_image(
 void picture_set(std::uint32_t id, const std::uint8_t* rgba, int width, int height);
 // Keeps the frame drawn so far as port picture `id`.
 void snapshot(std::uint32_t id);
+void previous(std::uint32_t id, std::uint32_t run);
 // Draws what follows into off-screen panel `id`, `width` by `height` of the game's 2D pixels, until
 // target_end.
 void target_begin(std::uint32_t id, int width, int height, std::uint32_t block);
@@ -311,8 +313,8 @@ void set_tick(
     std::chrono::duration<double> late = std::chrono::duration<double>(0.0),
     std::chrono::duration<double> work = std::chrono::duration<double>(0.0)
 );
-// Returns whether the window interpolates. At the Original frame rate it never does. At
-// exactly the tick rate, it only does when a split picture spans two ticks.
+// Returns whether the window interpolates. At the Original frame rate it never does. At exactly the
+// tick rate, it only does while a picture lasts several ticks (PictureClock, SplitClock).
 bool interpolating();
 
 // Returns how long after a tick's end its picture is on the screen, about, for the sound to be in step with
@@ -416,6 +418,8 @@ void set_local_players(int count);
 // What `port`'s player plays with now, numbered as openrac_game_player_input answers, and in
 // `name` their controller's name, empty for another input. 0 (nothing) while no window is open.
 int player_input(int port, std::string& name);
+// Whether a controller is `port`'s player's (openrac_game_controller). False while no window is open.
+bool has_controller(int port);
 
 // With the player's responsive_controls setting, reads the pads again before the game's next tick
 // runs (the end of program::end_game_tick, after its wait): the tick reads the sticks and buttons
@@ -503,7 +507,18 @@ bool keep_picture();
 // and the tick is counted as a window frame. False once the run's frames are done.
 bool keep_undrawn();
 
-// The renderer can draw Enhanced graphics (Vulkan, an enhanced build). Classic needs nothing more.
+// A tick between two on which the game drew that is no frame of the run (program/undrawn_ticks.h):
+// a picture that lasts several ticks (GameProfile::pictures_may_last_ticks) goes on moving in it.
+void hold_picture();
+
+// The window draws the game's levels from their extracted files (GameProfile::has_levels). A game
+// that hands its world over finished has nothing for the draw distance, the far things' motion, the
+// anisotropic filter and the enhanced graphics to work on.
+bool draws_levels();
+// The window can tell when a cutscene plays (GameProfile::cutscene_mode), to frame it.
+bool knows_cutscenes();
+// The renderer can draw Enhanced graphics (Vulkan, an enhanced build) and the window draws the
+// game's levels. Classic needs nothing more.
 bool enhanced_graphics_available();
 // The current level's lighting is prepared (validated, uploaded probes): bounced light and the
 // presets and options that need it can be used.

@@ -225,9 +225,9 @@ public:
     bool take_menu_press();
 
     // Adds what the fingers hold to `pad`: buttons pressed, the left stick's axes and the camera's
-    // (the right stick) replacing the pad's while they are held, past the game's `dead_zone`
+    // (the right stick) replacing the pad's while they are held, past the game's `dead_zones`
     // (pad.h).
-    void apply(Pad& pad, const StickDeadZone& dead_zone = {}) const;
+    void apply(Pad& pad, const StickDeadZones& dead_zones = {}) const;
 
     // Hidden at first; shown once the screen has been touched, until another device is used
     // (hide()) or no finger has touched it for kIdleHideMs (idle()).

@@ -17,6 +17,8 @@ the console does, and the lock goes by that: where V is 59.94 a recording has it
 | `rac2-ntsc2` (v2.00) | 60 | 59.94, to check | disc not scanned |
 | `rac2-pal` | 50 | 50 | blocks of 80 ticks are 1.6 s |
 | `rac3-ntsc` | 60 | 59.94 | blocks of 96 ticks |
+| `rac5-ntsc` | 60 | 59.94, to check | 3,242 recordings at 44,100 Hz and 28 at 48,000, none at 44,056; made for this one console mode |
+| `rac5-pal` | 50 | 50, to check | the same recordings; its scenes run at 25 steps a second |
 | `rac3-pal` | 60 | 60 | 80 PAL frames spread over 96 ticks are 1.6 s |
 
 What depends on `V`: the scene lock alone (T4.4), which turns ticks run into seconds of recording. The

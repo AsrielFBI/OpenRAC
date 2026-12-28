@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
 //
-// The buttons of Up Your Arsenal and Deadlocked on foot: their camera settings other than third
-// person move the shoulder buttons' jobs. Both games' on-screen pads name the place "foot_strafe"
-// (rac3-pal/host/touch.c, rac4-ntsc/host/touch.c). Pure, for the tests.
+// The buttons of Up Your Arsenal, Deadlocked and Size Matters on foot: their camera settings other
+// than third person move the shoulder buttons' jobs. The games' on-screen pads name the place
+// "foot_strafe" (rac3-pal/host/touch.c, rac4-ntsc/host/touch.c, rac5-ntsc/host/touch.c). Pure, for
+// the tests.
 
 #pragma once
 

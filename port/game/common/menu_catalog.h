@@ -113,6 +113,7 @@ enum class Id : std::uint8_t {
     EnhancedMaterials,
     // Game
     PhotoMode,
+    Language,
     Volume,
     VolumeEffects,
     VolumeMusic,
@@ -160,6 +161,7 @@ enum class Id : std::uint8_t {
     TouchCameraSpeed,
     TouchMoveControls,
     ControlsReset,
+    MatchRoom,
     MultiplayerChat,
     SplitScreen,
     // Developer

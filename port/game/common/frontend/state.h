@@ -146,6 +146,10 @@ struct Kept {
     // tick.
     std::vector<renderer::EffectVertex> strip_vertices;
     std::vector<renderer::EffectStrip> strips;
+    // Where each of the strips' vertices was in the last picture, for a game that says so
+    // (openrac_frame_strip_desc::previous): a frame drawn between two pictures moves them from
+    // there. Empty when it did not say, or that picture did not come right before.
+    std::vector<renderer::Vec3> strip_previous;
     std::vector<renderer::WaterImpulse> water_impulses;
     std::vector<renderer::EffectQuad> effects;
     // The images the tick's quads sample (EffectQuad::image), decoded when they were drawn.
@@ -174,7 +178,9 @@ struct Kept {
     renderer::FrameRecording recording;
     std::vector<renderer::FrameSplice> splices;
     std::size_t splices_before_world = 0;
-    SplitMotion split_motion;  // Per-view sources in the last complete split picture.
+    // Per-view sources in the last complete split picture: where each player's camera moves from
+    // while a picture of the game's may last several ticks.
+    SplitMotion split_motion;
     // The split-screen views the game drew last (FrameRecorder::latest's), drawn by
     // frontend/split_views.cpp: not `recording`'s, which is the one the 2D path's list was built
     // with and can be older.
@@ -289,6 +295,8 @@ struct DecodedDisplayList {
     // The effect strips' vertices and the strips.
     std::vector<renderer::EffectVertex> strip_vertices;
     std::vector<renderer::EffectStrip> strips;
+    // Where the vertices were in the last picture (Kept::strip_previous).
+    std::vector<renderer::Vec3> strip_previous;
     // The images its strips sample.
     std::vector<renderer::UiImage> images;
     // Each group of mobys drawn with a camera of its own.
@@ -467,7 +475,10 @@ struct SceneRenderState {
     // This tick's 2D is drawn over the last picture (TickPicture::Overdraw).
     bool overdraw = false;
 
-    // Returns whether enhanced graphics can draw: the GPU allows it. Classic needs nothing more.
+    // Returns whether the window draws the game's levels itself (GameProfile::has_levels).
+    [[nodiscard]] bool draws_levels() const;
+    // Returns whether enhanced graphics can draw: the GPU allows it, and the levels are the
+    // window's to draw. Classic needs nothing more.
     [[nodiscard]] bool enhanced_graphics_available() const;
     // Returns whether the level's probe lighting is ready too, for bounced light.
     [[nodiscard]] bool bounced_light_available() const;
@@ -664,6 +675,7 @@ struct Pacing {
     std::chrono::steady_clock::time_point tick{};
     std::chrono::duration<double> period{0.02};
     SplitClock split;       // A split picture's motion can outlast the tick that captured it.
+    PictureClock picture;   // So can any picture's, in a game that shows each for several ticks.
     double interval = 0.0;  // seconds; 0 when the display does not say
     // The display's refresh rate is to be read again: at start, and whenever the window says its
     // display or that display's mode changed (window_event), not by asking every so many frames.

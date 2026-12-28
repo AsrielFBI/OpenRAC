@@ -80,8 +80,6 @@ void MoviePlayer::leave_out(Mixer& mixer) noexcept {
 }
 
 void MoviePlayer::mix(Mixer& mixer, std::size_t frames) noexcept {
-    leave_out(mixer);
-
     const std::int64_t read = m_read.load(std::memory_order_relaxed);
     const std::int64_t there = m_written.load(std::memory_order_acquire) - read;
     const std::int64_t count = std::min(static_cast<std::int64_t>(frames), there);

@@ -356,6 +356,18 @@ int openrac_game_vsync(void) {
     return c_boundary::call("openrac_game_vsync", 0, [&]() -> int { return end_game_tick(); });
 }
 
+int64_t openrac_game_picture_delay_ns(void) {
+    return c_boundary::call("openrac_game_picture_delay_ns", int64_t{0}, [&]() -> int64_t {
+#ifdef OPENRAC_FRONTEND
+        // Only the window has a screen.
+        if (g_window) {
+            return frontend::picture_delay().count();
+        }
+#endif
+        return 0;
+    });
+}
+
 void openrac_game_tick_boundary(void) {
     c_boundary::call("openrac_game_tick_boundary", [&] {
         // One local's place is enough: this function is always as deep under its caller.
@@ -1242,6 +1254,19 @@ int openrac_game_player_input(int port, char* name, int size) {
     });
 }
 
+int openrac_game_controller(int port) {
+    return c_boundary::call("openrac_game_controller", 0, [&]() -> int {
+#ifdef OPENRAC_FRONTEND
+        // Only the window has controllers.
+        if (g_window) {
+            return frontend::has_controller(port) ? 1 : 0;
+        }
+#endif
+        (void)port;
+        return 0;
+    });
+}
+
 int openrac_game_pad(int port, uint16_t* buttons, uint8_t analog[4]) {
     return c_boundary::call("openrac_game_pad", 0, [&]() -> int {
         // A copy with no player is played by its own host code (openrac/game_copy.h).
@@ -1578,6 +1603,12 @@ void openrac_frame_picture_set(uint32_t id, const uint8_t* rgba, int width, int 
 void openrac_frame_snapshot(uint32_t id) {
     OPENRAC_RECORD("openrac_frame_snapshot", snapshot(id));
     (void)id;
+}
+
+void openrac_frame_previous(uint32_t id, uint32_t run) {
+    OPENRAC_RECORD("openrac_frame_previous", previous(id, run));
+    (void)id;
+    (void)run;
 }
 
 void openrac_frame_target_begin(uint32_t id, int width, int height, uint32_t block) {

@@ -498,6 +498,9 @@ void draw_tick(
         if (!frontend::keep_undrawn()) {
             leave();
         }
+
+        // Nothing new, but a picture that lasts several ticks goes on moving.
+        frontend::hold_picture();
     } else if (!frontend::frame(
                    std::span<const std::uint8_t>(ram, runtime::Memory::get().ram_size()),
                    p.chain,

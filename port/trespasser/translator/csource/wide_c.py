@@ -44,6 +44,7 @@ from pathlib import Path
 sys.path.insert(1, str(next(p for p in Path(__file__).resolve().parents if (p / "tools/openrac_common").is_dir()) / "tools"))
 from openrac_common import tables as tsv  # noqa: E402
 
+from translator.csource import bitfields  # noqa: E402
 from translator.csource import ctype  # noqa: E402
 from translator.catalogue.program import has_body, symbol_of  # noqa: E402
 
@@ -187,6 +188,7 @@ class Layout:
         self.aligned: dict[str, int] = {}   # typedef -> its aligned attribute
         self.parent: dict[str, dict] = {}   # a field's id -> its record
         self.done: dict[int, tuple[int, int, dict]] = {}
+        self.runs: dict[int, list] = {}     # a record's runs of bit-fields, each with the byte what follows is at
         for d in unit.decls.values():
             if d.get("kind") == "TypedefDecl":
                 for c in _inner(d):
@@ -234,6 +236,7 @@ class Layout:
         at = size = 0
         align = max([1] + [int(self.unit._attr_value(c), 0) for c in _inner(d) if c.get("kind") == "AlignedAttr"])
         offsets, bits = {}, None  # bits: the open bit-field unit's end, in bits
+        runs: list = []
         for c in _inner(d):
             if c.get("kind") != "FieldDecl":
                 continue
@@ -247,6 +250,10 @@ class Layout:
                 if width == 0 or start // (n * 8) != (start + width - 1) // (n * 8):
                     start = (start + n * 8 - 1) // (n * 8) * n * 8
                 offsets[c["id"]] = 0 if union else start // (n * 8) * n
+                if not union and width:
+                    if bits is None or not runs:
+                        runs.append([[], None])
+                    runs[-1][0].append(bitfields.Bits(c["id"], start, width, n))
                 bits = start + width
                 at = 0 if union else (bits + 7) // 8
                 size = max(size, at, (width + 7) // 8)
@@ -254,11 +261,19 @@ class Layout:
                 bits = None
                 at = 0 if union else (at + a - 1) // a * a
                 offsets[c["id"]] = at
+                if runs and runs[-1][1] is None:
+                    runs[-1][1] = at
                 size = max(size, at + n)
                 at = 0 if union else at + n
             align = max(align, a)
         self.done[id(d)] = ((size + align - 1) // align * align, align, offsets)
+        self.runs[id(d)] = [(run, self.done[id(d)][0] if end is None else end) for run, end in runs]
         return self.done[id(d)]
+
+    def bit_units(self, d: dict) -> bitfields.Placed:
+        """The bit-fields of a record whose type has to change for Windows to place them as the console."""
+        _, align, _ = self.record(d)
+        return bitfields.place(self.runs[id(d)], any(c.get("kind") == "PackedAttr" for c in _inner(d)), align)
 
     def pointee(self, t: ctype.Type) -> int:
         """What one more is worth to a pointer (or an array) of a type, in bytes; 1 for an integer."""

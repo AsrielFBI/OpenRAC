@@ -168,12 +168,14 @@ class Committed(unittest.TestCase):
             with self.subTest(game=game):
                 self.assertEqual(derived.uncovered(source, cfg, table), [])
 
-    def test_only_the_carried_releases_have_one(self):
+    def test_these_have_one(self):
         # rac3-ntsc's is its release table (release_rac3.py): the values of rac3-decomp's names
-        # that state no address of their own.
+        # that state no address of their own. rac5's are of a splat symbol file (symbols.py,
+        # release_carry_rac5.py).
         games = sorted(p.parent.name for p in (REPO / "port" / "game").glob("*/hostgen.json")
                        if "derived" in json.loads(p.read_text()))
-        self.assertEqual(games, ["rac2-ntsc", "rac2-ntsc2", "rac2-pal", "rac3-ntsc", "rac4-pal"])
+        self.assertEqual(games, ["rac2-ntsc", "rac2-ntsc2", "rac2-pal", "rac3-ntsc", "rac4-pal", "rac5-ntsc",
+                                 "rac5-pal"])
 
 
 class SuffixedRac1Names(unittest.TestCase):

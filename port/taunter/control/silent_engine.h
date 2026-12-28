@@ -72,14 +72,16 @@ public:
 
     std::int64_t take_held_ns() override { return 0; }
 
-    // Writes and reads the volumes and the banks' next handle alone: the copy that reads it has no banks.
-    bool save_snapshot(std::span<std::uint8_t> output) override;
-    bool load_snapshot(std::span<const std::uint8_t> input) override;
+    void go_in_step(bool /*on*/) override {}
 
     // A silent copy keeps no banks to share.
     std::size_t save_handles(std::span<std::uint8_t> /*output*/) override { return 0; }
 
     bool load_handles(std::span<const std::uint8_t> /*input*/) override { return false; }
+
+    // Writes and reads the volumes and the banks' next handle alone: the copy that reads it has no banks.
+    bool save_snapshot(std::span<std::uint8_t> output) override;
+    bool load_snapshot(std::span<const std::uint8_t> input) override;
 
 private:
     // What answers the game's calls.

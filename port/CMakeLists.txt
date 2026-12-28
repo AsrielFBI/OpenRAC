@@ -303,6 +303,10 @@ openrac_add_test(ui_colors SOURCES tests/ui_colors_test.cpp game/common/ui_color
 # The in-game menu's entries, and every option the old menus had (game/common/menu_catalog.h).
 openrac_add_test(menu_catalog SOURCES tests/menu_catalog_test.cpp game/common/menu_catalog.cpp
                               INCLUDES .)
+# What the menu's page for a match with another computer says (game/common/match_room_page.h).
+openrac_add_test(match_room_page
+  SOURCES tests/match_room_page_test.cpp game/common/match_room_page.cpp
+  INCLUDES . game/common game/common/include)
 # The CPU picture of the developer menu and the mods' menu pages (polaris/features/ui/canvas.h).
 openrac_add_test(ui_canvas SOURCES tests/ui_canvas_test.cpp polaris/features/ui/canvas.cpp INCLUDES .)
 # What mods draw over the game, gathered on the CPU, and a point of the level found on the picture.
@@ -699,6 +703,13 @@ openrac_add_c_test(water_plane NO_FP_CONTRACT MATH
 openrac_add_c_test(coll_line NO_FP_CONTRACT MATH
   SOURCES tests/coll_line_test.c game/common/lib/coll_line.c
   INCLUDES . runtime/include game/common/include)
+# Size Matters' printing, films and sound calls, with the disc, Bink's mixer and the sound engine the
+# test's own.
+openrac_add_test(rac5_io
+  SOURCES tests/rac5_io_test.cpp game/rac5-ntsc/host/print.c game/rac5-ntsc/host/rad.c
+          game/rac5-ntsc/host/sound.c game/common/lib/guest_format.c
+  INCLUDES . tests/rac5_host runtime/include game/common/include
+  LIBS openrac_runtime)
 openrac_add_c_test(graph_dma INCLUDES runtime/include game/common/include)
 # Deadlocked's boot program, the next program's hand-over and the overlay its entry names.
 openrac_add_c_test(rac4_program

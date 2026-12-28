@@ -27,6 +27,7 @@ const BUILT_IN: &[(&str, &str)] = &[
     ("rac2", include_str!("../../../port/game/rac2/differences.json")),
     ("rac3", include_str!("../../../port/game/rac3/differences.json")),
     ("rac4", include_str!("../../../port/game/rac4/differences.json")),
+    ("rac5", include_str!("../../../port/game/rac5/differences.json")),
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]

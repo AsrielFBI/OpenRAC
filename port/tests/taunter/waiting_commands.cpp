@@ -27,7 +27,7 @@ struct ModelSound {
     std::uint32_t slot = 0;                       // Its bank's place.
     std::array<std::int32_t, 4> set{0, 0, 0, 0};  // Volume, pan, pitch modifier, bend.
     bool stopped = false;                         // True once released.
-    bool paused = false;                          // True while its group is paused.
+    bool paused = false;                          // True while it is paused, or its group.
 
     bool operator==(const ModelSound&) const = default;
 };
@@ -45,21 +45,24 @@ struct ModelStream {
 
 // A mixer reduced to the state the commands leave behind.
 struct Model {
-    std::map<std::uint32_t, ModelSound> sounds;     // By handle.
-    std::map<std::uint32_t, LentObject*> banks;     // By place; never null.
-    std::map<std::uint32_t, std::int32_t> volumes;  // By group.
-    const LentObject* effect = nullptr;             // The reverb.
-    std::array<std::int32_t, 3> reverb{};           // Its depth, feedback and glide.
-    std::map<std::uint32_t, ModelStream> streams;   // By place.
-    bool held = false;                              // True while the music is held.
-    std::uint32_t epoch = 0;                        // The last Reset's number.
+    std::map<std::uint32_t, ModelSound> sounds;      // By handle.
+    std::map<std::uint32_t, LentObject*> banks;      // By place; never null.
+    std::map<std::uint32_t, std::int32_t> volumes;   // By group.
+    const LentObject* effect = nullptr;              // The reverb.
+    std::array<std::int32_t, 3> reverb{};            // Its depth, feedback and glide.
+    std::map<std::uint32_t, ModelStream> streams;    // By place.
+    bool held = false;                               // True while the music is held.
+    std::map<std::uint32_t, std::int8_t> registers;  // By number.
+    bool mono = false;                               // True while both sides are alike.
+    std::uint32_t epoch = 0;                         // The last Reset's number.
 
     bool operator==(const Model&) const = default;
 
     // Does what `action` says. A sound's group is its handle's lowest bits, and a stream's its number's.
     void act(const Action& action);
-    // Does the part of it that is about streams.
+    // Does the part of it that is about streams, and that about the library's settings.
     void act_on_streams(const Action& action);
+    void act_on_settings(const Action& action);
 };
 
 // The groups of the model's sounds.
@@ -82,6 +85,7 @@ void Model::act_on_streams(const Action& action) {
         streams[volume->slot].volume = volume->volume;
     } else if (const auto* paused = std::get_if<PauseStream>(&action)) {
         streams[paused->slot].paused = paused->paused;
+        streams[paused->slot].group_paused = paused->group_paused;
     } else if (const auto* hold = std::get_if<HoldMusic>(&action)) {
         held = hold->held;
     } else if (const auto* groups = std::get_if<PauseGroups>(&action)) {
@@ -95,8 +99,20 @@ void Model::act_on_streams(const Action& action) {
     }
 }
 
+void Model::act_on_settings(const Action& action) {
+    // One branch a kind of command.
+    if (const auto* volume = std::get_if<SetGroupVolume>(&action)) {
+        volumes[volume->group] = volume->volume;
+    } else if (const auto* number = std::get_if<SetRegister>(&action)) {
+        registers[number->number] = number->value;
+    } else if (const auto* sides = std::get_if<SetMono>(&action)) {
+        mono = sides->mono;
+    }
+}
+
 void Model::act(const Action& action) {
     act_on_streams(action);
+    act_on_settings(action);
 
     // One branch a kind of command.
     if (const auto* put = std::get_if<PutBank>(&action)) {
@@ -132,8 +148,11 @@ void Model::act(const Action& action) {
         }
     } else if (std::holds_alternative<StopAll>(action)) {
         sounds.clear();
-    } else if (const auto* volume = std::get_if<SetGroupVolume>(&action)) {
-        volumes[volume->group] = volume->volume;
+    } else if (const auto* one = std::get_if<PauseSound>(&action)) {
+        // The same.
+        if (const auto it = sounds.find(one->handle); it != sounds.end()) {
+            it->second.paused = one->paused;
+        }
     } else if (const auto* pause = std::get_if<PauseGroups>(&action)) {
         // The sounds there are, and no later one.
         for (auto& [handle, sound] : sounds) {
@@ -397,7 +416,7 @@ Action Asker::next_of_streams() {
                 .track = &m_banks[below(8)], .stream = stream, .slot = slot, .before = before++
             };
         case 2:
-            return PauseStream{stream, slot, value % 2 == 0};
+            return PauseStream{stream, slot, value % 2 == 0, value % 3 == 0};
         case 3:
             return HoldMusic{value % 2 == 0};
         default:
@@ -414,7 +433,7 @@ Action Asker::next() {
     }
 
     // Mostly sounds, now and then what cuts them.
-    switch (below(40)) {
+    switch (below(44)) {
         case 0:
             return StopAll{};
         case 1:
@@ -461,6 +480,13 @@ Action Asker::next() {
         case 25:
         case 26:
             return StopSound{recent()};
+        case 27:
+        case 28:
+            return PauseSound{recent(), value % 2 == 0};
+        case 29:
+            return SetRegister{below(4), static_cast<std::int8_t>(value % 128)};
+        case 30:
+            return SetMono{value % 2 == 0};
         default:
             return SetSound{
                 recent(), static_cast<std::int32_t>(below(32)), {value, value, value, value}

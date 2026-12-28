@@ -70,6 +70,9 @@ constexpr std::array<const char*, kSectionCount> kSectionNames =
 // Puts the freecam in front of the hero, looking at him (a review's start; photo mode has its own).
 // False with no hero now.
 bool face_the_hero();
+// The hero's feet in the freecam's axes, and the way he faces: radians about their Z, 0 along +X.
+// False with no hero now.
+bool hero_for_camera(scene::Vec3& feet, float& yaw);
 // Where an eye `distance` in front of the hero and `height` above his feet is, and the way it
 // looks back at him (face_hero). False with no hero.
 bool hero_face(float distance, float height, scene::Vec3& eye, scene::Vec3& forward);

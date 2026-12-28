@@ -650,9 +650,15 @@ def name_wide_casts(text: str) -> str:
 _LVALUE_CAST = re.compile(r"^(\s*)\(\(([\w ]+\*+)\)(.+)\) = (.*;)\s*$", re.M)
 
 
+# The same stepped on: "*((unsigned char *)bundle.cursor)++".
+_LVALUE_CAST_STEP = re.compile(r"\(\(([\w ]+\*+)\)\s*([A-Za-z_]\w*(?:(?:\.|->)\w+)*)\)(\+\+|--)")
+
+
 def name_lvalue_casts(text: str) -> str:
     """Clang refuses GCC's lvalue cast. It stores in the operand as the cast's type, which C says
     with a pointer to that type."""
+    text = _LVALUE_CAST_STEP.sub(r"(*(\1 *)&\2)\3", text)
+
     def write(m: re.Match) -> str:
         operand, depth = m.group(3), 0
         for c in operand:

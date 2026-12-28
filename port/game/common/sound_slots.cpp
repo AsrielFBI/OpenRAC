@@ -13,21 +13,8 @@
 namespace openrac::host {
 namespace {
 
-// Where every game's slot keeps the two.
-constexpr std::uint32_t kHandle = 0x00;
-constexpr std::uint32_t kPosition = 0x20;
 // The handle of a sound the library was asked for and has not answered.
 constexpr std::uint32_t kPending = 0xFFFF'FFFF;
-
-// The bit of a slot's flags by which it comes from the middle, and the one by which it is as loud at any distance.
-constexpr std::uint8_t kFromMiddle = 0x01;
-constexpr std::uint8_t kFullVolume = 0x10;
-// Where every game's definition of a sound keeps its flags, one of which has it heard through walls, and its number.
-constexpr std::uint32_t kDefinitionFlags = 0x19;
-constexpr std::uint8_t kThroughWalls = 0x02;
-constexpr std::uint32_t kDefinitionNumber = 0x1A;
-// A slot's state while the library is asked to start it.
-constexpr std::uint8_t kStarting = 1;
 
 // Reads the sound of the slot at `slot`, whatever its handle. Returns nothing for one without a place.
 std::optional<HeardSound> read_slot(
@@ -36,17 +23,17 @@ std::optional<HeardSound> read_slot(
     const GameState& state,
     std::uint32_t slot
 ) {
-    const auto flags = read_guest<std::uint8_t>(ram, slot + slots.flags);
+    const auto flags = read_guest<std::uint32_t>(ram, slot + slots.flags);
 
     // Heard from the middle.
-    if ((flags & kFromMiddle) != 0) {
+    if ((flags & slots.from_middle) != 0 || (flags & slots.placed) != slots.placed) {
         return std::nullopt;
     }
 
     const renderer::Vec3 position{
-        read_guest<float>(ram, slot + kPosition),
-        read_guest<float>(ram, slot + kPosition + 4),
-        read_guest<float>(ram, slot + kPosition + 8),
+        read_guest<float>(ram, slot + slots.position),
+        read_guest<float>(ram, slot + slots.position + 4),
+        read_guest<float>(ram, slot + slots.position + 8),
     };
     const renderer::Vec3 way{
         position[0] - state.camera_position[0],
@@ -61,16 +48,16 @@ std::optional<HeardSound> read_slot(
     }
 
     const auto definition = read_guest<std::uint32_t>(ram, slot + slots.definition);
-    const auto kind = read_guest<std::uint8_t>(ram, definition + kDefinitionFlags);
+    const auto kinds = read_guest<std::uint8_t>(ram, definition + slots.kinds);
 
     return HeardSound{
-        .handle = read_guest<std::uint32_t>(ram, slot + kHandle),
+        .handle = read_guest<std::uint32_t>(ram, slot + slots.handle),
         .position = position,
         .direction =
             {-renderer::dot(way, state.left),
              renderer::dot(way, state.up),
              renderer::dot(way, state.forward)},
-        .through_walls = (flags & kFullVolume) != 0 || (kind & kThroughWalls) != 0,
+        .through_walls = (flags & slots.full_volume) != 0 || (kinds & slots.through_walls) != 0,
     };
 }
 
@@ -87,7 +74,7 @@ void read_heard_sounds(
     // Slot by slot; none for a game whose table is not known.
     for (std::uint32_t n = 0; n < slots.count; ++n) {
         const std::uint32_t slot = slots.address + n * slots.stride;
-        const auto handle = read_guest<std::uint32_t>(ram, slot + kHandle);
+        const auto handle = read_guest<std::uint32_t>(ram, slot + slots.handle);
 
         // Free, or not started yet.
         if (handle == 0 || handle == kPending) {
@@ -113,9 +100,9 @@ std::optional<HeardSound> find_starting_sound(
         const auto definition = read_guest<std::uint32_t>(ram, slot + slots.definition);
 
         // Another's, or asked for before.
-        if (read_guest<std::uint8_t>(ram, slot + slots.state) != kStarting
-            || read_guest<std::uint32_t>(ram, slot + kHandle) != kPending || definition == 0
-            || read_guest<std::int16_t>(ram, definition + kDefinitionNumber) != number
+        if (read_guest<std::uint8_t>(ram, slot + slots.state) != slots.starting
+            || read_guest<std::uint32_t>(ram, slot + slots.handle) != kPending || definition == 0
+            || read_guest<std::int16_t>(ram, definition + slots.number) != number
             || std::ranges::find(taken, slot) != taken.end()) {
             continue;
         }

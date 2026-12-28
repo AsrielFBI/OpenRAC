@@ -117,9 +117,10 @@ Result<void> schedule_view_command(
 
     // These operations remain in the main native 2D stream rather than the isolated world pass.
     if (command.op == FrameOp::UiItem || command.op == FrameOp::UiQuad
-        || command.op == FrameOp::Fill || command.op == FrameOp::Clear
-        || command.op == FrameOp::Picture || command.op == FrameOp::Mobys
-        || command.op == FrameOp::Snapshot || command.op == FrameOp::LastFrame) {
+        || command.op == FrameOp::ScreenStrip || command.op == FrameOp::Fill
+        || command.op == FrameOp::Clear || command.op == FrameOp::Picture
+        || command.op == FrameOp::Mobys || command.op == FrameOp::Snapshot
+        || command.op == FrameOp::LastFrame) {
         plan.colour[owner] = true;
     }
 
@@ -231,6 +232,8 @@ const char* frame_op_name(FrameOp op) {
             return "Picture";
         case FrameOp::Snapshot:
             return "Snapshot";
+        case FrameOp::Previous:
+            return "Previous";
         case FrameOp::TargetBegin:
             return "TargetBegin";
         case FrameOp::TargetEnd:
@@ -239,6 +242,8 @@ const char* frame_op_name(FrameOp op) {
             return "Scissor";
         case FrameOp::Strip:
             return "Strip";
+        case FrameOp::ScreenStrip:
+            return "ScreenStrip";
         case FrameOp::Upload:
             return "Upload";
         case FrameOp::WorldShrubs:
@@ -409,6 +414,7 @@ void FrameRecording::clear() {
     images.clear();
     strips.clear();
     strip_vertices.clear();
+    strip_previous.clear();
     water_motions.clear();
     screen_effects.clear();
     views.clear();

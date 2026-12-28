@@ -207,6 +207,10 @@ bool skippable() {
     return (g_route.level >= 0 && g_route.mode == 2) || (g_route.level < 0 && g_route.mode == 6);
 }
 
+bool game_up_is_y() {
+    return g != nullptr && g->render.profile != nullptr && g->render.profile->up_is_y();
+}
+
 namespace {
 
 // The shape shown now instead of the player's `aspect`, if any: a movie's (set_movie_playing), or
@@ -629,7 +633,8 @@ void use_profile(const std::string& game_id) {
     scene::set_moby_layer_records(g->render.profile->moby_layer_records());
     scene::set_moby_built_joints(g->render.profile->moby_built_joints());
     const auto [inner, span] = g->render.profile->stick_dead_zone();
-    g->input.set_stick_dead_zone({inner, span});
+    const auto [camera_inner, camera_span] = g->render.profile->camera_stick_dead_zone();
+    g->input.set_stick_dead_zones({{inner, span}, {camera_inner, camera_span}});
 }
 
 // Names the program to the desktop and starts SDL's video, pads and sound. False, with `error`
@@ -949,9 +954,16 @@ SoundView sound_view(std::span<const std::uint8_t> ram) {
 
     const int level = openrac_game_loaded_overlay();
     const host::GameProfile& profile = *g->render.profile;
+    const host::GameState state = profile.read_state(ram, level);
+
+    // A camera that looks nowhere: a film, or a level without a picture yet. Nothing is around it,
+    // and what plays stays where it was.
+    if (state.forward == renderer::Vec3{}) {
+        return {.state = state, .slots = {}, .world = {}};
+    }
 
     return {
-        .state = profile.read_state(ram, level),
+        .state = state,
         .slots = profile.sound_slots(level),
         .world = profile.sound_world(level),
     };

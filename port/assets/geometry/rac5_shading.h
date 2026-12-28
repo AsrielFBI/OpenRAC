@@ -5,7 +5,7 @@
 //
 // The game sends a state (matrices, three lights, fog, a tint) and then packets (rac5_mesh.h); one of
 // its vertex programs works out the rest. This is what those programs compute, in plain floats: the
-// reference for a shader, checked against recorded packets (port/game/rac5-ntsc/DRAWING.md).
+// reference for a shader, checked against recorded packets (port/game/rac5-ntsc/docs/DRAWING.md).
 //
 //   Static    the vertex's colour times the tint, plus one point light
 //   Skinned   three lights on the normal, plus the ambient colour, times the tint

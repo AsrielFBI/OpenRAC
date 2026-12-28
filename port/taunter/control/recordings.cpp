@@ -6,6 +6,7 @@
 #include "taunter/control/recordings.h"
 
 #include <algorithm>
+#include <bit>
 #include <memory>
 #include <utility>
 
@@ -388,14 +389,21 @@ void Recordings::stop(std::uint32_t stream) {
     });
 }
 
-void Recordings::set_paused(Stream& stream, bool paused) {
+void Recordings::set_pauses(Stream& stream, bool paused, bool group_paused) {
     // Nothing new.
-    if (std::exchange(stream.paused, paused) == paused) {
+    if (stream.paused == paused && stream.group_paused == group_paused) {
         return;
     }
 
+    stream.paused = paused;
+    stream.group_paused = group_paused;
     m_parts.registry.send(
-        PauseStream{stream.handles.front(), static_cast<std::uint32_t>(stream.slot), paused}
+        PauseStream{
+            .stream = stream.handles.front(),
+            .slot = static_cast<std::uint32_t>(stream.slot),
+            .paused = paused,
+            .group_paused = group_paused,
+        }
     );
 }
 
@@ -519,6 +527,15 @@ void Recordings::forget_heard(std::uint32_t stream) {
     std::erase_if(m_ended, [stream](const Ended& ended) { return ended.handle == stream; });
 }
 
+void Recordings::pause_whole(std::uint32_t stream, bool paused) {
+    refresh();
+
+    // One that is over is left alone.
+    if (Stream* const s = find(stream)) {
+        set_pauses(*s, paused, paused && s->group_paused);
+    }
+}
+
 void Recordings::note_pause(std::uint32_t mask, bool paused) {
     refresh();
 
@@ -559,6 +576,23 @@ void Recordings::lock_scene(bool scene) {
         m_parts.registry.send(
             LockStream{stream.handles.front(), static_cast<std::uint32_t>(stream.slot)}
         );
+    }
+}
+
+void Recordings::add_to(Checksum& sum) {
+    refresh();
+
+    for (const Stream& stream : m_streams) {
+        // Its own, and one for each recording after the first.
+        for (const std::uint32_t handle : stream.handles) {
+            sum.add(handle);
+        }
+
+        sum.add(stream.over);
+        sum.add(std::bit_cast<std::uint64_t>(stream.at.position));
+        sum.add(static_cast<std::uint64_t>(stream.at.moved));
+        sum.add(static_cast<std::uint32_t>(stream.volume));
+        sum.add(waits(stream) ? 1 : 0);
     }
 }
 

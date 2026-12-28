@@ -143,10 +143,36 @@ openrac_add_test(controls SOURCES tests/controls_test.cpp game/common/controls_s
 openrac_add_test(input_ports SOURCES tests/input_ports_test.cpp INCLUDES . LIBS openrac_platform)
 # Two players sharing the screen, each with their own controller or keyboard (platform/input.h).
 openrac_add_test(input_two_players INCLUDES . LIBS openrac_platform)
+# Where Size Matters' meshes were in the last picture (game/rac5-ntsc/host/mesh_motion.h).
+openrac_add_test(rac5_mesh_motion
+  SOURCES tests/rac5_mesh_motion_test.cpp game/rac5-ntsc/host/mesh_motion.cpp
+  INCLUDES . game/rac5-ntsc)
+# Size Matters' camera cut to another shot, or moved (game/rac5-ntsc/host/shot.h).
+openrac_add_test(rac5_shot SOURCES tests/rac5_shot_test.cpp game/rac5-ntsc/host/shot.cpp
+                 INCLUDES .)
+# What Size Matters' meshes look like, kept while it is the same (game/rac5-ntsc/host/repeats.h).
+openrac_add_test(rac5_repeats SOURCES tests/rac5_repeats_test.cpp INCLUDES .)
 # The game's motor commands as a gamepad plays them (platform/rumble.h).
 openrac_add_test(rumble SOURCES tests/rumble_test.cpp INCLUDES . LIBS openrac_platform)
+# Size Matters' pad library with SDL's virtual gamepads behind it (game/rac5-ntsc/host/pad.c).
+openrac_add_test(rac5_pad
+  SOURCES tests/rac5_pad_test.cpp game/rac5-ntsc/host/pad.c game/common/lib/pad.c
+  INCLUDES . runtime/include game/common/include LIBS openrac_platform openrac_runtime)
 # Start+Select opens the menu, which the game never sees (platform/menu_chord.h).
 openrac_add_test(menu_chord SOURCES tests/menu_chord_test.cpp INCLUDES . LIBS openrac_platform)
+# Size Matters' cameras under the mouse, its menus under the pointer and its options between two runs.
+openrac_add_c_test(rac5_input
+  SOURCES tests/rac5_input_test.c game/rac5-ntsc/host/camera_look.c
+          game/rac5-ntsc/host/menu_mouse.c game/rac5-ntsc/host/menu_grids.c
+          game/rac5-ntsc/host/options.c
+  INCLUDES tests/rac5_input . runtime/include game/common/include game/rac5-ntsc/host
+  NO_STRICT_ALIASING MATH)
+# The page of languages of its PAL disc, by the mouse and between two runs.
+openrac_add_c_test(rac5_language_page
+  SOURCES tests/rac5_language_page_test.c game/rac5-ntsc/host/menu_grids.c
+          game/rac5-ntsc/host/options.c
+  INCLUDES tests/rac5_input . runtime/include game/common/include game/rac5-pal/host
+  NO_STRICT_ALIASING MATH)
 # Which device the player uses now, the gamepad or the keyboard and mouse (platform/active_device.h).
 openrac_add_test(active_device INCLUDES . LIBS openrac_platform)
 # Gyro aiming: the sensor's turn into the camera's (platform/gyro.h).
@@ -857,7 +883,8 @@ target_link_libraries(openrac_viewer_lib INTERFACE openrac_scene_renderer openra
 # distance exceptions (game/common/draw_distance_list.h).
 add_library(openrac_game_moby_proc STATIC
   game/common/moby_proc.cpp game/common/draw_distance_list.cpp game/common/scenery_sway.cpp
-  game/common/sound_slots.cpp game/common/level_walls.cpp game/common/sound_world.cpp)
+  game/common/sound_slots.cpp game/common/level_walls.cpp game/common/level_grid.cpp
+  game/common/sound_world.cpp)
 target_include_directories(openrac_game_moby_proc PRIVATE runtime/include)
 target_link_libraries(openrac_game_moby_proc PUBLIC openrac_scene_renderer)
 openrac_warnings(openrac_game_moby_proc)
@@ -876,6 +903,10 @@ file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/generated/draw_distance_lists
   CONTENT "#pragma once\nnamespace openrac::host { inline constexpr char kRac1DrawDistanceList[] = R\"tsv(${draw_distance_rac1_text})tsv\"; inline constexpr char kRac2DrawDistanceList[] = R\"tsv(${draw_distance_rac2_text})tsv\"; inline constexpr char kRac2DrawDistanceTies[] = R\"tsv(${draw_distance_rac2_ties_text})tsv\"; inline constexpr char kRac4DrawDistancePlaces[] = R\"tsv(${draw_distance_rac4_places_text})tsv\"; }\n" @ONLY)
 # What the effects on the sound are told of the world (game/common/sound_world.h).
 openrac_add_test(sound_world SOURCES tests/sound_world_test.cpp LIBS openrac_game_moby_proc)
+# Size Matters' profile: where it has its sounds and the level around them.
+openrac_add_test(rac5_profile SOURCES tests/rac5_profile_test.cpp game/rac5-ntsc/profile.cpp
+                 INCLUDES . runtime/include game/common/include game/rac5-ntsc game/rac5-ntsc/host
+                 LIBS openrac_game_moby_proc)
 openrac_add_test(draw_distance_list INCLUDES "${CMAKE_CURRENT_BINARY_DIR}/generated"
   LIBS openrac_game_moby_proc)
 
@@ -921,6 +952,12 @@ openrac_add_test(keyboard_mouse_rac3
 # Deadlocked's keyboard and mouse (game/rac4/keyboard_mouse), loaded as a built-in mod.
 openrac_add_test(keyboard_mouse_rac4
                  SOURCES tests/keyboard_mouse_rac4_test.cpp game/rac4/keyboard_mouse/keyboard_mouse.cpp
+                         game/common/key_prompts.cpp platform/gyro.cpp
+                 INCLUDES . ../sdk/include game/common/include runtime/include
+                 LIBS openrac_sharp_cells)
+# Size Matters' keyboard and mouse (game/rac5/keyboard_mouse), loaded as a built-in mod.
+openrac_add_test(keyboard_mouse_rac5
+                 SOURCES tests/keyboard_mouse_rac5_test.cpp game/rac5/keyboard_mouse/keyboard_mouse.cpp
                          game/common/key_prompts.cpp platform/gyro.cpp
                  INCLUDES . ../sdk/include game/common/include runtime/include
                  LIBS openrac_sharp_cells)
@@ -1154,6 +1191,10 @@ openrac_add_test(draw_coverage SOURCES tests/draw_coverage_test.cpp
 # The effects recording (frontend/effects_dump.cpp): the frames it takes and what a snapshot holds.
 openrac_add_test(effects_dump SOURCES tests/effects_dump_test.cpp
                  game/common/frontend/effects_dump.cpp INCLUDES . LIBS openrac_renderer)
+# The effect strips between two of the game's pictures (frontend/picture_motion.h).
+openrac_add_test(picture_motion SOURCES tests/picture_motion_test.cpp
+                 game/common/frontend/picture_motion.cpp
+                 INCLUDES . LIBS openrac_renderer)
 openrac_add_test(frontend_pacing SOURCES tests/frontend_pacing_test.cpp
                  game/common/frontend/pacing.cpp INCLUDES .)
 openrac_add_test(split_motion SOURCES tests/split_motion_test.cpp
@@ -1289,6 +1330,12 @@ set_tests_properties(layered_strips_gpu PROPERTIES LABELS gpu SKIP_RETURN_CODE 7
 openrac_add_test(strip_options_gpu LIBS openrac_renderer openrac_platform)
 set_tests_properties(strip_options_gpu PROPERTIES LABELS gpu SKIP_RETURN_CODE 77 ENVIRONMENT
   "OPENRAC_VULKAN_VALIDATION=1")
+# And with the shaders of the package alone, as a program without a shader compiler has them.
+if(OPENRAC_SHADER_PACKAGE)
+  openrac_add_test_run(strip_options_gpu_packaged strip_options_gpu)
+  set_tests_properties(strip_options_gpu_packaged PROPERTIES LABELS gpu SKIP_RETURN_CODE 77 ENVIRONMENT
+    "OPENRAC_SHADER_PACKAGE_STRICT=1;OPENRAC_VULKAN_PIPELINE_CACHE=0")
+endif()
 if(NOT APPLE)
   # SDL's offscreen driver needs EGL, which Windows does not have.
   set(gl_video "")

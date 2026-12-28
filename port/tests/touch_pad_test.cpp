@@ -1349,6 +1349,44 @@ void test_deadlockeds_contexts() {
     CHECK(crouch != nullptr && crouch->press == bit(Button::R2));
 }
 
+// Size Matters' built-in set (sets/rac5.json over common.json): each context its touch.c gives
+// exists with its icons, and the always strafing layout has the shoulder buttons' other jobs.
+void test_size_matters_contexts() {
+    TouchActionSets sets;
+    std::string error;
+
+    CHECK(sets.read(touch_file("sets/common.json"), "common", error));
+    CHECK(sets.read(touch_file("sets/rac5.json"), "rac5", error));
+
+    // Each context has buttons, each with its icon.
+    for (const char* context :
+         {"foot",
+          "foot_strafe",
+          "giant_clank",
+          "hoverboard",
+          "menu",
+          "vendor",
+          "cutscene",
+          "front_end"}) {
+        const std::vector<TouchAction> actions = sets.actions(context);
+
+        CHECK(!actions.empty());
+
+        // Every action's icon is one of the built-in ones.
+        for (const TouchAction& a : actions) {
+            CHECK(!touch_file("icons/" + a.icon + ".svg").empty());
+        }
+    }
+
+    const std::vector<TouchAction> foot = sets.actions("foot");
+    const std::vector<TouchAction> strafe_set = sets.actions("foot_strafe");
+
+    CHECK(find_action(foot, "strafe") != nullptr);
+    CHECK(find_action(foot, "crouch")->press == bit(Button::R1));
+    CHECK(find_action(strafe_set, "crouch")->press == bit(Button::R2));
+    CHECK(find_action(strafe_set, "look")->press == bit(Button::L2));
+}
+
 // Up Your Arsenal's built-in set (sets/rac3.json over common.json): each context its touch.c
 // gives exists, every icon is drawn, and the moves the game makes are on the right buttons.
 void test_up_your_arsenals_contexts() {
@@ -1459,6 +1497,7 @@ int main() {
     test_a_finger_on_nothing_holds_nothing();
     test_a_steering_finger_without_its_action_pushes_nothing();
     test_the_wrench_throw_shows_only_for_ratchet();
+    test_size_matters_contexts();
     test_up_your_arsenals_contexts();
     test_deadlockeds_contexts();
 

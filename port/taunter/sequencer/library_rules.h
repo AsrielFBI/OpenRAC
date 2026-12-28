@@ -24,6 +24,8 @@ struct LibraryRules {
     bool squares_pan = true;
     // Deadlocked squares the tone, sound and master separately. The requested volume is linear.
     bool separate_volumes = false;
+    // Besides, whether it squares that one and the waves' too (GameSound::squares_every_volume).
+    bool squares_every_volume = false;
     // The gain on every recording, and on a movie's sound.
     float recording = 1.0f;
     float movie = 1.0f;
@@ -63,8 +65,22 @@ constexpr LibraryRules rules_of(LibraryVersion version) noexcept {
     return {};
 }
 
+// Returns the rules of `game`: its library's, with what it says of them itself.
+constexpr LibraryRules rules_of(const GameSound& game) noexcept {
+    LibraryRules rules = rules_of(game.library);
+
+    rules.squares_every_volume = game.squares_every_volume;
+
+    return rules;
+}
+
 // Returns the gain on the movies of `game`: the envelope's, and their group's volume, squared as the library does.
 constexpr float movie_gain(const GameSound& game) noexcept {
+    // It has no part in them.
+    if (!game.library_movies) {
+        return 1.0f;
+    }
+
     const float volume = static_cast<float>(game.movie_volume) / 0x400;
 
     return rules_of(game.library).movie * volume * volume;

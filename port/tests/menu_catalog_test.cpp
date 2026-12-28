@@ -322,11 +322,11 @@ void test_each_entry_keeps_its_screens() {
 
     CHECK(per_where[1] == 15);
     CHECK(per_where[2] == 5);
-    CHECK(per_where[3] == 85);
+    CHECK(per_where[3] == 87);
     CHECK(per_where[5] == 1);
     CHECK(per_where[7] == 13);
     CHECK(per_where[0] == 0 && per_where[4] == 0 && per_where[6] == 0);
-    CHECK(h == 0x1a8272bcu);
+    CHECK(h == 0x2a9c6e89u);
 }
 
 // Checks that `name` is lower case letters, digits and _ only.

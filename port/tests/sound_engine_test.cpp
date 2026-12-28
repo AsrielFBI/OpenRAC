@@ -310,6 +310,103 @@ void check_shared_handles(std::uint32_t bank) {
     openrac_stream_stop(first);
 }
 
+// Returns what openrac_sound_handles_save writes.
+std::vector<std::uint8_t> saved_handles() {
+    std::vector<std::uint8_t> handles(4096);
+
+    handles.resize(openrac_sound_handles_save(handles.data(), handles.size()));
+
+    return handles;
+}
+
+// Checks that a game in step begins as if nothing had been mixed before it, however long that was. No bank may be
+// loaded yet.
+void test_a_game_in_step_begins_at_nothing() {
+    openrac_sound_in_step(1);
+    const std::vector<std::uint8_t> at_first = saved_handles();
+
+    openrac_sound_in_step(0);
+    render_ms(101);
+    openrac_sound_in_step(1);
+    CHECK(!at_first.empty() && saved_handles() == at_first);
+    render_ms(1);
+    CHECK(saved_handles() != at_first);
+    openrac_sound_in_step(0);
+}
+
+// Checks that the handles of two programs in step are the same bytes only while the same is playing.
+void test_the_handles_tell_what_plays(std::uint32_t bank) {
+    openrac_sound_in_step(1);
+    CHECK(openrac_sound_play(bank, 0, 0x400, -1, 0, 0) != 0);
+    const std::uint32_t stream = openrac_stream_play(4, 0x400, 1, 0, 0x20);
+
+    render_ms(10);
+    const std::vector<std::uint8_t> before = saved_handles();
+
+    CHECK(!before.empty() && saved_handles() == before);
+
+    // The same, further on.
+    render_ms(100);
+    CHECK(saved_handles().size() == before.size() && saved_handles() != before);
+
+    // Taken over by this program too, all of it begins anew.
+    CHECK(openrac_sound_handles_load(before.data(), before.size()) == 0);
+    CHECK(!openrac_stream_live(stream));
+    render_ms(10);
+    const std::vector<std::uint8_t> anew = saved_handles();
+
+    render_ms(10);
+    CHECK(openrac_sound_handles_load(before.data(), before.size()) == 0);
+    render_ms(10);
+    CHECK(saved_handles() == anew);
+    openrac_sound_in_step(0);
+}
+
+// Checks that a game in step moves its sound on while the port's menu holds the sound of others.
+void test_a_game_in_step_is_not_held() {
+    openrac_sound_in_step(1);
+    const std::uint32_t stream = openrac_stream_play(4, 0x400, 1, 0, 0x20);
+    const std::int32_t whole = openrac_stream_remaining_ms(stream);
+
+    openrac_sound_hold(1);
+    render_ms(100);
+    const std::int32_t left = openrac_stream_remaining_ms(stream);
+
+    CHECK(left >= whole - 101 && left <= whole - 99);
+
+    // Alone again it stands.
+    openrac_sound_in_step(0);
+    render_ms(100);
+    CHECK(openrac_stream_remaining_ms(stream) == left);
+    openrac_sound_hold(0);
+    openrac_stream_stop(stream);
+}
+
+// Checks that music which began in step plays on when the game is alone again: the reader's thread
+// takes it over.
+void test_music_goes_on_after_a_game_in_step() {
+    using namespace std::chrono_literals;
+    constexpr std::uint32_t kLoop = 4;
+
+    openrac_stream_read_at_once(0);
+    openrac_sound_in_step(1);
+    const std::uint32_t music = openrac_stream_play(4, 0x400, 1, 0, kLoop | 0x20);
+    openrac_stream_state state{};
+
+    openrac_sound_in_step(0);
+
+    // Three seconds, more than is read ahead, five times as fast as they are.
+    for (int i = 0; i < 30; ++i) {
+        render_ms(100);
+        std::this_thread::sleep_for(20ms);
+    }
+
+    CHECK(openrac_stream_states(&state, 1) == 1 && state.handle == music);
+    CHECK(state.heard == std::uint64_t{3} * kRate);
+    openrac_stream_stop(music);
+    openrac_stream_read_at_once(1);
+}
+
 // Puts a loud stream at kLoudSector of `disc` and writes the sectors past `first_run` to
 // later.bin in `folder`.
 void write_loud_stream(
@@ -480,6 +577,16 @@ void check_the_stereo_file() {
     openrac_sound_render(sides.data(), sides.size() / 2);
     CHECK(sides[kLate] == 8000);
     CHECK(sides[kLate + 1] == -16000);
+
+    // In mono each side has the whole of both, until the game wants two sides again.
+    openrac_sound_set_playback_mode(1);
+    render_ms(20);
+    openrac_sound_render(sides.data(), sides.size() / 2);
+    CHECK(sides[kLate] == -8000 && sides[kLate + 1] == -8000);
+    openrac_sound_set_playback_mode(2);
+    render_ms(20);
+    openrac_sound_render(sides.data(), sides.size() / 2);
+    CHECK(sides[kLate] == 8000 && sides[kLate + 1] == -16000);
     stop_and_wait(replaced);
 
     check_the_stream_gain();
@@ -692,6 +799,15 @@ void test_a_group_pause_holds_its_streams() {
     openrac_sound_continue_groups(1u << kVoice);
     render_ms(200);
     CHECK(openrac_stream_remaining_ms(voice) == moved);
+    // openrac_sound_pause knows one pause only: continued, it plays though its group is paused.
+    openrac_sound_pause_groups(1u << kVoice);
+    openrac_sound_pause(voice, 0);
+    render_ms(200);
+    CHECK(openrac_stream_remaining_ms(voice) <= moved - 199);
+    openrac_sound_pause(voice, 1);
+    render_ms(200);
+    CHECK(openrac_stream_remaining_ms(voice) > moved - 210);
+    openrac_sound_continue_groups(1u << kVoice);
     openrac_stream_stop(0);
 }
 
@@ -774,6 +890,70 @@ void test_a_stall_holds_the_sound() {
     CHECK(openrac_sound_stall_ns() > kStallNs);
 }
 
+// Checks a movie's sound as a game's own player sees it in a run whose ticks make the sound: mixed at its own level,
+// heard as it is mixed, whatever the time, and gone once it is stopped. Against a device it is in
+// tests/taunter/movie.cpp.
+void test_a_movies_sound_is_heard_as_it_plays() {
+    // A tenth of a second at half of full scale on both sides.
+    const std::vector<std::int16_t> tone(4800 * 2, 16384);
+    std::vector<float> out(480 * 2);
+    // A second of a screen's delay.
+    constexpr std::int64_t kAheadNs = 1'000'000'000;
+
+    openrac_sound_stop_all();
+    openrac_stream_stop(0);
+    openrac_stream_read_at_once(1);
+    openrac_movie_sound_begin();
+    CHECK(openrac_movie_sound_push(tone.data(), 4800) == 4800);
+    CHECK(openrac_movie_sound_queued() == 4800);
+    CHECK(openrac_movie_sound_heard(kAheadNs) == 0.0);
+
+    // 10 ms of it.
+    openrac_sound_render_float(out.data(), 480);
+    CHECK(out[0] == 0.5f && out[959] == 0.5f);
+    CHECK(openrac_movie_sound_queued() == 4320);
+    CHECK(openrac_movie_sound_heard(kAheadNs) == 0.01);
+
+    // Stopped: a short fade, then nothing.
+    openrac_movie_sound_stop();
+    openrac_sound_render_float(out.data(), 480);
+    CHECK(out[0] > 0.4f && out[958] == 0.0f);
+    CHECK(openrac_movie_sound_queued() == 0);
+
+    // The next one begins at its beginning.
+    openrac_movie_sound_begin();
+    CHECK(openrac_movie_sound_heard(0) == 0.0);
+    CHECK(openrac_movie_sound_push(tone.data(), 4800) == 4800);
+    openrac_sound_render_float(out.data(), 480);
+    CHECK(openrac_movie_sound_heard(0) == 0.01);
+    openrac_movie_sound_stop();
+    openrac_sound_render_float(out.data(), 480);
+}
+
+// Checks that in a game in step a late tick does not move a movie on: only its sound does.
+void test_a_movie_in_step_waits_for_the_ticks() {
+    using namespace std::chrono_literals;
+    const std::vector<std::int16_t> silence(static_cast<std::size_t>(16'000) * 2);
+
+    openrac_sound_in_step(1);
+    openrac_movie_sound_begin();
+    CHECK(openrac_movie_sound_push(silence.data(), 16'000) == 16'000);
+    std::this_thread::sleep_for(60ms);
+    CHECK(openrac_movie_sound_heard(0) == 0.0);
+    render_ms(10);
+    CHECK(openrac_movie_sound_heard(0) == 0.01);
+    openrac_movie_sound_stop();
+    openrac_sound_in_step(0);
+}
+
+// Checks that a movie whose sound nothing takes says so: its picture goes by the game's time then.
+void test_a_movie_nobody_hears_is_not_followed() {
+    openrac_stream_read_at_once(0);
+    openrac_movie_sound_begin();
+    CHECK(openrac_movie_sound_heard(0) < 0.0);
+    openrac_movie_sound_stop();
+}
+
 }  // namespace
 
 // Checks the streams on one disc made in a temporary folder, case by case in blocks of their own.
@@ -801,12 +981,20 @@ int main() {
 
     const std::string files = disc_folder.string();
 
-    openrac::set_game_sound({.library = openrac::taunter::LibraryVersion::Third});
+    // The third library, for its pans and for mono; its movies' level is in tests/taunter/console_levels.cpp.
+    openrac::set_game_sound(
+        {.library = openrac::taunter::LibraryVersion::Third, .library_movies = false}
+    );
     openrac_game_disc_files = files.c_str();
+    test_a_game_in_step_begins_at_nothing();
     test_a_threaded_stream_answers_the_whole_track();
     const std::uint32_t bank = test_a_broken_stream_and_a_snapshot();
 
     check_shared_handles(bank);
+    test_a_game_in_step_is_not_held();
+    test_music_goes_on_after_a_game_in_step();
+    test_the_handles_tell_what_plays(bank);
+
     test_a_wav_file_replaces_a_stream(disc, disc_folder, path, first_run);
     test_sounds_mixed_ahead(bank);
     test_a_streams_time_left_counts_unheard_frames();
@@ -815,6 +1003,9 @@ int main() {
     test_the_readers_stop_at_exit();
     test_the_reverb_leaves_a_tail();
     test_a_stall_holds_the_sound();
+    test_a_movies_sound_is_heard_as_it_plays();
+    test_a_movie_in_step_waits_for_the_ticks();
+    test_a_movie_nobody_hears_is_not_followed();
     std::error_code ignored;
 
     std::filesystem::remove_all(disc_folder, ignored);

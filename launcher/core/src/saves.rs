@@ -17,6 +17,8 @@ use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use crate::saves_rac5;
+
 /// One mod a save was played with, as the mark beside it names it (`save0.mods`).
 #[derive(Debug, Clone, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
@@ -382,7 +384,7 @@ fn copy_missing(from: &Path, to: &Path) -> Result<usize, String> {
 }
 
 /// Decode BCD (Binary Coded Decimal) byte: e.g. 0x26 -> 26.
-fn decode_bcd(byte: u8) -> Option<u32> {
+pub(crate) fn decode_bcd(byte: u8) -> Option<u32> {
     let high = (byte >> 4) as u32;
     let low = (byte & 0x0F) as u32;
     if high <= 9 && low <= 9 {
@@ -579,10 +581,10 @@ fn is_rac2(serial: &str) -> bool {
 }
 
 /// How many save slots the game on `serial` has: Going Commando and the games after it have four
-/// (`save0.bin` to `save3.bin`), Ratchet & Clank five. Other games: five, until their saves are
-/// known.
+/// (`save0.bin` to `save3.bin`; Size Matters' are in one file, `saves_rac5.rs`), Ratchet & Clank five.
+/// Other games: five, until their saves are known.
 pub fn slot_count(serial: &str) -> usize {
-    if is_rac2(serial) || is_rac3(serial) || is_rac4(serial) {
+    if is_rac2(serial) || is_rac3(serial) || is_rac4(serial) || saves_rac5::is_rac5(serial) {
         4
     } else {
         5
@@ -607,6 +609,11 @@ pub fn get_planet_name(serial: &str, planet_id: u32) -> Option<String> {
     }
     if is_rac2(serial) {
         if let Some((_, name)) = RAC2_PLANETS.iter().find(|(id, _)| *id == planet_id) {
+            return Some(name.to_string());
+        }
+    }
+    if saves_rac5::is_rac5(serial) {
+        if let Some(name) = saves_rac5::planet(planet_id) {
             return Some(name.to_string());
         }
     }
@@ -748,8 +755,14 @@ fn inspect_card(card_dir: &Path, serial: &str) -> GameSaveStatus {
                 }
             }
 
-            // The game's slots: save0.bin onwards.
-            for i in 0..slot_count(serial) {
+            // Size Matters' slots are in one file.
+            if saves_rac5::is_rac5(serial) {
+                slots = one_file_slots(&target_dir.join(folder), folder);
+            }
+
+            // The other games' slots: save0.bin onwards.
+            let files = if saves_rac5::is_rac5(serial) { 0 } else { slot_count(serial) };
+            for i in 0..files {
                 let fname = format!("save{i}.bin");
                 let save_path = target_dir.join(&fname);
                 let (exists, size, mtime, is_empty, timestamp, bolts, planet_id, planet_name) = if save_path.is_file() {
@@ -815,6 +828,40 @@ fn inspect_card(card_dir: &Path, serial: &str) -> GameSaveStatus {
         coop_saves,
         backups,
     }
+}
+
+/// The slots of Size Matters' save file at `path`, named `filename`; four empty ones when it is not there or cannot be
+/// read. Its slots have the day they were saved on and no hour, so only the one written last has the file's time.
+fn one_file_slots(path: &Path, filename: &str) -> Vec<SaveSlotInfo> {
+    let bytes = fs::read(path).unwrap_or_default();
+    let mods = save_mods(path);
+    let last = saves_rac5::last_slot(&bytes);
+    let written = path
+        .metadata()
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_millis() as u64);
+    let read = saves_rac5::slots(&bytes)
+        .unwrap_or_else(|| std::array::from_fn(|_| SaveSummary { empty: true, ..SaveSummary::default() }));
+    read.into_iter()
+        .enumerate()
+        .map(|(slot_index, s)| SaveSlotInfo {
+            slot_index,
+            filename: filename.to_string(),
+            path: path.to_string_lossy().to_string(),
+            size: bytes.len() as u64,
+            exists: !s.empty,
+            is_empty: s.empty,
+            bolts: s.bolts,
+            planet_id: s.planet_id,
+            planet_name: s.planet_name,
+            timestamp: s.timestamp,
+            modified_millis: written.filter(|_| last == Some(slot_index)),
+            editable: false,
+            mods: if s.empty { None } else { mods.clone() },
+        })
+        .collect()
 }
 
 /// What ends the name of a card's co-op folder.

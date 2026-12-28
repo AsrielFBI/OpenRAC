@@ -16,6 +16,7 @@
 #include "game/common/frontend/effect_attachment.h"
 #include "game/common/frontend/geometry.h"
 #include "game/common/frontend/photo_hide.h"
+#include "game/common/frontend/picture_motion.h"
 #include "game/common/frontend/scene_frame_internal.h"
 
 namespace openrac::frontend {
@@ -393,6 +394,41 @@ void hide_photo_effects(SceneFrame& frame) {
     frame.input.strip_vertices = frame.strip_vertices;
 }
 
+// Draws the strips, in a frame between two pictures, part way from where the game says their
+// vertices were in the last one. A view whose camera cut shows them where they are.
+void move_strips(SceneFrame& frame) {
+    const Kept& scene = frame.scene;
+    const float alpha = frame.output.alpha;
+
+    // At a picture itself nothing moves, and most games say nothing of the last one.
+    if (alpha >= 1.0f || scene.strip_previous.empty()
+        || scene.strip_previous.size() != scene.strip_vertices.size()) {
+        return;
+    }
+
+    // Strips that follow a parent have been copied already.
+    if (frame.strip_vertices.empty()) {
+        frame.strip_vertices = scene.strip_vertices;
+    }
+
+    for (const renderer::EffectStrip& strip : scene.strips) {
+        // Hold to the vertices there are, and to a shot that goes on.
+        if (strip.first > frame.strip_vertices.size()
+            || strip.count > frame.strip_vertices.size() - strip.first
+            || !shot_goes_on(scene, strip.view)) {
+            continue;
+        }
+
+        move_vertices(
+            std::span(frame.strip_vertices).subspan(strip.first, strip.count),
+            std::span(scene.strip_previous).subspan(strip.first, strip.count),
+            alpha
+        );
+    }
+
+    frame.input.strip_vertices = frame.strip_vertices;
+}
+
 // Lays the strips that follow a free camera for the one this frame is drawn with.
 void set_camera_strips(SceneFrame& frame) {
     const auto strips = frame.input.strips;
@@ -427,6 +463,7 @@ void set_effects(SceneFrame& frame) {
     const auto attachments = effect_parents(frame);
 
     set_attached_strips(frame, attachments);
+    move_strips(frame);
     if (frame.output.alpha < 1.0f && !frame.scene.split_motion.points.empty()) {
         if (frame.strip_vertices.empty()) {
             frame.strip_vertices = frame.scene.strip_vertices;

@@ -55,6 +55,12 @@ void renderer_shader_recipes(ShaderRecipes& recipes, bool /*enhanced*/) {
     // A mask strip and the strip it weighs, in one draw (EffectRenderer::build_layer_shader).
     constexpr std::string_view layers = "#define OPENRAC_EFFECT_LAYERS 1\n";
     recipes.graphics("effect layers", define(shaders::effect_vert, layers), define(fixed, layers));
+    // Strips that an image is projected on, with their alpha test (EffectRenderer::prepare_projected).
+    recipes.graphics(
+        "effect projected strips",
+        define(shaders::effect_vert, "#define OPENRAC_EFFECT_PROJECTED 1\n"),
+        effect
+    );
     recipes.graphics(
         "effect untextured",
         shaders::effect_vert,

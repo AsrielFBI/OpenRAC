@@ -275,6 +275,11 @@ private:
     std::unordered_map<std::uint32_t, gpu::Texture> m_pictures;
     // Copies the target as drawn so far into snapshot `id`.
     void keep_snapshot(std::uint32_t id, const RenderTarget& target);
+    // The last PreviousPicture done, by its picture.
+    std::unordered_map<std::uint32_t, PreviousPicture> m_previous;
+    // Makes the frame that the recording before kept the picture of this one. Does nothing when the
+    // same recording is drawn again.
+    void turn_previous(const PreviousPicture& previous);
     // When a snapshot is asked for again after the device had no memory for one.
     gpu::AllocationRetry m_snapshot_retry;
     // The recorder's screen effects (openrac_frame_screen_effect), drawn where they come.

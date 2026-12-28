@@ -165,6 +165,9 @@ constexpr Entry kEntries[] = {
     {Id::PhotoMode, Tab::Game, "Photo mode", kAction, kA, "Photo mode",
      "Holds the game and gives you a free camera, to take pictures or film. Esc or B leaves. Its "
      "keys are in Controls; its shortcut is in Controls, Hotkeys."},
+    {Id::Language, Tab::Game, "Language", kChoice, kA, "Language",
+     "The game's texts and voices, where the disc has them. The texts change with the next level or "
+     "at the game's next start."},
     {Id::Volume, Tab::Game, "Sound", kChoice, kA, "Volume",
      "The game's volume, in steps of 10%. Its keys are in Controls, Hotkeys."},
     {Id::VolumeEffects, Tab::Game, "Sound", kChoice, kA, "Effects",
@@ -286,6 +289,9 @@ constexpr Entry kEntries[] = {
      "twice: the first asks."},
 
     // ---- Multiplayer ----
+    {Id::MatchRoom, Tab::Multiplayer, "Two computers", kPanel, kA, "Play with another computer",
+     "Opens a room for the other player to join, or joins one by its code. Both need the same "
+     "version of the game. Nothing goes to a server before you pick one of the two."},
     {Id::MultiplayerChat, Tab::Multiplayer, "Online session", kPanel, kA, "Multiplayer",
      "Manage players, voice, chat, your account and connection."},
     {Id::SplitScreen, Tab::Multiplayer, "Two players here", kChoice, kAG, "Split screen",
@@ -438,6 +444,7 @@ constexpr std::array<const char*, kIds> kOptionNames = {
     "enhanced_advanced",
     "enhanced_materials",
     "photo_mode",
+    "language",
     "volume",
     "volume_effects",
     "volume_music",
@@ -484,6 +491,7 @@ constexpr std::array<const char*, kIds> kOptionNames = {
     "touch_camera_speed",
     "touch_move_controls",
     "controls_reset",
+    "match_room",
     "multiplayer_chat",
     "split_screen",
     "debug_overlay",

@@ -91,6 +91,22 @@ void test_views(unsigned players) {
     CHECK(!motion.match_views(old.views, now.views));
 }
 
+// A view without a camera stays as it is, and so do all of them when a player is new.
+void test_views_without_a_source() {
+    const auto old = picture(2, 0), alone = picture(1, 0);
+    auto now = picture(2, 2);
+    SplitMotion motion;
+
+    now.views[0].has_camera = false;
+    CHECK(motion.match_views(old.views, now.views));
+    CHECK(!motion.follows(now.views[0].view + 1) && motion.follows(now.views[1].view + 1));
+    CHECK(motion.camera(now.views[0], 0.5f) == now.views[0].camera);
+    // Zero is the whole screen, no player's view.
+    CHECK(!motion.follows(0));
+    CHECK(!motion.match_views(alone.views, now.views));
+    CHECK(motion.camera(now.views[1], 0.5f) == now.views[1].camera);
+}
+
 void test_strips() {
     const auto old = picture(2, 0), now = picture(2, 2);
     SplitMotion motion;
@@ -128,6 +144,7 @@ int main() {
     test_views(2);
     test_views(3);
     test_views(4);
+    test_views_without_a_source();
     test_strips();
     return openrac::test::result();
 }

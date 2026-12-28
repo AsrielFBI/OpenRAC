@@ -44,8 +44,12 @@
 
 namespace openrac::frontend {
 
+bool SceneRenderState::draws_levels() const {
+    return profile != nullptr && profile->has_levels();
+}
+
 bool SceneRenderState::enhanced_graphics_available() const {
-    return renderer::enhanced_rendering_available();
+    return renderer::enhanced_rendering_available() && draws_levels();
 }
 
 bool SceneRenderState::bounced_light_available() const {

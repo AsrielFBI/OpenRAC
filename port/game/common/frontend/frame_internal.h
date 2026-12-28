@@ -100,8 +100,8 @@ TickMobys pose_mobys(
 // Gives the scene this tick's fog and the lights as the game holds them.
 void light_scene(std::span<const std::uint8_t> ram, const host::GameState& state);
 
-// Keeps this tick's scene for the frames drawn until the next one (Kept), the last tick's as
-// where they move from, and counts the tick.
+// Keeps this tick's scene for the frames drawn until the next one (Kept), the last picture's as
+// where they move from when it came right before (`adjacent`, PictureClock), and counts the tick.
 void keep_tick(
     std::span<const std::uint8_t> ram,
     const host::GameState& state,
@@ -172,6 +172,8 @@ struct TickPackets {
     std::vector<renderer::EffectVertex> strip_vertices;
     // The effect strips decoded from the 2D path.
     std::vector<renderer::EffectStrip> strips;
+    // Where their vertices were in the last picture (Kept::strip_previous).
+    std::vector<renderer::Vec3> strip_previous;
     // Where in it the world goes.
     std::size_t before_world = 0;
     // The frame recorder's commands this list was built with, and where they go in it.

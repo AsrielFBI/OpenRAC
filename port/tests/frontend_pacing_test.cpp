@@ -2,10 +2,11 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // The frontend's pacing arithmetic (game/common/frontend/pacing.h): the refresh a frame is shown
-// at, how far between ticks the scene is at a refresh for the PAL and NTSC tick rates, and when the
-// frame cap lets a frame start. Characterisation tests: they pin what the functions return, so a
-// change to them cannot move a value unseen. Each expected value is written as the arithmetic that
-// gives it. The clock is never read: every time is an offset from a fixed point.
+// at, how far between ticks the scene is at a refresh for the PAL and NTSC tick rates, how long a
+// picture lasts that a game may show for several ticks, and when the frame cap lets a frame start.
+// Characterisation tests: they pin what the functions return, so a change to them cannot move a
+// value unseen. Each expected value is written as the arithmetic that gives it. The clock is never
+// read: every time is an offset from a fixed point.
 
 #include <chrono>
 #include <cmath>
@@ -23,6 +24,7 @@ using openrac::frontend::frame_may_start;
 using openrac::frontend::kLagTicks;
 using openrac::frontend::kLowLatencyLagTicks;
 using openrac::frontend::may_skip_late_frame;
+using openrac::frontend::PictureClock;
 using openrac::frontend::present_lead;
 using openrac::frontend::shown_at;
 using openrac::frontend::tick_alpha;
@@ -239,6 +241,179 @@ void test_the_tick_waits_for_a_frame_no_longer_than_its_work_allows() {
     CHECK(tick_slip(1.0 / 144.0, period, kLowLatencyLagTicks, 0.001) == 0.0);
 }
 
+// A picture every `ticks` ticks, each as many units further, shown at `rate` refreshes a second:
+// every frame has moved on by the time since the last one, across all of the picture's ticks, with
+// the refreshes' `jitter` in seconds too. Each picture is seen a little after its tick was due.
+// `counted`: a tick without a picture is a frame of the run.
+void check_long_picture_motion(int ticks, int rate, double jitter, bool counted) {
+    constexpr double kTicks = 60.0;
+    constexpr double kSeen = 0.006;
+    const duration<double> period(1.0 / kTicks);
+    const duration<double> seen(kSeen);
+    const auto gap = static_cast<std::uint64_t>(counted ? ticks : 1);
+    PictureClock clock;
+
+    // A picture before the first refresh, held as long as the others: from then on it is known.
+    CHECK(!clock.capture(true, 1, start() - span(ticks / kTicks), period, seen));
+
+    for (int held = 1; held < ticks; ++held) {
+        CHECK(!clock.hold());
+        CHECK(clock.stands());
+    }
+
+    int tick = -1;
+    float shown = 0.0f;
+    double last = 0.0;
+
+    // A second of refreshes, the first a little after a picture is seen.
+    for (int n = 0; n < rate; ++n) {
+        const double time = (n + 0.3) / rate + jitter * ((n * 7) % 5 - 2);
+
+        // The ticks up to this refresh: a picture, then none.
+        while (tick < static_cast<int>(time * kTicks)) {
+            ++tick;
+
+            if (tick % ticks == 0) {
+                CHECK(clock.capture(true, gap, start() + span(tick / kTicks), period, seen));
+                CHECK(clock.several_ticks());
+            } else {
+                CHECK(clock.hold() && !clock.stands());
+            }
+        }
+
+        const float from = static_cast<float>(tick - tick % ticks);
+        const float place =
+            from + static_cast<float>(ticks) * clock.alpha(start() + span(kSeen + time));
+
+        // The picture kept at tick 0 starts at 0, a unit a tick.
+        CHECK(std::abs(place - shown - static_cast<float>((time - last) * kTicks)) < 1e-3f);
+        shown = place;
+        last = time;
+    }
+}
+
+// A game's picture that lasts several ticks moves evenly over all of them, whatever the display's
+// rate.
+void test_a_long_picture_moves_evenly() {
+    constexpr double kJitter = 0.0004;
+
+    // Displays at the tick's rate, at whole multiples of it, and one that is neither.
+    for (const int rate : {60, 120, 144, 240}) {
+        check_long_picture_motion(2, rate, 0.0, true);
+        check_long_picture_motion(2, rate, kJitter, false);
+        check_long_picture_motion(3, rate, kJitter, true);
+    }
+}
+
+// Pictures that are seen late, each by as much and by more than a tick, move over the whole time until
+// the next one is seen.
+void test_late_pictures_move_until_the_next() {
+    const duration<double> period(1.0 / 60.0);
+    const duration<double> late(0.020);
+    auto due = start();
+    PictureClock clock;
+
+    CHECK(!clock.capture(true, 1, due, period, late));
+
+    // Ten pictures: the first of them is known to last two ticks.
+    for (int n = 0; n < 10; ++n) {
+        due += span(2.0 / 60.0);
+        clock.hold();
+        CHECK(clock.capture(true, 1, due, period, late));
+        CHECK(clock.alpha(due + span(0.020)) < 1e-5f);
+        CHECK(std::abs(clock.alpha(due + span(0.020 + 1.0 / 60.0)) - 0.5f) < 1e-5f);
+    }
+}
+
+// One late picture among others that are in time moves the next ones by a part of its lateness.
+void test_a_late_picture_moves_the_others_little() {
+    const duration<double> period(1.0 / 60.0);
+    const duration<double> span_of_two = 2 * period;
+    auto due = start();
+    PictureClock clock;
+
+    CHECK(!clock.capture(true, 1, due, period, {}));
+
+    // The second to last is 8 ms late.
+    for (const double late : {0.0, 0.0, 0.008, 0.0}) {
+        due += span(2.0 / 60.0);
+        clock.hold();
+        CHECK(clock.capture(true, 1, due, period, duration<double>(late)));
+    }
+
+    // A quarter of it, then three quarters of that.
+    CHECK(std::abs(clock.alpha(due + span(0.0015)) - 0.0f) < 1e-5f);
+    CHECK(std::abs(clock.alpha(due + span(0.0015 + 1.0 / 60.0)) - 0.5f) < 1e-5f);
+    CHECK(clock.span() == span_of_two);
+}
+
+// A picture that is held for longer than the last one moves on for a tick, as it was seen late, then
+// stands, and the next one is taken to last as long.
+void test_a_longer_picture_stands() {
+    const duration<double> period(1.0 / 60.0);
+    PictureClock clock;
+
+    CHECK(!clock.capture(true, 1, start(), period, {}));
+    CHECK(!clock.hold());
+    CHECK(clock.capture(true, 1, start() + span(2.0 / 60.0), period, {}));
+    CHECK(clock.hold() && !clock.stands());
+    CHECK(clock.hold() && !clock.stands());
+    CHECK(!clock.hold() && clock.stands());
+    CHECK(clock.alpha(start() + span(4.5 / 60.0)) == 1.0f);
+    CHECK(clock.capture(true, 1, start() + span(6.0 / 60.0), period, {}));
+    CHECK(clock.span() == 4 * period);
+}
+
+// A game that starts to draw every tick has one-tick pictures at once, each from the one before.
+void test_a_picture_every_tick_lasts_one() {
+    const duration<double> period(1.0 / 60.0);
+    PictureClock clock;
+
+    CHECK(!clock.capture(true, 1, start(), period, {}));
+    CHECK(!clock.hold());
+    CHECK(clock.capture(true, 2, start() + span(2.0 / 60.0), period, {}));
+    CHECK(clock.several_ticks());
+    CHECK(clock.capture(true, 1, start() + span(3.0 / 60.0), period, {}));
+    CHECK(!clock.several_ticks());
+    CHECK(clock.span() == period);
+}
+
+// A picture left out, or a long wait, leaves the next with nothing to move from.
+void test_a_gap_ends_a_pictures_motion() {
+    const duration<double> period(1.0 / 60.0);
+    PictureClock clock;
+
+    CHECK(!clock.capture(true, 1, start(), period, {}));
+    // Two frames on without a tick held between: a picture was left out.
+    CHECK(!clock.capture(true, 2, start(), period, {}));
+
+    // One tick more than a picture lasts.
+    for (int held = 0; held < PictureClock::kMostTicks; ++held) {
+        CHECK(!clock.hold());
+    }
+
+    CHECK(!clock.capture(true, PictureClock::kMostTicks + 1, start(), period, {}));
+}
+
+// A game that never shows a picture for several ticks: one tick each, as if the clock were not
+// there.
+void test_other_pictures_keep_one_tick() {
+    const duration<double> period(1.0 / 60.0);
+    PictureClock clock;
+
+    CHECK(clock.capture(false, 1, start(), period, {}));
+    CHECK(!clock.active());
+    CHECK(!clock.hold());
+    CHECK(!clock.continuing() && !clock.stands());
+    // Ticks that are no frames of the run come between no two pictures, however many they are.
+    CHECK(!clock.hold() && !clock.active());
+    CHECK(clock.capture(false, 1, start(), period, {}));
+    // The tick after a held one is not next to the last picture, as the tick numbers say.
+    CHECK(!clock.capture(false, 2, start(), period, {}));
+    CHECK(!clock.several_ticks());
+    CHECK(clock.span() == period);
+}
+
 // Feed pictures moving two units every two blanks. The 144 Hz refresh walks across both
 // blank boundaries. With jitter, distance must still track display time, not frame number.
 void test_split_steps(int hz, bool jitter) {
@@ -314,6 +489,13 @@ void test_split_cadence() {
 
 // Runs the frontend's frame and tick pacing checks.
 int main() {
+    test_a_long_picture_moves_evenly();
+    test_late_pictures_move_until_the_next();
+    test_a_late_picture_moves_the_others_little();
+    test_a_longer_picture_stands();
+    test_a_picture_every_tick_lasts_one();
+    test_a_gap_ends_a_pictures_motion();
+    test_other_pictures_keep_one_tick();
     test_split_cadence();
     test_recording_keeps_late_frames();
     test_a_frame_is_shown_when_drawn();

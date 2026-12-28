@@ -43,6 +43,7 @@ import struct
 from dataclasses import dataclass, field
 from typing import NamedTuple
 
+from translator.csource import bitfields
 from translator.csource import ctype
 from translator.csource import patched_c
 from translator.csource import wide_c
@@ -439,6 +440,7 @@ class Unit:
         self.ast = ast
         self.report = report
         self.decls: dict[str, dict] = {}
+        self.layout: wide_c.Layout | None = None  # made for the first record with bit-fields
         self.tag_of: dict[str, str] = {}          # anonymous record/enum id -> typedef name
         self.typedefs: dict[str, ctype.Type] = {}  # sugared
         self.fn: _Fn | None = None
@@ -835,9 +837,7 @@ class Unit:
         attrs = []
         lines = [f"{indent}{tag_word}{(' ' + tag) if tag else ''} {{"]
         children = _inner(decl)
-        narrow = self._narrow_bitfields(children) if tag_word == "struct" else set()
-        if narrow:
-            attrs.append("aligned(8)")
+        units = self.bit_units(decl)
         i = 0
         while i < len(children):
             c = children[i]
@@ -861,8 +861,10 @@ class Unit:
                 # are the enclosing scope's in C, so it is written before the record too.
                 before.extend(self.enum(c))
             elif k == "FieldDecl":
-                lines.append(indent + "    " + self.field(c, c.get("id") in narrow) + ";")
+                lines.append(indent + "    " + self.field(c, units.get(c["id"])) + ";")
             i += 1
+        if units:
+            attrs.append(f"aligned({self.layout.record(decl)[1]})")  # what the types it had gave the record
         attr = f" __attribute__(({', '.join(attrs)}))" if attrs else ""
         lines.append(f"{indent}}}{attr};")
         return lines if hoist is not None else before + lines
@@ -873,31 +875,23 @@ class Unit:
                 return c["value"]
         return "16"
 
-    def _narrow_bitfields(self, children: list[dict]) -> set[str]:
-        """The 64-bit bit-fields to write as 32-bit ones: a run of them that fills only a word. The
-        console's compiler puts the next member right behind the word. Microsoft's layout, which Clang
-        takes for Windows, gives the run a whole aligned doubleword and moves what follows. The record
-        keeps the doubleword's alignment (record)."""
-        narrow: set[str] = set()
-        run: list[dict] = []
-        bits = 0
-        for f in [*children, {}]:
-            width = None
-            if f.get("kind") == "FieldDecl" and f.get("isBitfield") and self._wide(self.ty(f)):
-                width = next((int(c["value"]) for c in _inner(f) if "value" in c), None)
-            if width:
-                run.append(f)
-                bits += width
-                continue
-            if 24 < bits <= 32:
-                narrow.update(r["id"] for r in run)
-            run, bits = [], 0
-        return narrow
+    def bit_units(self, decl: dict) -> dict[str, int]:
+        """The bit-fields of a record that are written with another type, and its size (bitfields.py)."""
+        if not any(c.get("isBitfield") for c in _inner(decl)):
+            return {}
+        if self.layout is None:
+            self.layout = wide_c.Layout(self)
+        placed = self.layout.bit_units(decl)
+        if placed.wrong:
+            self.report.problems.append(f"{self.record_tag(decl) or 'a record'}: no units place its bit-fields "
+                                        "on Windows where the console has them")
+        return placed.types
 
-    def field(self, f: dict, narrow: bool = False) -> str:
+    def field(self, f: dict, unit: int | None = None) -> str:
         t = self.ty(f)
-        if narrow:
-            t = ctype.Base("unsigned int" if "unsigned" in self.resolve(t).name else "int")
+        if unit is not None:
+            sign = "unsigned" if self.resolve(t).name.startswith("unsigned") else "signed"
+            t = ctype.Base(f"{sign} {bitfields.UNITS[unit]}")
         text = self.declare(t, f.get("name", ""))
         attrs = []
         width = None
@@ -1317,8 +1311,10 @@ class Unit:
         for vid, var in fn.statics.items():
             d = self.decls[vid]
             # Its place in the source stays out of it: a savestate of an older build finds its static
-            # after an edit above it. `var` tells the function's own statics apart.
-            site_key = f"{self.unit}\0{fn.name}\0{fn.home}\0{var}"
+            # after an edit above it. `var` tells the function's own statics apart. A file's static is
+            # one variable for all its functions.
+            owner = "\0" if var.endswith("_of_file_") else f"{fn.name}\0{fn.home}"
+            site_key = f"{self.unit}\0{owner}\0{var}"
             site = int.from_bytes(hashlib.blake2b(site_key.encode(), digest_size=8).digest(), "little")
             generation = f"{var}cache_generation_"
             fresh = f"{var}fresh_"
@@ -2500,7 +2496,7 @@ class Unit:
                 return f"(({self.host(ctype.strip_quals(self.ty(child)))})({wide}))"
             lv = self.lv(child)
             if self._wide_bitfield(child):
-                # It may be written as a 32-bit one (_narrow_bitfields), and is read as its own type.
+                # It may be written with a smaller type (bit_units), and is read as its own.
                 return f"(({self.host(ctype.strip_quals(self.ty(child)))})({lv.text}))"
             if (lv.addr is not None and getattr(self.program, "spr_copies", False) and self._volatile_word(self.ty(child))
                     and (spr := _spr_register(lv.addr)) is not None):
@@ -2765,9 +2761,13 @@ class Unit:
         name = self.program.looked_up_name(sym)
         modules = self._own_modules()
         if name is None:
-            if len(modules) > 1 and len({o for o, _ in self.program.code_places(sym)}) > 1:
+            places = self.program.code_places(sym) if modules else []
+            if len({o for o, _ in places}) < 2:
+                return None
+            if len(modules) > 1:
                 raise Unsupported(f"nothing looks up the place of {sym} in the module that is loaded")
-            return None
+            # A function that others share, at its place in this function's own module.
+            return next((hexaddr(address) for overlay, address in places if overlay in modules), None)
         if len(modules) == 1 and next(iter(modules)) in self.program.looked_up[name]:
             return hexaddr(self.program.looked_up[name][next(iter(modules))])
         return f"OPENRAC_PLACE({self.program.looked_up_number(name)})"
@@ -2776,7 +2776,9 @@ class Unit:
         """The relocatable modules that have the function being translated; none in a program without modules."""
         if not self.program.looked_up or self.fn is None:
             return set()
-        return {o for o, _ in self.program.code_places(self.fn.code) if o >= 0}
+        places = self.program.code_places(self.fn.code)
+        # A file's own helper has no place: it is in the modules that the file's functions are in.
+        return {o for o, _ in places if o >= 0} if places else self.program.unit_modules().get(self.unit, set())
 
     def _own_level_name(self, sym: str) -> str:
         """hostgen.json "place_levels": another executable's level function as this program names
@@ -3458,11 +3460,15 @@ class Unit:
         if ref.get("kind") == "FunctionDecl":
             raise Unsupported(f"function {sym} as an lvalue")
         addr = self._global_symbol_address(sym)
-        if addr is None:
+        if addr is None or self._file_static(d):
+            # (A symbol of that name can be another file's: fdlibm has a `huge` in each.)
             value = self._static_constant(d)
             if value is not None:
                 return LV(value)
-            raise Unsupported(f"global {sym} has no known address")
+            if addr is None and self._file_static(d):
+                addr = fn.statics[rid] = f"{d['name']}_of_file_"
+            if addr is None:
+                raise Unsupported(f"global {sym} has no known address")
         return LV(self.gref(t, addr), addr)
 
     def _global_symbol_address(self, sym: str) -> str | None:
@@ -3817,6 +3823,13 @@ class Unit:
             return None
         finally:
             self.fn_static_init = saved
+
+    def _file_static(self, d: dict) -> bool:
+        """Whether a file's own static with an initializer (newlib's `static const char blanks[]`, fdlibm's tables)
+        gets game memory of the port's, with the values the C gives it: no symbol table says where the console has
+        it. hostgen.json "file_statics" asks for it: code translated from the disc would use the console's."""
+        return (self.fn is not None and getattr(self.program, "file_statics", False) and d.get("kind") == "VarDecl"
+                and d.get("storageClass") == "static" and bool(d.get("init")))
 
     def _run_at(self, sym: str, places: list[tuple[int, int]]) -> set[str]:
         """The functions a call of SYM through its PLACES runs, for the report: SYM, or its variants there

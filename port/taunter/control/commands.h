@@ -27,6 +27,8 @@ constexpr std::size_t kBankSlots = 128;
 // level has 26 (docs/taunter/GATE.md, Peaks). Each has one event to come, for which the event queue
 // keeps room (events.h), and a script in the mixer (sequencer/script.h).
 constexpr std::size_t kMostSounds = 1024;
+// The registers that all scripts share.
+constexpr std::int32_t kGlobalRegisters = 32;
 // libsd's reverb types, 0 for none to 9.
 constexpr std::int32_t kReverbTypes = 10;
 
@@ -110,11 +112,12 @@ struct SetStreamVolume {
     std::int32_t pan = 0;      // Degrees from the middle.
 };
 
-// Pauses a stream, or lets it go on. Its group's pause is kept apart.
+// Pauses a stream, or lets it go on: both of its pauses as they are to be.
 struct PauseStream {
-    std::uint32_t stream = 0;  // The stream.
-    std::uint32_t slot = 0;    // Its place.
-    bool paused = false;       // What it is to be.
+    std::uint32_t stream = 0;   // The stream.
+    std::uint32_t slot = 0;     // Its place.
+    bool paused = false;        // The game's own.
+    bool group_paused = false;  // Its group's.
 };
 
 // Keeps the music's streams where they are, whatever is asked for them, or lets go of them.
@@ -134,6 +137,23 @@ struct PauseGroups {
     std::uint32_t pause = 0;   // The groups to pause.
     std::uint32_t resume = 0;  // The groups to let go on.
     std::uint32_t stop = 0;    // Stop takes precedence. Recordings receive individual stops.
+};
+
+// Pauses a sound with those it has started, or lets it go on, whatever its group is; one that is over is left alone.
+struct PauseSound {
+    std::uint32_t handle = 0;  // The sound.
+    bool paused = false;       // What it is to be.
+};
+
+// Sets a register that all scripts read.
+struct SetRegister {
+    std::uint32_t number = 0;  // Below kGlobalRegisters.
+    std::int8_t value = 0;     // What it is to hold.
+};
+
+// Has what the game plays be alike on both sides, or not (Sounds::set_mono).
+struct SetMono {
+    bool mono = false;  // What it is to be.
 };
 
 // Sets the reverb. A new type, or a new length of its lines, is a new effect; the old one goes back
@@ -182,11 +202,6 @@ struct SetHeard {
     std::int32_t volume = -1;
 };
 
-// The third library's playback mode.
-struct SetMono {
-    bool mono = false;
-};
-
 // What a command does.
 using Action = std::variant<
     PutBank,
@@ -207,6 +222,8 @@ using Action = std::variant<
     LockStream,
     UnlockStreams,
     PlaceSound,
+    PauseSound,
+    SetRegister,
     SetDucker,
     SetHeard,
     SetMono,

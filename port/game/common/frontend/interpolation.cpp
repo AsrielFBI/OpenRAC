@@ -262,6 +262,11 @@ std::chrono::steady_clock::duration slip() {
 
 // How far the scene is from the last tick's to the kept one's at that refresh.
 float alpha_at(std::chrono::steady_clock::time_point display) {
+    // A picture that lasts several ticks moves over all of them.
+    if (pacing.picture.several_ticks()) {
+        return pacing.picture.alpha(display);
+    }
+
     if (pacing.split.two_ticks()) {
         return pacing.split.alpha(display);
     }
@@ -469,6 +474,14 @@ std::string enhanced_graphics_error() {
     const auto* lighting = g ? g->render.scene.level_lighting() : nullptr;
 
     return lighting ? std::string(lighting->load_error()) : std::string{};
+}
+
+bool draws_levels() {
+    return g && g->render.draws_levels();
+}
+
+bool knows_cutscenes() {
+    return g && g->render.profile->cutscene_mode().has_value();
 }
 
 // Returns whether the open frontend can draw enhanced graphics for its level.
@@ -1378,8 +1391,9 @@ bool interpolating() {
         return false;
     }
 
-    // Even at exactly 60 Hz the middle blank splits a 30 Hz picture into two samples.
-    if (pacing.split.two_ticks()) {
+    // Each tick of a picture that lasts several has a frame of its own. Even at exactly 60 Hz the
+    // middle blank splits a 30 Hz picture into two samples.
+    if (pacing.picture.several_ticks() || pacing.split.two_ticks()) {
         return true;
     }
 
@@ -1405,8 +1419,11 @@ bool wants_between() {
     // Without a camera, only for a game whose menus are 2D alone (profile.h): there is nothing to
     // move between the ticks, and the frames are the tick's picture shown at the player's rate.
     const unsigned age = pacing.split.continuing() ? 2u : 1u;
+    // A picture that goes on after its first tick may have been kept some of the run's frames ago;
+    // one that has moved for its time stands until the next.
+    const bool moves = g->kept->frame + age == g->index || pacing.picture.continuing();
 
-    return interpolating() && g->kept->frame + age == g->index && g->kept->has_state
+    return interpolating() && moves && !pacing.picture.stands() && g->kept->has_state
            && (g->kept->has_camera || g->render.profile->frames_between_without_camera());
 }
 

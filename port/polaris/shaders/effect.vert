@@ -22,6 +22,10 @@ out vec2 v_mask_st;
 out float v_mask_alpha;  // times w, as v_colour
 #endif
 
+#ifdef OPENRAC_EFFECT_PROJECTED
+layout(location = 7) in float q;  // what st is divided by at every pixel (EffectStrip::projected)
+#endif
+
 uniform mat4 view_projection;
 uniform mat4 view;
 // A fogged strip's F line (EffectStrip::fog: slope per integer unit of depth, offset, lower and
@@ -68,7 +72,12 @@ void main() {
     if (water_mesh != 0 && gl_Position.w > 0.)
         gl_Position.z = max(gl_Position.z, -.999999 * gl_Position.w);
 #endif
+#ifdef OPENRAC_EFFECT_PROJECTED
+    // A point behind what projects the picture is far outside it.
+    v_stq = vec3(uv, max(q, 1.0e-6));
+#else
     v_stq = vec3(uv, 1.0);
+#endif
 #ifdef OPENRAC_EFFECT_LAYERS
     v_mask_st = mask_st;
     v_mask_alpha = mask_alpha * 255.0 * gl_Position.w;

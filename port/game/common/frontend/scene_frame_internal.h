@@ -56,6 +56,10 @@ inline const renderer::Vec3* camera_pace(const Kept& scene) {
     return scene.camera_pace ? &*scene.camera_pace : nullptr;
 }
 
+// Whether the shot seen in view `view` (a player's number plus one; 0 for the whole screen) goes on
+// from the last picture: what moves in the world may then be drawn part way from there.
+bool shot_goes_on(const Kept& scene, std::uint32_t view);
+
 // Uploads the interpolated transforms and poses used by world and motion rendering.
 void upload_instances(SceneFrame& frame);
 

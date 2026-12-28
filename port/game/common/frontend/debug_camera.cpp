@@ -422,8 +422,70 @@ void face_hero(
     forward = {-x, -y, 0};
 }
 
+scene::Vec3 to_camera_axes(const scene::Vec3& point, bool up_is_y) {
+    return up_is_y ? scene::Vec3{point[2], point[0], point[1]} : point;
+}
+
+scene::Vec3 from_camera_axes(const scene::Vec3& point, bool up_is_y) {
+    return up_is_y ? scene::Vec3{point[1], point[2], point[0]} : point;
+}
+
+namespace {
+
+// `camera` of a world with Y up, in the freecam's axes. A view's first three columns
+// (column-major) are where the world's axes go, so they only change places.
+void turn_upright(renderer::Camera& camera) {
+    renderer::Mat4& view = camera.view;
+
+    camera.position = to_camera_axes(camera.position, true);
+    std::rotate(view.begin(), view.begin() + 8, view.begin() + 12);
+}
+
+// The way back.
+void turn_back(renderer::Camera& camera) {
+    renderer::Mat4& view = camera.view;
+
+    camera.position = from_camera_axes(camera.position, true);
+    std::rotate(view.begin(), view.begin() + 4, view.begin() + 12);
+}
+
+// Keeps `camera`, in the game's axes, as the one last drawn.
+void keep_drawn_view(const renderer::Camera& camera) {
+    const auto& view = camera.view;
+    const std::scoped_lock lock(g_pose_mutex);
+
+    // Elements 2, 6 and 10 (column-major) are the view's third row: the camera's back axis.
+    g_drawn_view = DrawnView{camera.position, {-view[2], -view[6], -view[10]}};
+}
+
+}  // namespace
+
 // Changes only the submitted camera snapshot, keeping game memory and the UI thread untouched.
 void DebugCamera::apply(
+    renderer::FrameInput& input,
+    const CameraDebugFrame& frame,
+    int level,
+    const std::optional<scene::Vec3>& gravity_centre
+) {
+    // Most games' axes are the freecam's own.
+    if (!frame.up_is_y) {
+        apply_upright(input, frame, level, gravity_centre);
+        keep_drawn_view(input.camera);
+        return;
+    }
+
+    turn_upright(input.camera);
+    apply_upright(input, frame, level, std::nullopt);
+    turn_back(input.camera);
+    keep_drawn_view(input.camera);
+
+    // The game's own camera, kept beside the drawn one while its culling is inspected.
+    if (input.culling_camera) {
+        turn_back(*input.culling_camera);
+    }
+}
+
+void DebugCamera::apply_upright(
     renderer::FrameInput& input,
     const CameraDebugFrame& frame,
     int level,
@@ -490,12 +552,6 @@ void DebugCamera::apply(
         {.elapsed = frame.since_off, .pivot = frame.pivot, .walls = frame.walls.get()}
     );
     set_culling(input, settings, m_glide.active(), drawn());
-
-    const auto& view = input.camera.view;
-    const std::scoped_lock lock(g_pose_mutex);
-
-    // Elements 2, 6 and 10 (column-major) are the view's third row: the camera's back axis.
-    g_drawn_view = DrawnView{input.camera.position, {-view[2], -view[6], -view[10]}};
 }
 
 // Orbit turns the eye round the hero's chest and pulls it nearer or further; free flight flies as

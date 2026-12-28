@@ -5,6 +5,8 @@
 //! texts filled in: Going Commando's at 0x00258D70 (NTSC-U v1.01; PAL has the same texts), Up Your
 //! Arsenal's at 0x0037FA58 (PAL; NTSC-U has the same). Deadlocked's are its English texts' two runs
 //! in the levels' order: the planets' list and the maps'. Ratchet & Clank's are in [`crate::saves`].
+//! Size Matters keeps its texts apart from its levels, in HUD/LOCALDAT.BIN: which level is which place
+//! was seen in the port.
 
 use crate::saves::{RAC1_LOCATIONS, RAC1_PLANETS};
 
@@ -120,6 +122,26 @@ const RAC4_LOCATIONS: &[(u32, &str)] = &[
     (13, "Maraxus Prison"),
 ];
 
+/// Size Matters' planets and places by level number (its LEVEL_NN.REL). Its menu is level 0, and its maps
+/// for two players (16 to 20) have no name on a planet.
+const RAC5: &[(u32, &str, &str)] = &[
+    (1, "Pokitaru", "Jowai Resort"),
+    (2, "Ryllus", "Vetega Jungle"),
+    (3, "Kalidon", "Mechanoid Factory"),
+    (4, "Metalis", "Junkyard LXIV"),
+    (5, "Medical Outpost Omega", "Surgical Facility"),
+    (6, "Challax", "Technomite City"),
+    (7, "Dreamtime", ""),
+    (8, "Dayni Moon", "Farming Cooperative"),
+    (9, "Inside Clank", ""),
+    (10, "Quodrona", "Clone Factory"),
+    (15, "Metalis", "Giant Clank"),
+    (21, "Challax", "Giant Clank"),
+    (22, "Kalidon", "Skyboard race"),
+    (23, "Challax", "Skyboard race"),
+    (24, "HIG Treehouse", "California"),
+];
+
 /// The place of level `level` of `game` (`rac1`); none for a level or a game whose names are not
 /// known.
 pub fn place(game: &str, level: u32) -> Option<Place> {
@@ -140,6 +162,7 @@ pub fn place(game: &str, level: u32) -> Option<Place> {
             let location = RAC4_LOCATIONS.iter().find(|(id, _)| *id == story).map(|&(_, name)| name);
             return Some(Place::Planet { planet, location });
         }
+        "rac5" => RAC5,
         _ => return None,
     };
 
@@ -171,6 +194,8 @@ mod tests {
         assert_eq!(doing("rac4", 5).as_deref(), Some("Exploring Kronos · Dark Cathedral"));
         assert_eq!(doing("rac4", 25), doing("rac4", 5), "for two players on one screen too");
         assert_eq!(doing("rac4", 1).as_deref(), Some("Exploring DreadZone Station"));
+        assert_eq!(doing("rac5", 1).as_deref(), Some("Exploring Pokitaru · Jowai Resort"));
+        assert_eq!(doing("rac5", 7).as_deref(), Some("Exploring Dreamtime"));
     }
 
     #[test]
@@ -207,5 +232,8 @@ mod tests {
         for level in [0, 3, 41] {
             assert_eq!(place("rac4", level), None, "rac4 level {level}");
         }
+        // Size Matters' menu, and its first map for two players.
+        assert_eq!(place("rac5", 0), None);
+        assert_eq!(place("rac5", 16), None);
     }
 }

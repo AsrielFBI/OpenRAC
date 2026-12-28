@@ -64,6 +64,8 @@ public:
     void stop() override { m_player.cut(); }
 
 private:
+    // Returns the frame of the mix that is heard `ahead_ns` from now. Without an output that is all of it.
+    [[nodiscard]] double frame_heard(std::int64_t ahead_ns);
     // Returns the frame of the mix that is heard at `time_ns` by the output's word; nothing without one.
     [[nodiscard]] std::optional<double> heard_frame(std::int64_t time_ns) const;
 

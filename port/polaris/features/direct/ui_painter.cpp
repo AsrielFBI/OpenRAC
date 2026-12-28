@@ -375,6 +375,9 @@ void UiPainter::run_command(
             }
 
             break;
+        case FrameOp::ScreenStrip:
+            paint_screen_strip(r, c);
+            break;
         case FrameOp::Fill:
             run_fill(c);
             break;
@@ -386,6 +389,9 @@ void UiPainter::run_command(
             break;
         case FrameOp::Snapshot:
             push_snapshot(c.index);
+            break;
+        case FrameOp::Previous:
+            push_previous(r, c);
             break;
         case FrameOp::ScreenEffect:
             push_screen_effect(r, c);
@@ -535,6 +541,15 @@ void UiPainter::push_snapshot(std::uint32_t id) {
     d.state.target = m_panel;
     d.first = static_cast<std::uint32_t>(m_vertices.size());
     d.snapshot = id;
+    m_draws.push_back(d);
+}
+
+void UiPainter::push_previous(const FrameRecording& r, const FrameCommand& c) {
+    DirectDraw d;
+
+    d.state.target = m_panel;
+    d.first = static_cast<std::uint32_t>(m_vertices.size());
+    d.previous = {c.index, static_cast<std::uint32_t>(c.value), r.serial};
     m_draws.push_back(d);
 }
 
@@ -1711,6 +1726,95 @@ void UiPainter::item_corners(
         v.q = 1.0f;
         std::memcpy(v.rgba, &item.rgba[i], 4);
     }
+}
+
+// ---- Strips of the 2D layer ----
+
+DirectState UiPainter::screen_strip_state(const StripRecord& strip, const UiImage* image) {
+    const EffectState& given = strip.state;
+    DirectState s;
+
+    s.target = m_panel;
+    s.whole = m_whole;
+    s.picture = m_picture;
+    s.unclipped = m_unclipped;
+    s.blend = given.blend;
+    s.depth = given.depth;
+    s.depth_write = given.depth_write;
+    s.colour_writes = given.colour_writes;
+    s.scissor = m_scissor.value_or(whole_target());
+
+    if (strip.tested) {
+        s.alpha_test = given.alpha_test;
+    }
+
+    // Without a texture nothing more is read.
+    if (strip.untextured) {
+        return s;
+    }
+
+    s.textured = true;
+    s.tcc = given.texture_alpha;
+    s.combine = given.combine;
+    s.linear_mag = given.linear_mag;
+    s.linear_min = given.linear_min;
+    s.clamp_s = !given.repeat_s;
+    s.clamp_t = !given.repeat_t;
+
+    if (image != nullptr) {
+        s.texture = m_textures.ui_image(image->hash, *image->image, image->indexed.get());
+
+        if (image->passing) {
+            m_textures.set_passing(s.texture);
+        }
+    } else {
+        s.snapshot_picture = strip.snapshot;
+    }
+
+    return s;
+}
+
+void UiPainter::paint_screen_strip(const FrameRecording& r, const FrameCommand& c) {
+    // A strip past the recording is skipped, and one whose vertices are not all there.
+    if (c.index >= r.strips.size()
+        || r.strips[c.index].first + r.strips[c.index].count > r.strip_vertices.size()) {
+        return;
+    }
+
+    const StripRecord& strip = r.strips[c.index];
+    const UiImage* image = nullptr;
+
+    // One that samples an image needs it.
+    if (!strip.untextured && strip.snapshot == 0) {
+        if (strip.image >= r.images.size() || !r.images[strip.image].image) {
+            return;
+        }
+
+        image = &r.images[strip.image];
+    }
+
+    std::vector<DirectVertex> triangles;
+
+    // Every vertex makes a triangle with the two before it.
+    for (std::uint32_t k = 0; k + 2 < strip.count; ++k) {
+        for (const StripVertex& from :
+             std::span(r.strip_vertices).subspan(std::size_t{strip.first} + k, 3)) {
+            DirectVertex v{};
+
+            v.x = from.x / c.screen_width * 2.0f - 1.0f;
+            v.y = 1.0f - from.y / c.screen_height * 2.0f;
+            v.z = depth_clip(from.z, 1.0);
+            v.s = from.s;
+            // A snapshot has its first row at the bottom.
+            v.t = strip.snapshot != 0 ? from.q - from.t : from.t;
+            v.q = from.q;
+            std::memcpy(v.rgba, &from.rgba, 4);
+            triangles.push_back(v);
+        }
+    }
+
+    start_draw(screen_strip_state(strip, image));
+    append_vertices(triangles);
 }
 
 // ---- Rectangles ----

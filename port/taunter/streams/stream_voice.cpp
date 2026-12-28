@@ -347,27 +347,32 @@ void StreamVoice::add_loud(
     std::span<float> out
 ) noexcept {
     const auto volume = static_cast<float>(loudness.volume);
+    const float mono = loudness.mono ? 1.0f : 0.0f;
 
-    // Its start is as loud as it is asked to be.
+    // Its start is as it is asked to be.
     if (m_played == 0.0) {
         m_volume = Ramp(volume);
-    } else if (m_volume.target() != volume) {
+        m_mono = Ramp(mono);
+    }
+
+    if (m_volume.target() != volume) {
         m_volume.go_to(volume, kGainRamp);
     }
 
+    if (m_mono.target() != mono) {
+        m_mono.go_to(mono, kGainRamp);
+    }
+
     // A mono ring already gives us the same sample on both sides. A pair starts hard left and right.
+    const bool pair = front().track->ring().channels() == 2;
     std::array<float, 2> left{1.0f, 0.0f};
     std::array<float, 2> right{0.0f, 1.0f};
 
     if (loudness.place) {
-        if (front().track->ring().channels() == 2) {
-            if (loudness.mono) {
-                left = right = {1.0f, 1.0f};
-            } else if (loudness.pan != 0) {
-                left = pan_gains(loudness.pan + 270);
-                right = pan_gains(loudness.pan + 90);
-            }
-        } else if (loudness.one_voice && !loudness.mono) {
+        if (pair && loudness.pan != 0) {
+            left = pan_gains(loudness.pan + 270);
+            right = pan_gains(loudness.pan + 90);
+        } else if (!pair && loudness.one_voice) {
             left = pan_gains(loudness.pan);
             right = {};
         }
@@ -378,14 +383,19 @@ void StreamVoice::add_loud(
         const double eased =
             loudness.eased_from + loudness.eased_by * static_cast<double>(loudness.at + at + n / 2);
         const float level = m_volume.next() * static_cast<float>(eased) * m_fade.next();
+        // From where its voices are to all of them on both sides.
+        const float share = m_mono.next();
+        const float placed = 1.0f - share;
+        const float whole = (pair ? frames[n] + frames[n + 1] : frames[n]) * share;
 
-        out[n] += (frames[n] * left[0] + frames[n + 1] * right[0]) * level;
-        out[n + 1] += (frames[n] * left[1] + frames[n + 1] * right[1]) * level;
+        out[n] += ((frames[n] * left[0] + frames[n + 1] * right[0]) * placed + whole) * level;
+        out[n + 1] += ((frames[n] * left[1] + frames[n + 1] * right[1]) * placed + whole) * level;
     }
 }
 
 void StreamVoice::play_plain() noexcept {
     m_volume = Ramp(1.0f);
+    m_mono = Ramp(0.0f);
     m_fade = Ramp(1.0f);
     // Not at its start any more, or that would be asked again.
     m_played = std::max(m_played, 1.0);

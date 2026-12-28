@@ -37,12 +37,16 @@ endfunction()
 openrac_transport_dependencies()
 
 # The parts of a link every game's online play shares: frames, clock, keep-alive (openrac/net_frame.h).
-# Tests compile them against a stream of their own.
+# Tests compile them against a stream of their own. And a game played in step over a link
+# (openrac/coop_step.h, coop_state.h, coop_pipe.h, coop_link.h).
 add_library(openrac_transport STATIC game/common/net/transport.c game/common/net/pins.cpp
             game/common/net/frame.c game/common/net/pulse.c game/common/net/repeat.c
             game/common/net/compact.c game/common/net/wanted.c game/common/net/hits.c game/common/net/stream.c
             game/common/net/replay.c game/common/net/timeline.c
-            game/common/net/playback.c)
+            game/common/net/playback.c
+            game/common/net/coop_step.c game/common/net/coop_state.c game/common/net/coop_pack.c
+            game/common/net/coop_pipe.c game/common/net/coop_link_test.c
+            game/common/net/coop_link_party.c game/common/net/match_servers.c)
 target_include_directories(openrac_transport PUBLIC game/common/include
                            PRIVATE runtime/include game/common "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_link_libraries(openrac_transport PRIVATE MbedTLS::mbedtls Threads::Threads)
@@ -58,6 +62,27 @@ add_test(NAME transport COMMAND "${Python3_EXECUTABLE}"
   "${PROJECT_SOURCE_DIR}/tests/transport_loopback.py" "$<TARGET_FILE:transport_test>"
   "${mbedtls_root}/framework/data_files")
 set_tests_properties(transport PROPERTIES TIMEOUT 30)
+
+# A game played in step: the players' pads, a copy of the game packed, and carried in pieces.
+openrac_add_c_test(coop_step SOURCES tests/coop_step_test.c game/common/net/coop_step.c
+  INCLUDES game/common/include)
+openrac_add_c_test(coop_pack SOURCES tests/coop_pack_test.c game/common/net/coop_pack.c
+  INCLUDES game/common/include)
+openrac_add_c_test(coop_pipe SOURCES tests/coop_pipe_test.c game/common/net/coop_pipe.c
+  INCLUDES game/common/include)
+# The game servers that a hub lists (openrac/match_servers.h).
+openrac_add_c_test(match_servers INCLUDES game/common/include runtime/include
+  LIBS openrac_transport Threads::Threads)
+# Size Matters' room for two computers, from the menu's button to the title after the match.
+openrac_add_c_test(rac5_room SOURCES tests/rac5_room_test.c game/rac5-ntsc/host/coop_room.c
+  INCLUDES . game/common/include runtime/include game/rac5-ntsc/host)
+# The pages of its title menu for that room, and the code that is entered there.
+openrac_add_c_test(rac5_room_page SOURCES tests/rac5_room_page_test.c
+  game/rac5-ntsc/host/room_page.c game/rac5-ntsc/host/room_code.c game/rac5-ntsc/host/room_texts.c
+  INCLUDES . game/common/include runtime/include game/rac5-ntsc/host)
+# Each player's own view of that match: where a part of the HUD goes on the whole picture.
+openrac_add_c_test(rac5_view SOURCES tests/rac5_view_test.c game/rac5-ntsc/host/coop_view.c
+  INCLUDES . game/common/include runtime/include game/rac5-ntsc/host)
 
 # Deadlocked's online client without the game, for tests/rac4_mp_live.py and a server's jar.
 openrac_add_c_test(rac4_mp_live NO_TEST

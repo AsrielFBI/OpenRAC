@@ -15,7 +15,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[3]
 GAMES = ROOT / "port/game"
 FILE = re.compile(r"\.\./[\w./-]+|[\w./-]+\.(?:c|cpp|h|json|png|py|tsv|txt)")
-DECOMP = ("baserom/", "build/", "config/", "include/", "nonmatching/", "src/", "symbol_addrs/")  # not ours to have
+# Not ours to have: the decompilation's, and the units that hostgen makes of a level module's bodies (modules.py).
+DECOMP = ("baserom/", "build/", "config/", "include/", "modules/", "nonmatching/", "src/", "symbol_addrs/")
 
 
 def named(value, key: str = ""):

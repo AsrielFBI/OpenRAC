@@ -15,6 +15,7 @@
 
 namespace kbm3 {
 
+// On foot, and strafing there: as every game with "foot_strafe" (strafe_buttons.hpp).
 using kbm::foot_strafe_buttons;
 using kbm::on_foot;
 using kbm::strafes;

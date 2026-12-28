@@ -590,14 +590,8 @@ function(openrac_add_game config)
 
   # The game: generated C, and the game's own host C if it has any.
   file(GLOB host CONFIGURE_DEPENDS "${config_dir}/host/*.c")
-  # Host C over functions of the program's modules (hostgen.json "modules": Size Matters' drawing), and the
-  # C++ that it calls.
-  set(level_host_cpp "")
-  if(NOT no_modules)
-    file(GLOB level_host CONFIGURE_DEPENDS "${config_dir}/host/levels/*.c")
-    file(GLOB level_host_cpp CONFIGURE_DEPENDS "${config_dir}/host/levels/*.cpp")
-    list(APPEND host ${level_host})
-  endif()
+  # The C++ that its host C calls.
+  file(GLOB host_cpp CONFIGURE_DEPENDS "${config_dir}/host/*.cpp")
   # The host C as written, for the check that each fix it reads is listed for this disc.
   set(fix_readers ${host})
   # Host C one game shares between its versions ("host_shared": directories relative to the game's,
@@ -610,6 +604,10 @@ function(openrac_add_game config)
     foreach(i RANGE ${last})
       string(JSON shared_dir GET "${json}" host_shared ${i})
       file(GLOB shared_host CONFIGURE_DEPENDS "${config_dir}/${shared_dir}/*.c")
+      # Its C++ names nothing of the game: each version's program has the same files, with the
+      # version's headers.
+      file(GLOB shared_cpp CONFIGURE_DEPENDS "${config_dir}/${shared_dir}/*.cpp")
+      list(APPEND host_cpp ${shared_cpp})
       list(APPEND fix_readers ${shared_host})
       list(APPEND shared_includes "${config_dir}/${shared_dir}")
       # Another release of one decompilation (hostgen.json "release"): the shared C in the
@@ -672,13 +670,15 @@ function(openrac_add_game config)
   target_include_directories(openrac_${target_id}_game PRIVATE "${config_dir}/host" ${shared_includes}
                              "${PROJECT_SOURCE_DIR}/../sdk/include")
   target_link_libraries(openrac_${target_id}_game PUBLIC openrac_game_common)
-  if(level_host_cpp)
-    add_library(openrac_${target_id}_host_cpp STATIC ${level_host_cpp})
+  if(host_cpp)
+    add_library(openrac_${target_id}_host_cpp STATIC ${host_cpp})
     target_link_libraries(openrac_${target_id}_host_cpp PRIVATE openrac_game_common openrac_assets_geometry)
+    target_include_directories(openrac_${target_id}_host_cpp PRIVATE "${config_dir}/host" ${shared_includes})
     target_link_libraries(openrac_${target_id}_game PUBLIC openrac_${target_id}_host_cpp)
   endif()
   # The PAL host and the NTSC release generated from it both carry the server wire.
-  if(host MATCHES "(^|/|;)mp_net[.]c(;|$)")
+  # A game played in step (coop.c) takes its link from there too.
+  if(host MATCHES "(^|/|;)(mp_net|coop)[.]c(;|$)")
     target_link_libraries(openrac_${target_id}_game PUBLIC openrac_transport)
     # Supply the build target only to the card writer, including its generated regional copy.
     foreach(source IN LISTS host)
@@ -697,8 +697,17 @@ function(openrac_add_game config)
   # The decompilation's C is read as it is: its warnings are its own.
   # It runs on the game's thread alone, which is in the EE's float mode: ps2float.h's inline
   # functions can be used.
-  set_source_files_properties(${sources} PROPERTIES COMPILE_OPTIONS "-w"
-                              COMPILE_DEFINITIONS OPENRAC_PS2FLOAT_FAST=1)
+  set(source_options "-w")
+  set(source_definitions OPENRAC_PS2FLOAT_FAST=1)
+  # A local that the game reads before it sets it is 0 with every compiler and system, in the host's
+  # stack and the game's, for a game that two computers play in step (hostgen.json "locals_from_zero").
+  string(JSON locals_from_zero ERROR_VARIABLE no_locals_from_zero GET "${json}" locals_from_zero)
+  if(NOT no_locals_from_zero AND locals_from_zero)
+    list(APPEND source_options "-ftrivial-auto-var-init=zero")
+    list(APPEND source_definitions OPENRAC_LOCALS_FROM_ZERO=1)
+  endif()
+  set_source_files_properties(${sources} PROPERTIES COMPILE_OPTIONS "${source_options}"
+                              COMPILE_DEFINITIONS "${source_definitions}")
   if(host)
     set_source_files_properties(${host} PROPERTIES COMPILE_OPTIONS "-Wall;-Wextra;${OPENRAC_C_FORMAT_CHECK}")
   endif()
@@ -759,6 +768,7 @@ function(openrac_add_game config)
                                        "${OPENRAC_GAME_DIR}/common/debug_menu.cpp"
                                        "${OPENRAC_GAME_DIR}/common/debug_overlay.cpp"
                                        "${OPENRAC_GAME_DIR}/common/exit_menu.cpp"
+                                       "${OPENRAC_GAME_DIR}/common/match_room_page.cpp"
                                        "${OPENRAC_GAME_DIR}/common/menu_catalog.cpp"
                                        "${OPENRAC_GAME_DIR}/common/mod_menu.cpp"
                                        "${OPENRAC_GAME_DIR}/common/mod_overlay.cpp"
@@ -779,7 +789,7 @@ function(openrac_add_game config)
       if(EXISTS "${config_dir}/profile.cpp")
         target_sources(${target} PRIVATE "${config_dir}/profile.cpp")
         # draw_distance_lists.h (cmake/Window.cmake)
-        target_include_directories(${target} PRIVATE "${CMAKE_BINARY_DIR}/generated")
+        target_include_directories(${target} PRIVATE "${CMAKE_BINARY_DIR}/generated" "${config_dir}/host")
       elseif(NOT no_shared_profile)
         # Another version's profile in this one's addresses ("profile_shared", from the game's folder).
         set(release_names "${config_dir}/host/${game_name}_names.tsv")
@@ -792,7 +802,10 @@ function(openrac_add_game config)
           COMMENT "release_host: ${id}'s profile"
           VERBATIM)
         target_sources(${target} PRIVATE "${renamed_dir}/profile.cpp")
-        target_include_directories(${target} PRIVATE "${CMAKE_BINARY_DIR}/generated")
+        # Its includes are from beside the first one; a header of this version's own comes before that.
+        get_filename_component(profile_dir "${config_dir}/${shared_profile}" DIRECTORY)
+        target_include_directories(${target} PRIVATE "${CMAKE_BINARY_DIR}/generated" "${config_dir}/host"
+                                                     "${profile_dir}")
       elseif(TARGET openrac_game_${game_name}_profile)
         target_link_libraries(${target} PRIVATE openrac_game_${game_name}_profile)
       else()

@@ -108,6 +108,10 @@ void test_strips_of_a_frame_without_a_list() {
 
     r.strip_vertices.resize(7);
     r.strip_vertices[3].x = 5.0f;
+    r.strip_vertices[3].q = 2.0f;
+    // Where each was in the last picture, in the same order.
+    r.strip_previous.resize(7);
+    r.strip_previous[3] = {4.0f, 0.0f, 0.0f};
     // One without a texture, and one of a frame copy, which has no image either.
     openrac::renderer::StripRecord first;
 
@@ -118,7 +122,7 @@ void test_strips_of_a_frame_without_a_list() {
     second.first = 3;
     second.count = 4;
     second.frame_copy = true;
-    second.fogged = second.fog_inverse = second.tested = true;
+    second.fogged = second.fog_inverse = second.tested = second.projected = true;
     second.fog = {15000.0f, 60.0f, 0.0f, 255.0f};
     r.strips = {first, second};
 
@@ -143,6 +147,7 @@ void test_strips_of_a_frame_without_a_list() {
 
     openrac::frontend::take_recorded_strips(r, decoded);
     CHECK(decoded.strips.size() == 3 && decoded.strip_vertices.size() == 10);
+    CHECK(decoded.strip_previous.size() == 10 && decoded.strip_previous[3][0] == 4.0f);
 
     // The strips are read only when all three are there.
     if (decoded.strips.size() == 3) {
@@ -154,7 +159,9 @@ void test_strips_of_a_frame_without_a_list() {
         CHECK(inside.frame_copy && inside.tested && inside.fogged && inside.fog_inverse);
         // Over the depth in the world's units, not in the integer ones of a line over the depth.
         CHECK(inside.fog[0] == 15000.0f && inside.fog[1] == 60.0f);
+        CHECK(!decoded.strips[0].projected && inside.projected);
         CHECK(decoded.strip_vertices[3].x == 5.0f);
+        CHECK(decoded.strip_vertices[3].q == 2.0f && decoded.strip_vertices[4].q == 1.0f);
     }
 
     // The world's place is the caller's to find.

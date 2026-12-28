@@ -29,6 +29,7 @@ add_library(openrac_taunter STATIC
   taunter/control/engine.cpp
   taunter/control/events.cpp
   taunter/control/game_calls.cpp
+  taunter/control/handles.cpp
   taunter/control/hold.cpp
   taunter/control/lanes.cpp
   taunter/control/lent_objects.cpp
@@ -101,7 +102,7 @@ configure_file(taunter/spatial/sadie-LICENSE.txt
 foreach(name adpcm level_sounds_rac1 sound_bank vag wav)
   openrac_add_test(taunter_${name} SOURCES tests/taunter/${name}.cpp LIBS openrac_taunter_formats)
 endforeach()
-foreach(name pitch snapshot ui_sounds
+foreach(name handles pitch snapshot ui_sounds
              ui_sounds_characterisation waiting_commands)
   openrac_add_test(taunter_${name} SOURCES tests/taunter/${name}.cpp LIBS openrac_taunter)
 endforeach()

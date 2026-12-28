@@ -1710,7 +1710,7 @@ void Input::follow_touch() {
 
     Pad fingers;
 
-    m_touch.apply(fingers, m_dead_zone);
+    m_touch.apply(fingers, m_dead_zones);
 
     // Only a finger that plays counts, not one on the options button.
     if (fingers == Pad{}) {
@@ -1749,7 +1749,7 @@ void Input::read_port_gamepad(int port, SDL_Gamepad* g, Pad& pad) {
         m_bindings[static_cast<std::size_t>(port)].tuning.trigger_threshold,
         m_latch[static_cast<std::size_t>(port)]
     );
-    apply_pad(m_bindings[static_cast<std::size_t>(port)], inputs, gates, pad, m_dead_zone);
+    apply_pad(m_bindings[static_cast<std::size_t>(port)], inputs, gates, pad, m_dead_zones);
 }
 
 void Input::refresh_pads() {
@@ -1801,7 +1801,7 @@ void Input::refresh_pads() {
 
         // The on-screen pad plays as player 1.
         if (port == 0) {
-            m_touch.apply(pad, m_dead_zone);
+            m_touch.apply(pad, m_dead_zones);
         }
 
         // Start and Select pressed together go to the menu, not to the game.

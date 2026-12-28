@@ -66,9 +66,15 @@ class Reading(unittest.TestCase):
         self.assertEqual(build_port.default_source("rac1-pal"), build_port.ROOT / "games" / "rac1" / "decomp")
 
     def test_a_port_that_is_being_tried_is_built_by_name_only(self):
-        self.assertIn("rac5-ntsc", build_port.trials())
-        self.assertNotIn("rac5-ntsc", build_port.games())
-        self.assertEqual(build_port.default_source("rac5-ntsc"), build_port.ROOT / "games" / "rac5" / "decomp")
+        with tempfile.TemporaryDirectory() as port:
+            for game, name in (("rac1-pal", "hostgen.json"), ("rac9-ntsc", "hostgen.trial.json")):
+                config = Path(port) / "game" / game / name
+                config.parent.mkdir(parents=True)
+                config.write_text('{"source": "games/rac9/decomp"}', encoding="utf-8")
+            with mock.patch.object(build_port, "PORT", Path(port)):
+                self.assertEqual(build_port.trials(), ["rac9-ntsc"])
+                self.assertEqual(build_port.games(), ["rac1-pal"])
+                self.assertEqual(build_port.default_source("rac9-ntsc"), build_port.ROOT / "games/rac9/decomp")
 
     def test_clang_is_looked_for_in_order(self):
         env = {"OPENRAC_CLANG": "X:/mine/clang.exe", "PROGRAMFILES": "X:/PF", "USERPROFILE": "X:/me", "PATH": ""}

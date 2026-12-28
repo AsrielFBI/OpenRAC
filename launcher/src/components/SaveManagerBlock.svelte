@@ -27,12 +27,13 @@
   import { fold } from "$lib/motion";
   import { holdSlide } from "$lib/motion";
   import { isPlaying } from "$lib/player.svelte";
-  import { when } from "$lib/reports";
+  import { day, when } from "$lib/reports";
   import {
     backupLabel,
     deadlockedSaves,
     emptySlots,
     savedWithMods,
+    stampDay,
     stampSeconds,
   } from "$lib/saves";
   import { copyButtonText } from "$lib/saveTransfer";
@@ -105,7 +106,10 @@
   function saved(stamp: string | null): string {
     const seconds = stampSeconds(stamp);
 
-    return seconds === null ? (stamp ?? "") : when(seconds);
+    if (seconds !== null) return when(seconds);
+    const onDay = stampDay(stamp);
+
+    return onDay === null ? (stamp ?? "") : day(onDay);
   }
 
   async function loadStatus() {

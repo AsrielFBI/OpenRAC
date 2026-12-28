@@ -11,9 +11,11 @@
 #include <cstddef>
 #include <cstdint>
 #include <map>
+#include <optional>
 #include <span>
 #include <vector>
 
+#include "game/common/level_grid.h"
 #include "game/common/level_walls.h"
 #include "game/common/profile.h"
 #include "polaris/core/math.h"
@@ -81,9 +83,19 @@ private:
 
     // Works out who gets a line in this tick.
     void take_turns();
+    // Returns where on the line from `from` to `to`, 0 to 1, the level's first wall is.
+    [[nodiscard]] std::optional<float> wall(
+        const renderer::Vec3& from, const renderer::Vec3& to
+    ) const;
+    // Returns whether the first listener is under water, as `places` says of it.
+    [[nodiscard]] bool under_water(
+        std::span<const std::uint8_t> ram, const SoundWorldPlaces& places
+    ) const;
 
     std::vector<renderer::Vec3> m_ears;      // The listeners.
-    LevelWalls m_walls{{}, 0};               // The level, for this tick.
+    LevelWalls m_walls{{}, 0};               // The level, for this tick,
+    LevelGrid m_grid{{}, 0};                 // where the game has it as a grid.
+    std::size_t m_up = 2;                    // The axis that points up.
     std::int64_t m_tick = 0;                 // The tick's number.
     int m_lines = 0;                         // The lines it has left.
     std::map<std::uint64_t, Known> m_known;  // By key.

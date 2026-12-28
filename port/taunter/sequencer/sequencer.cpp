@@ -104,6 +104,13 @@ bool Sequencer::act(const Action& action, std::int64_t frame) noexcept {
         set_group_volume(*volume);
     } else if (const auto* paused = std::get_if<PauseGroups>(&action)) {
         pause(*paused);
+    } else if (const auto* one = std::get_if<PauseSound>(&action)) {
+        // As above.
+        if (Script* const script = m_scripts.find(one->handle)) {
+            pause(*script, one->paused);
+        }
+    } else if (const auto* number = std::get_if<SetRegister>(&action)) {
+        m_library.set_register(number->number, number->value);
     } else if (const auto* afresh = std::get_if<Reset>(&action)) {
         reset(*afresh, frame);
     } else {
@@ -247,8 +254,10 @@ void Sequencer::place(const PlaceSound& place) noexcept {
 void Sequencer::tell_place(const Script& script) noexcept {
     VoiceTable& voices = m_library.voices();
 
-    for_each_voice(voices.of(script.handle), [&voices, &script](std::size_t voice) {
-        voices.voices().set_place(voice, script.place);
+    const SoundSpot spot = m_library.spot_of(script);
+
+    for_each_voice(voices.of(script.handle), [&voices, &spot](std::size_t voice) {
+        voices.voices().set_place(voice, spot);
     });
 }
 
@@ -328,11 +337,23 @@ void Sequencer::reset(const Reset& reset, std::int64_t frame) noexcept {
     m_scripts.clear();
     m_children = 0;
     m_since_tick = 0;
+    m_next_child = 0;
     m_epoch = reset.epoch;
 
     // Every bank goes back, now that nothing plays from it.
     for (ObjectSlot& bank : m_banks) {
         bank.put(nullptr, frame, m_events);
+    }
+}
+
+void Sequencer::add_to(Checksum& sum) const noexcept {
+    sum.add(m_since_tick);
+    sum.add(m_next_child);
+    m_library.add_to(sum);
+
+    // In the order they run.
+    for (std::size_t n = 0; n < m_scripts.size(); ++n) {
+        m_library.add_to(sum, m_scripts[n]);
     }
 }
 

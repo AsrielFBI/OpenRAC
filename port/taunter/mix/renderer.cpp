@@ -31,8 +31,8 @@ Renderer::Renderer(
     : m_lanes(lanes),
       m_events(events),
       m_mixer(buses, Resampler(filter)),
-      m_sequencer(m_mixer, events, rules_of(game.library)),
-      m_streams(m_mixer, events, rules_of(game.library)),
+      m_sequencer(m_mixer, events, rules_of(game)),
+      m_streams(m_mixer, events, rules_of(game)),
       m_movie(movie_gain(game)) {}
 
 void Renderer::render(
@@ -135,6 +135,7 @@ void Renderer::mix_held(std::span<float> out) noexcept {
         const std::span<float> part = out.subspan(at * 2, frames * 2);
 
         m_board.act(m_mixer, 0.0f, true);
+        m_movie.leave_out(m_mixer);
         m_mixer.mix_held(frames);
         m_movie.mix(m_mixer, frames);
         const std::span<float> others = next_around(frames);
@@ -213,6 +214,7 @@ void Renderer::mix(std::span<float> out) noexcept {
         static_cast<float>(m_streams.group_volume(0)) / static_cast<float>(kFullVolume);
 
     m_board.act(m_mixer, master * master * m_streams.ducked(0), false);
+    m_movie.leave_out(m_mixer);
     m_mixer.mix(frames);
     m_movie.mix(m_mixer, frames);
 

@@ -28,6 +28,8 @@ constexpr int kForLook = 1;
 constexpr std::int64_t kForget = 120;
 // How far a wall may be to be around the listener.
 constexpr float kAroundReach = 48.0f;
+// How deep a water may be for one in it to be under it.
+constexpr float kWaterReach = 64.0f;
 // A blast's sound begins within so many ticks of it, no further away than this.
 constexpr std::int64_t kBlastTicks = 6;
 constexpr float kBlastSpread = 4.0f;
@@ -57,13 +59,39 @@ void HeardWorld::begin(
     m_lines = kLines;
     m_ears.assign(ears.begin(), ears.end());
     m_walls = LevelWalls(ram, places.walls);
-    m_world.underwater =
-        places.underwater != 0 && read_guest<std::uint32_t>(ram, places.underwater) != 0;
+    m_grid = LevelGrid(ram, places.grid);
+    m_up = places.up;
+    m_world.underwater = under_water(ram, places);
     m_world.stun = std::max(m_world.stun - seconds / kStunSeconds, 0.0f);
     std::erase_if(m_blasts, [this](const Blast& blast) {
         return m_tick - blast.tick > kBlastTicks;
     });
     take_turns();
+}
+
+std::optional<float> HeardWorld::wall(const renderer::Vec3& from, const renderer::Vec3& to) const {
+    return m_grid.there() ? m_grid.first(from, to) : m_walls.first(from, to);
+}
+
+bool HeardWorld::under_water(
+    std::span<const std::uint8_t> ram, const SoundWorldPlaces& places
+) const {
+    // The game knows it by itself.
+    if (places.underwater != 0) {
+        return read_guest<std::uint32_t>(ram, places.underwater) != 0;
+    }
+
+    // Nobody is there.
+    if (m_ears.empty()) {
+        return false;
+    }
+
+    const renderer::Vec3& ear = m_ears.front();
+    renderer::Vec3 above = ear;
+
+    above[m_up] += kWaterReach;
+
+    return (places.sea && ear[m_up] < *places.sea) || m_grid.water_first(ear, above);
 }
 
 void HeardWorld::blast(const renderer::Vec3& position, float size) {
@@ -176,12 +204,11 @@ float HeardWorld::walls(std::uint64_t key, const renderer::Vec3& position) {
 
     const float part = (distance - kShort) / distance;
     const renderer::Vec3 ear{position[0] - way[0], position[1] - way[1], position[2] - way[2]};
-    const renderer::Vec3 end{
-        ear[0] + way[0] * part, ear[1] + way[1] * part, ear[2] + way[2] * part + kLift
-    };
+    renderer::Vec3 end{ear[0] + way[0] * part, ear[1] + way[1] * part, ear[2] + way[2] * part};
 
+    end[m_up] += kLift;
     --m_lines;
-    known.walls = m_walls.first(ear, end) ? 1.0f : 0.0f;
+    known.walls = wall(ear, end) ? 1.0f : 0.0f;
 
     return known.walls;
 }
@@ -198,14 +225,13 @@ void HeardWorld::look_around() {
     const bool straight = m_direction == kAround + kUp - 1;
     const float level = straight ? 0.0f : up ? std::numbers::sqrt2_v<float> / 2.0f : 1.0f;
     const renderer::Vec3 ear = m_ears.front();
-    const renderer::Vec3 end{
-        ear[0] + std::cos(angle) * level * kAroundReach,
-        ear[1] + std::sin(angle) * level * kAroundReach,
-        ear[2] + std::sqrt(1.0f - level * level) * kAroundReach,
-    };
+    renderer::Vec3 end = ear;
 
+    end[(m_up + 1) % 3] += std::cos(angle) * level * kAroundReach;
+    end[(m_up + 2) % 3] += std::sin(angle) * level * kAroundReach;
+    end[m_up] += std::sqrt(1.0f - level * level) * kAroundReach;
     --m_lines;
-    m_distances[m_direction] = m_walls.first(ear, end).value_or(-1.0f) * kAroundReach;
+    m_distances[m_direction] = wall(ear, end).value_or(-1.0f) * kAroundReach;
     m_direction = (m_direction + 1) % m_distances.size();
 
     // What there is of walls and of a roof, and how far away.

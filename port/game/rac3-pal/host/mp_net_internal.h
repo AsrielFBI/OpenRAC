@@ -44,6 +44,7 @@
 #include "mp_protocol.h"
 #include "mp_room.h"
 #include "mp_wide.h"
+#include "openrac/default_hub.h"
 #include "openrac/game_lib.h"
 #include "openrac/guest.h"
 #include "openrac/host_env.h"
@@ -154,8 +155,8 @@ void rac3_mp_profile_camera_defaults(gaddr record); /* mp_fixes.c */
 #define TEXT_TIMED_OUT 0x1144
 /* "CREATE GAME FAILED" (both discs). */
 #define TEXT_CREATE_GAME_FAILED 0x12F0
-#define HUB_DEFAULT_HOST "hub.openrac.dev"
-#define HUB_DEFAULT_PORT "7177"
+#define HUB_DEFAULT_HOST OPENRAC_DEFAULT_HUB_HOST
+#define HUB_DEFAULT_PORT OPENRAC_DEFAULT_HUB_PORT
 /* A game server that did not take the connection is tried again after this long. */
 #define SERVER_RETRY_MS 10000
 /* The lobby's requests the server never answers: it drops a request over its rate without a word,

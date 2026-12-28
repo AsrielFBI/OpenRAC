@@ -317,6 +317,17 @@ python3 port/tools/regress/regress.py run --game rac3-pal --set rac3-tour --buil
 python3 port/tools/regress/regress.py run --game rac2-ntsc --set rac2-tour
 ```
 
+### Size Matters' tour
+
+`routes_rac5.json` holds one `tour` route a level (`rac5-tour`: 19 levels, the four maps for two
+players among them). A level is entered as a player does, through the menu and a new game that
+`--level N` starts there, after the first films. The game draws its levels from the disc's own
+files, so there is no `--level-data`.
+
+```sh
+python3 port/tools/regress/regress.py run --game rac5-ntsc --set rac5-tour --data <data>
+```
+
 ### The renderer's scorecard routes
 
 `scorecard` (rac1) and `rac2-scorecard` hold the renderer's fixed routes: the hero stands still

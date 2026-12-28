@@ -347,7 +347,8 @@ class RouteSets(unittest.TestCase):
             routes.set_routes("nope", "rac1-pal", self.data)
 
     def test_the_wide_set_resolves_for_both_versions(self):
-        for game in (g for g in routes.GAMES if g not in ("rac3-pal", "rac4-ntsc")):  # their heroes' words are not mapped
+        unmapped = ("rac3-pal", "rac4-ntsc", "rac5-ntsc")  # their heroes' words are not mapped
+        for game in (g for g in routes.GAMES if g not in unmapped):
             rs = routes.set_routes("wide", game)
             self.assertGreater(len(rs), 40)
             for r in rs:
@@ -633,6 +634,24 @@ class Rac4(unittest.TestCase):
         names = games.LEVEL_NAMES["rac4"]
         for r in routes.set_routes("rac4-tour", "rac4-ntsc"):
             self.assertEqual(r.name, "".join(c if c.isalnum() else "_" for c in names[r.level].lower()).strip("_"))
+
+
+class Rac5(unittest.TestCase):
+    """Size Matters' tour."""
+
+    def test_the_tour_has_a_route_per_level(self):
+        tour = routes.set_routes("rac5-tour", "rac5-ntsc")
+        self.assertEqual([r.level for r in tour], list(routes.levels_of("rac5-ntsc")))
+        self.assertTrue(tour[0].env()["OPENRAC_PRESS"].startswith("300:4000:5,"))
+        self.assertEqual(routes.load()["addresses"]["rac5-ntsc"], {})
+
+    def test_a_game_without_extracted_levels_is_given_none(self):
+        self.assertIsNone(runner.default_inputs("rac5-ntsc")[1])
+        with tempfile.TemporaryDirectory() as tmp:
+            first = routes.set_routes("rac5-tour", "rac5-ntsc")[0]
+            command = runner.run_command("rac5-ntsc", first, Path("game"), Path("data"), None, Path(tmp))
+        self.assertNotIn("--levels", command)
+        self.assertEqual(command[command.index("--level") + 1], "1")
 
 
 if __name__ == "__main__":

@@ -1,9 +1,9 @@
 # Keyboard, mouse and gyro
 
 Ratchet & Clank (PAL v2, PAL v1, NTSC-U, NTSC-J), Going Commando (NTSC-U,
-NTSC-U v2, PAL) and Up Your Arsenal (PAL, NTSC-U) work with a keyboard and mouse
-out of the box. It is built into the port and always on. (R&C PAL v1 and NTSC-J
-are not tested on a disc yet.)
+NTSC-U v2, PAL), Up Your Arsenal (PAL, NTSC-U) and Size Matters (NTSC-U) work
+with a keyboard and mouse out of the box. It is built into the port and always
+on. (R&C PAL v1 and NTSC-J are not tested on a disc yet.)
 
 ## Gamepad or keyboard
 
@@ -52,6 +52,10 @@ set *Button icons* to *Always keys* or *Always gamepad*.
   camera of the Turboslider's driver. That camera goes back behind the car when
   the mouse rests. Only single player's Hovership keeps the stick: it steers at
   the game's own speed and stops where the mouse points.
+- In Size Matters the mouse turns the camera behind Ratchet and his own view
+  (looking around and the weapons that aim from far) directly too, whatever the
+  game's own invert options say: those are the stick's. The game steps its cameras
+  30 times a second.
 - Other cameras (scenes, GC's ship and vehicles) get the mouse as the right
   stick. A pad's right stick always wins.
 - With the *Mirrored Levels* cheat on (GC and UYA), the mouse still turns the
@@ -97,7 +101,7 @@ follow camera.
 | First person | V, back side button | L1 |
 | R2 | R, front side button | R2 |
 | Map, pause | Tab or M, Escape or P | Select, Start |
-| Camera behind Ratchet | Q | none |
+| Camera behind Ratchet | Q | none (Size Matters: a tap of L1) |
 | Weapon 1 to 8, next, previous (on foot) | 1 to 8, wheel | none |
 | GC: Last weapon (on foot) | none (Modern preset: X) | none: takes the item held before the one in hand |
 | GC: Dodge (on foot) | none (Modern preset: Left Shift) | L2 with the stick and Cross: a flip the way you move, back when you stand still |
@@ -133,6 +137,14 @@ pages the picture under the cursor gets selected and a click takes it; a click o
 the Quick Select ring picks the slot to fill. At a vendor a click brings an item
 to the middle, a click on the middle one buys it, and the wheel steps through
 them.
+
+In Size Matters the row under the cursor gets selected in every list (the main
+menu, the pause menu, the options, the vendor), and so does the picture under it
+on the weapons, gadgets and Quick Select pages; a click takes it, and on the
+Quick Select page a click on a slot picks the one to fill. Under Multiplayer
+Game, Join Game takes the room's code from the keyboard, typed or pasted; Enter
+joins and Escape goes back. The game's texts write L1, R1, L2, R2, Start and
+Select as words, which stay; the four round buttons are drawn as your keys.
 
 ## Up Your Arsenal multiplayer
 
@@ -220,6 +232,7 @@ strafe keeps no key: Ratchet strafes while you fire), X takes the last weapon.
 | `port/game/common/keyboard_mouse/kbm.hpp` | Shared logic with no game in it: binds, keys to stick, mouse camera (`turn_orbit`), Quick Select, pad report |
 | `port/game/common/keyboard_mouse/core.hpp` | Shared glue: settings, binds per tick, menu keys, cursor, pad report, key icons |
 | `port/game/common/keyboard_mouse/direct.hpp` | Shared by games whose mouse turns the cameras itself (GC, UYA): tick state, weapon keys, follow and first-person cameras |
+| `port/game/common/keyboard_mouse/strafe_buttons.hpp` | The shoulder buttons' other jobs where the hero always strafes (UYA, Size Matters) |
 | `port/game/common/keyboard_mouse/openrac-mod.json` | Settings and binds for all games (the launcher reads it too) |
 | `port/platform/gyro.h` | The gyro filter: calibration, spaces, dead zone, smoothing (no SDL) |
 | `port/platform/input.cpp` | Reads the gyro: player 1's gamepad, or the device's own |
@@ -227,6 +240,8 @@ strafe keeps no key: Ratchet strafes while you fire), X takes the last weapon.
 | `port/game/common/key_prompts.h` | Key icons: GC's fonts, and fonts with a glyph table (UYA, `paint_sheets`) |
 | `port/game/rac3/keyboard_mouse/mp_weapons.hpp` | UYA multiplayer's weapon keys |
 | `port/game/rac3/keyboard_mouse/key_icons.hpp` | UYA's fonts read from game memory, glyphs moved and put back |
+| `port/game/rac5-ntsc/host/look.h` | Size Matters' cameras: what a player's mouse and gyro do to them |
+| `port/game/rac5-ntsc/host/menu_mouse.h`, `key_caps.h` | Size Matters' lists under the cursor; its texts' buttons drawn as keys |
 | `port/game/rac3-pal/host/mouse_cameras.h` | UYA's camera hooks and addresses, in its host C (shared by PAL and NTSC-U) |
 
 ### Adding a game

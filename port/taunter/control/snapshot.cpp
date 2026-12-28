@@ -37,26 +37,6 @@ struct BankHead {
 
 static_assert(sizeof(Head) == 92 && sizeof(BankHead) == 8);
 
-// Deadlocked's two players exchange the next stream number and a checksum per bank.
-struct BankIdentity {
-    std::uint32_t handle;
-    std::uint32_t size;
-    std::uint64_t sum;
-};
-
-static_assert(sizeof(BankIdentity) == 16);
-
-// The checksum (FNV-1a) of a bank's file.
-std::uint64_t sum_of_bank(std::span<const std::uint8_t> file) {
-    std::uint64_t sum = 0xCBF29CE484222325u;
-
-    for (const std::uint8_t byte : file) {
-        sum = (sum ^ byte) * 0x100000001B3u;
-    }
-
-    return sum;
-}
-
 }  // namespace
 
 bool write_snapshot(const Snapshot& snapshot, std::span<std::uint8_t> output) {
@@ -153,99 +133,6 @@ std::optional<Snapshot> read_snapshot(std::span<const std::uint8_t> input) {
     }
 
     return snapshot;
-}
-
-// The co-op message carries no bank data. Only the loaded banks on this machine can supply it.
-std::size_t write_handles(
-    const Snapshot& snapshot, std::uint32_t next_stream, std::span<std::uint8_t> output
-) {
-    const std::size_t size =
-        sizeof(Head) + sizeof(next_stream) + snapshot.banks.size() * sizeof(BankIdentity);
-
-    if (output.data() == nullptr || output.size() < size) {
-        return 0;
-    }
-
-    const Head head{
-        .tag = kTag,
-        .version = kVersion,
-        .used = static_cast<std::uint32_t>(size),
-        .bank_count = static_cast<std::uint32_t>(snapshot.banks.size()),
-        .next_bank = snapshot.next_bank,
-        .next_sound = snapshot.next_sound,
-        .group_volumes = snapshot.group_volumes,
-    };
-
-    std::memcpy(output.data(), &head, sizeof head);
-    std::memcpy(output.data() + sizeof head, &next_stream, sizeof next_stream);
-    output = output.subspan(sizeof head + sizeof next_stream);
-
-    for (const SnapshotBank& bank : snapshot.banks) {
-        const BankIdentity id{
-            bank.handle, static_cast<std::uint32_t>(bank.file.size()), sum_of_bank(bank.file)
-        };
-
-        std::memcpy(output.data(), &id, sizeof id);
-        output = output.subspan(sizeof id);
-    }
-
-    return size;
-}
-
-std::optional<Snapshot> read_handles(
-    std::span<const std::uint8_t> input, const Snapshot& local, std::uint32_t& next_stream
-) {
-    Head head;
-    std::uint32_t next = 0;
-
-    if (input.data() == nullptr || input.size() < sizeof head + sizeof next) {
-        return std::nullopt;
-    }
-
-    std::memcpy(&head, input.data(), sizeof head);
-    std::memcpy(&next, input.data() + sizeof head, sizeof next);
-
-    if (head.tag != kTag || head.version != kVersion || head.used != input.size()
-        || head.next_bank == 0 || head.next_sound == 0 || next == 0) {
-        return std::nullopt;
-    }
-
-    input = input.subspan(sizeof head + sizeof next);
-
-    if (input.size() % sizeof(BankIdentity) != 0
-        || input.size() / sizeof(BankIdentity) != head.bank_count) {
-        return std::nullopt;
-    }
-
-    Snapshot saved{
-        .next_bank = head.next_bank,
-        .next_sound = head.next_sound,
-        .group_volumes = head.group_volumes,
-        .banks = {},
-    };
-
-    // Attach each local file to the handle held in the other player's game memory.
-    while (!input.empty()) {
-        BankIdentity id;
-
-        std::memcpy(&id, input.data(), sizeof id);
-        input = input.subspan(sizeof id);
-        const auto bank = std::ranges::find_if(local.banks, [&](const SnapshotBank& here) {
-            return here.file.size() == id.size && sum_of_bank(here.file) == id.sum;
-        });
-
-        if (bank == local.banks.end() || id.handle == 0 || id.handle >= saved.next_bank
-            || std::ranges::find(saved.banks, id.handle, &SnapshotBank::handle)
-                   != saved.banks.end()) {
-            return std::nullopt;
-        }
-
-        saved.banks.push_back({id.handle, bank->file});
-    }
-
-    next_stream = next;
-
-    return saved;
 }
 
 }  // namespace openrac::taunter

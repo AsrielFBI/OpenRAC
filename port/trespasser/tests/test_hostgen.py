@@ -1806,6 +1806,63 @@ class Translate(unittest.TestCase):
         """})
         self.assertEqual(out, ["147", "1065353216", "-2", "12"])
 
+    def test_bitfields_are_where_the_console_has_them(self):
+        # Microsoft's layout, Clang's on Windows, gives a run of bit-fields whole units of their declared types.
+        source = """
+            typedef struct { float x, y, z; } Vec3;
+            typedef struct {
+                char pad[0x40];
+                unsigned long mode : 4; unsigned long on : 1; unsigned char mid : 1; unsigned long rest : 12;
+                Vec3 up;
+                float roll;
+            } Camera;
+            typedef struct { unsigned char a; unsigned int b : 31; } Hi;
+            typedef struct { unsigned char first : 1; unsigned int rest : 31; } Word;
+            typedef struct {
+                unsigned char alpha, pass, index;
+                unsigned int option : 1; unsigned int group : 7;
+                unsigned int matrix : 9; int depth : 11; unsigned int texture : 12;
+                float scale;
+            } Entry;
+            typedef union { double value; struct { unsigned long fraction : 52; unsigned exp : 11; unsigned sign : 1; } bits; } Float;
+            typedef struct { char a; unsigned long flag : 3; } Tail;
+            extern Camera D_00200000;
+            extern Entry D_00200100;
+            extern Word D_00200200;
+            extern Float D_00200300;
+            int test_main(void) {
+                Camera *c = &D_00200000;
+                Entry *e = &D_00200100;
+                Word *w = &D_00200200;
+                Float *f = &D_00200300;
+                test_print((int)&((Camera *)0)->up);
+                test_print((int)&((Camera *)0)->roll);
+                test_print(sizeof(Camera));
+                test_print(sizeof(Hi));
+                test_print(sizeof(Word));
+                test_print((int)&((Entry *)0)->scale);
+                test_print(sizeof(Float));
+                test_print(sizeof(Tail));
+                c->mode = 5; c->on = 1; c->mid = 1; c->rest = 0x801; c->up.x = 1.0f;
+                test_print(((int *)c)[16]);
+                test_print(((int *)c)[17]);
+                e->index = 1; e->option = 1; e->group = 0x7F; e->matrix = 0x1FF; e->depth = -2; e->texture = 3;
+                test_print(((int *)e)[0]);
+                test_print(((int *)e)[1]);
+                test_print(e->depth);
+                w->first = 1; w->rest = 0x40000000;
+                test_print(((int *)w)[0]);
+                f->bits.fraction = 0; f->bits.exp = 1023; f->bits.sign = 1;
+                test_print(f->value == -1.0);
+                return 0;
+            }
+        """
+        for flags in ([], ["-mms-bitfields"]):
+            with self.subTest(flags=flags):
+                out = self.run_program({"a.c": source}, cflags=flags)
+                self.assertEqual(out, ["68", "80", "88", "8", "4", "8", "8", "8", "131189", "1065353216",
+                                       "-16711680", "4193791", "-2", "-2147483647", "1"])
+
     def test_control_flow_strings_and_statics(self):
         out = self.run_program({"a.c": """
             int count(void) { static int n; int *p = &n; return ++*p; }
@@ -1827,6 +1884,49 @@ class Translate(unittest.TestCase):
             }
         """})
         self.assertEqual(out, ["3", "7", "chet", "2", "9", "33"])
+
+    def test_a_files_static_table_in_game_memory(self):
+        """newlib's blanks[], given to a function that takes an address: one table for the file's functions."""
+        out = self.run_program({"a.c": """
+            static const char blanks[4] = {'a', 'b', 'c', 0};
+            static int counts[2] = {5, 6};
+            void show(const char *text) { test_print_str((char *)text); }
+            void add(int *to) { *to += 1; }
+            void next(void) { add(&counts[1]); }
+            int test_main(void) {
+                show(blanks + 1); next(); next(); add(counts);
+                test_print(counts[0] * 10 + counts[1]);
+                return 0;
+            }
+        """, "b.c": """
+            static int counts[2] = {1, 2};
+            extern void add(int *to);
+            int other(void) { add(counts); return counts[0]; }
+        """}, config={"file_statics": True})
+        self.assertEqual(out, ["bc", "68"])
+
+    def test_a_files_constant_is_not_its_namesake(self):
+        """fdlibm's `huge`, a number in each file; the program's symbol table has the address of one."""
+        files = {"a.c": """
+            static const int huge = 9;
+            int test_main(void) { test_print(huge); return 0; }
+        """}
+        symbols = {"config": {"symbols": ["symbols.txt"]}, "extra_files": {"game/symbols.txt": "huge = 0x00200000;\n"}}
+        self.assertEqual(self.run_program(files, **symbols), ["0"])
+        symbols["config"]["file_statics"] = True
+        self.assertEqual(self.run_program(files, **symbols), ["9"])
+
+    def test_a_source_in_cxx_is_a_unit(self):
+        """A C++ file that "sources" names, beside a folder that has it."""
+        out = self.run_program({"a.c": """
+            extern int twice(int);
+            int test_main(void) { test_print(twice(4)); return 0; }
+        """, "b.cc": """
+            struct Pair { int a; };
+            static void Grow(Pair &p) { p.a += p.a; }
+            extern "C" int twice(int n) { Pair p; p.a = n; Grow(p); return p.a; }
+        """}, config={"sources": ["src", "src/b.cc"]})
+        self.assertEqual(out, ["8"])
 
     def test_two_blocks_statics_of_one_name_are_two_variables(self):
         # rac3-decomp's DNAS_BYTES, given as C in the defines: each use has a static table of the same name.
@@ -3540,6 +3640,23 @@ class RowsWithoutFunction(unittest.TestCase):
         self.assertEqual(hostgen.rows_without_function(program, {"func_00100000": ("X", ""),
                                                                  "func_00100300": ("Y", "")}),
                          ["func_00100100", "func_00100200", "func_00100300"])
+
+    def test_a_wrap_must_stand_around_the_name_that_has_the_c(self):
+        # Size Matters' C calls func_1E79510, whose C is func_01E79510's: every call goes there, and
+        # a wrap of the caller's spelling would never run.
+        from translator.catalogue.program import Function, Program
+        program = Program()
+        for name in ("func_01E79510", "func_1E79510"):
+            program.functions[name] = Function(name, None)
+            program.places[name] = [(-1, 0x01E79510)]
+        program.by_place = {(-1, 0x01E79510): "func_01E79510"}
+        program.wrap = {"func_1E79510"}
+        # Neither has C: the disc's code is translated under the wrapped name.
+        self.assertEqual(hostgen.rows_without_function(program, {}), [])
+        program.functions["func_01E79510"].unit = "src/boot/func_01E79510.cc"
+        self.assertEqual(hostgen.rows_without_function(program, {}), ["func_1E79510"])
+        program.wrap = {"func_01E79510"}
+        self.assertEqual(hostgen.rows_without_function(program, {}), [])
 
 
 class VariantCalls(unittest.TestCase):
@@ -6308,6 +6425,11 @@ class Preparation(unittest.TestCase):
         src = "    ((u8 *)((V *)(s))->p[9]) = NULL;\n    ((V *)x)->y = 1;\n"
         self.assertEqual(prep.name_lvalue_casts(src),
                          "    *(u8 * *)&(((V *)(s))->p[9]) = NULL;\n    ((V *)x)->y = 1;\n")
+
+    def test_lvalue_cast_steps_through_a_pointer(self):
+        src = "#define NEXT(b) (*((unsigned char *)b.at)++)\nint x = *((char *)p->q)--; y = ((int)z)++;\n"
+        self.assertEqual(prep.name_lvalue_casts(src),
+                         "#define NEXT(b) (*(*(unsigned char * *)&b.at)++)\nint x = *(*(char * *)&p->q)--; y = ((int)z)++;\n")
 
     def test_an_override_replaces_a_definition_with_cast_records_ahead(self):
         # name_cast_records puts the records ahead of the function's first line: the matched

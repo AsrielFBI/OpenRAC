@@ -59,8 +59,6 @@ public:
     virtual void stop_groups(std::uint32_t mask) = 0;
     // Local playback only. The volume used to compare copies is still the game's.
     virtual void set_heard(std::uint32_t sound, std::int32_t volume) = 0;
-    // Mono playback in the third library.
-    virtual void set_mono(bool mono) = 0;
 
     // Sets the master volume of `group`, sounds and streams; 0x400 is full. `group` is below
     // kVolumeGroups.
@@ -68,6 +66,15 @@ public:
     // Pauses, or continues, the sounds and the streams of the groups whose bits `mask` has.
     virtual void pause_groups(std::uint32_t mask) = 0;
     virtual void continue_groups(std::uint32_t mask) = 0;
+    // Pauses one sound with those it has started, or one stream, or lets it go on: it has one pause, as in the
+    // library, so one that goes on plays although its group was paused.
+    virtual void pause(std::uint32_t sound, bool paused) = 0;
+
+    // Sets a register that the scripts of all sounds read, `number` from 0 to 31; any other is ignored.
+    virtual void set_register(std::int32_t number, std::int8_t value) = 0;
+    // Has all that the game plays be alike on both sides, the library's playback mode 1, or be where its pans say.
+    // A sound takes it up with its next tone, volume or pan.
+    virtual void set_mono(bool mono) = 0;
 
     // Sets the reverb: libsd's effect `type` (0 off), its depth, delay and feedback.
     virtual void set_reverb(
@@ -114,6 +121,8 @@ public:
 
     // While `at_once`, play() returns only when the recording is read, for runs that repeat.
     virtual void read_at_once(bool at_once) = 0;
+    // Returns whether it is so. Any thread.
+    [[nodiscard]] virtual bool reads_at_once() const = 0;
     // Stops what reads recordings and waits for it: called once, before the program exits.
     virtual void stop_readers() = 0;
 };
@@ -152,8 +161,8 @@ public:
     virtual void stop(std::uint32_t voice) = 0;
 };
 
-// The sound of a movie file, which its player pushes as it reads it, and which its picture follows. The game's
-// thread's.
+// The sound of a movie, which its player pushes as it reads it, and which its picture follows: the port's player
+// (program/movie.cpp), or a game's own (openrac/sound_engine.h). The game's thread's.
 class MovieSound {
 public:
     virtual ~MovieSound() = default;
@@ -167,7 +176,8 @@ public:
     [[nodiscard]] virtual std::size_t queued() const = 0;
     // Returns which second of the movie is heard `ahead_ns` from now, when a picture chosen now is on the
     // screen: what leaves the speaker, or without a device what would leave the output. It never goes back,
-    // and a device's delay that changes moves it by a tenth of its pace at most.
+    // and a device's delay that changes moves it by a tenth of its pace at most. In a run that repeats there
+    // is neither: it is what the ticks have mixed, whatever `ahead_ns`.
     virtual double heard(std::int64_t ahead_ns) = 0;
     // Ends it: what was pushed fades out at once.
     virtual void stop() = 0;
@@ -239,15 +249,26 @@ public:
     // The silence mixed because the game stood, in nanoseconds, since the last call.
     virtual std::int64_t take_held_ns() = 0;
 
+    // Has the game be played in step with another computer (openrac/in_step.h), or alone again. In step the game's
+    // thread calls render(), so many frames a tick, and nothing it asks here is answered by the time: two programs
+    // that ask the same at the same ticks get the same answers. Nor does hold(), or a late tick, stop anything.
+    // Called while there is no output, and its timeline has stopped. Before the first bank is loaded, all of it begins
+    // anew, the same in both programs.
+    virtual void go_in_step(bool on) = 0;
+    // Writes to `output` what the game's sounds are known by in this program (control/handles.h), and in step a
+    // checksum of what plays. Returns the bytes written, or 0 when there is no room for them.
+    virtual std::size_t save_handles(std::span<std::uint8_t> output) = 0;
+    // Has the banks here and what comes next be known by what save_handles wrote, in this program or in another
+    // that has the same banks. Every sound and recording is cut. Returns false, with everything as it was, when
+    // `input` is damaged or a bank is not loaded here.
+    virtual bool load_handles(std::span<const std::uint8_t> input) = 0;
+
     // Writes the loaded banks and the volumes to `output`, kSnapshotBytes long. Returns false when
     // it has another size or they do not fit.
     virtual bool save_snapshot(std::span<std::uint8_t> output) = 0;
     // Puts back what save_snapshot wrote. Returns false, with the sound as it was, when `input` is
     // no such snapshot.
     virtual bool load_snapshot(std::span<const std::uint8_t> input) = 0;
-    // Online co-op shares only the handles. Each copy supplies the banks from its own disc.
-    virtual std::size_t save_handles(std::span<std::uint8_t> output) = 0;
-    virtual bool load_handles(std::span<const std::uint8_t> input) = 0;
 };
 
 // Makes the engine for the program `host` describes. Call it once.

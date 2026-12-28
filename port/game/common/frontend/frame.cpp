@@ -63,14 +63,43 @@ bool recording_every_frame() {
     return shots().every == 1;
 }
 
-// Preparation and both chances to skip the picture follow the same catch-up rule. A split picture
-// more than one tick late can still supply its second half. Never with OPENRAC_NO_RENDER's `shots`:
-// the pictures drawn ahead of a shot make its tick late, and it is the one to draw.
+// Returns how late a picture may come and still be drawn: no later than the next one is due. One of
+// several ticks that comes more than a tick late can still supply the frames of its later ticks.
+std::chrono::duration<double> latest_picture() {
+    if (pacing.picture.several_ticks()) {
+        return pacing.picture.span();
+    }
+
+    return pacing.split.two_ticks() ? pacing.split.span() : pacing.period;
+}
+
+// Preparation and both chances to skip the picture follow the same catch-up rule. Never with
+// OPENRAC_NO_RENDER's `shots`: the pictures drawn ahead of a shot make its tick late, and it is the
+// one to draw.
 bool catching_up() {
     return !pictures_at_shots()
            && may_skip_late_frame(
-               pacing.late, pacing.split.span(), g->skipped, recording_every_frame()
+               pacing.late, latest_picture(), g->skipped, recording_every_frame()
            );
+}
+
+// Whether the picture's kind may last several ticks, by either clock.
+bool may_last_ticks() {
+    return pacing.split.active() || pacing.picture.active();
+}
+
+// Whether `views` hold the worlds of two players or more.
+bool several_worlds(std::span<const renderer::FrameView> views) {
+    return std::ranges::count_if(
+               views, [](const renderer::FrameView& view) { return view.has_world && view.valid(); }
+           )
+           >= 2;
+}
+
+// Whether each of the picture's `views` moves from the same player's in the last one
+// (Kept::split_motion).
+bool moves_by_view(std::span<const renderer::FrameView> views) {
+    return may_last_ticks() && several_worlds(views);
 }
 
 // The game mode word, as the game's front end names it (rac1: port/game/rac1/host/front_end.c); 6
@@ -336,8 +365,7 @@ void keep_effect_corners(Kept& k) {
         // Each kept quad with an id gives its corners.
         for (const renderer::EffectQuad& e : k.effects) {
             // A quad with no id is not followed from tick to tick.
-            if (e.id != 0
-                && (!pacing.split.active() || e.view == 0 || k.split_motion.follows(e.view))) {
+            if (e.id != 0 && (!may_last_ticks() || e.view == 0 || k.split_motion.follows(e.view))) {
                 auto& corners = k.prev_effect_corners[e.motion_key()];
 
                 std::memcpy(corners.data(), e.corner, sizeof(e.corner));
@@ -575,7 +603,7 @@ struct TickRead {
     bool world_ran;                         // The world renderers ran.
     bool only_own_camera;                   // Only mobys with a camera of their own were drawn.
     bool under_menu;                        // The world is a level's under a menu.
-    bool adjacent = false;                  // Consecutive pictures, possibly two ticks apart.
+    bool adjacent = false;                  // The last picture is where this one's motion starts.
     const bool* debug = nullptr;            // OPENRAC_DEBUG's switch, set once it is read.
 };
 
@@ -640,6 +668,7 @@ bool skip_tick(const TickRead& tick, const TickPackets& packets) {
     // Either way no picture is drawn this tick, so the poses wait.
     if (unseen || catch_up) {
         pacing.split = {};
+        pacing.picture = {};
         g->skipped += catch_up ? 1 : 0;
         ++g->index;
         g->moby_cameras.clear();
@@ -683,6 +712,41 @@ void keep_pause_camera(bool under_menu, bool world_ran) {
     }
 }
 
+// Tells the clocks of the picture that the tick `tick` brought, with a split screen's `views`.
+// Returns whether the last picture is where its motion starts.
+bool time_picture(const TickRead& tick, std::span<const renderer::FrameView> views) {
+    const host::GameProfile& profile = *g->render.profile;
+    // One frame a picture needs no more than the tick's own time, and only a world of the game's
+    // own moves between two pictures.
+    const bool several = !one_frame_a_tick()
+                         && settings::get().frame_rate != settings::FrameRate::Original
+                         && tick.world_ran && !tick.under_menu;
+    const std::uint64_t gap = g->index - g->kept->frame;
+
+    // Both split loops draw all players together. A console drawing every update has no
+    // intervening keep_picture and retains a single tick's duration.
+    const bool split = several && profile.interpolates_split_screen() && several_worlds(views);
+    const bool split_adjacent =
+        pacing.split.capture(split, gap, pacing.tick, pacing.period, pacing.late);
+
+    // A tick over a period late is counted from now (set_tick); this one was due before that.
+    const auto late = std::chrono::duration_cast<std::chrono::steady_clock::duration>(pacing.late);
+    const auto due = pacing.late > pacing.period ? pacing.tick - late : pacing.tick;
+
+    // The first frame is seen once it is drawn.
+    const bool long_adjacent = pacing.picture.capture(
+        several && profile.pictures_may_last_ticks(),
+        gap,
+        due,
+        pacing.period,
+        pacing.late + std::chrono::duration<double>(pacing.cost)
+    );
+
+    // Each game has one of the two clocks.
+    return (profile.pictures_may_last_ticks() ? long_adjacent : split_adjacent)
+           && !tick.state.new_shot;
+}
+
 // Returns whether the game says it drew this tick's world only to read its frame back
 // (openrac_game_play's world_read_back); false for a game that never does.
 bool world_read_back() {
@@ -696,18 +760,24 @@ void keep_packets(TickPackets& packets, bool under_menu) {
     Kept& k = *g->kept;
 
     k.length = packets.length;
-    if (pacing.split.active() && k.adjacent && interpolating()) {
+
+    // The players' cameras are matched already (frame). A game that says itself where its strips
+    // were needs nothing more (strip_previous).
+    if (!k.adjacent || !interpolating() || !moves_by_view(packets.views)) {
+        k.split_motion = {};
+    } else if (pacing.split.active()) {
         k.split_motion.match_hud(k.recording, packets.recording);
         k.split_motion.match_strips(
             {k.strips, k.strip_vertices, k.effect_images},
             {packets.strips, packets.strip_vertices, g->effect_images}
         );
-    } else {
-        k.split_motion = {};
     }
 
     k.strip_vertices = std::move(packets.strip_vertices);
     k.strips = std::move(packets.strips);
+    // Only the picture right before is where the strips' motion starts.
+    k.strip_previous =
+        k.has_prev_state ? std::move(packets.strip_previous) : std::vector<renderer::Vec3>{};
     k.haze.insert(k.haze.end(), packets.haze.begin(), packets.haze.end());
     k.before_world = bytes_before_world(packets.before_world, under_menu);
     k.splices_before_world =
@@ -957,24 +1027,15 @@ bool frame(std::span<const std::uint8_t> ram, std::uint32_t chain, std::uint32_t
     TickPackets packets =
         openrac_game_unseen != 0 ? TickPackets{} : capture_tick_packets(tick, chain);
 
-    // Both split loops draw all players together. A console drawing every update has no
-    // intervening keep_picture and retains a single tick's duration.
-    const bool split = g->render.profile->interpolates_split_screen() && world_ran && !under_menu
-                       && !one_frame_a_tick()
-                       && settings::get().frame_rate != settings::FrameRate::Original
-                       && std::ranges::count_if(packets.views, [](const auto& view) {
-                              return view.has_world && view.valid();
-                          }) >= 2;
-    tick.adjacent = pacing.split.capture(
-        split, g->index - g->kept->frame, pacing.tick, pacing.period, pacing.late
-    );
+    tick.adjacent = time_picture(tick, packets.views);
 
     // A tick that draws no picture ends here.
     if (skip_tick(tick, packets)) {
         return true;
     }
 
-    if (split && tick.adjacent) {
+    // Each player's view moves from its own last one.
+    if (tick.adjacent && moves_by_view(packets.views)) {
         tick.adjacent = g->kept->split_motion.match_views(g->kept->views, packets.views);
     }
 
@@ -988,6 +1049,39 @@ void count_kept_frame() {
     shoot_kept(g->index);
     ++g->index;
     trace_kept();
+}
+
+// Takes a tick that brought no picture for another one of the kept picture. Returns whether that
+// picture goes on moving in it.
+bool continue_picture() {
+    const bool stands = g->render.repeat_frame;
+
+    // A picture that stands, or another level's, does not go on.
+    if (stands || g->kept->level != g->loaded) {
+        pacing.picture = {};
+    }
+
+    // Nor does a split screen's once the next program is loaded.
+    if (stands || g->kept->level != openrac_game_loaded_level()) {
+        pacing.split = {};
+    }
+
+    // Both clocks count the tick.
+    const bool split = pacing.split.hold();
+    const bool longer = pacing.picture.hold();
+
+    return (split || longer) && wants_between();
+}
+
+// Draws the frame of a tick that the kept picture goes on moving in, when the frame cap lets one
+// start: it may hold this tick's back as it may a picture's own. A game whose pictures all last
+// several ticks needs the time for its next one when it falls behind.
+void draw_continued() {
+    const bool behind = pacing.picture.active() && pacing.late > latest_picture();
+
+    if (!behind && frame_due(std::chrono::steady_clock::now())) {
+        draw_kept(std::exchange(pacing.first_pending, false));
+    }
 }
 
 }  // namespace
@@ -1004,6 +1098,13 @@ bool keep_undrawn() {
     count_kept_frame();
 
     return !run_over();
+}
+
+void hold_picture() {
+    // Only a picture of the kind that lasts several ticks has anything to show in another one.
+    if (g && pacing.picture.active() && continue_picture()) {
+        draw_continued();
+    }
 }
 
 bool keep_picture() {
@@ -1027,17 +1128,10 @@ bool keep_picture() {
         return false;
     }
 
-    // The second blank of a split picture still has the same two complete snapshots. Keep
-    // the cap and any pending first frame, without posing again or advancing the recording.
-    if (pacing.split.active()
-        && (g->render.repeat_frame || g->kept->level != openrac_game_loaded_level())) {
-        pacing.split = {};
-    }
-
-    if (pacing.split.hold() && wants_between()) {
-        if (frame_due(std::chrono::steady_clock::now())) {
-            draw_kept(std::exchange(pacing.first_pending, false));
-        }
+    // The later blanks of a picture still have the same two complete snapshots: the scene goes on
+    // from the one to the other, without posing again or advancing the recording.
+    if (continue_picture()) {
+        draw_continued();
 
         return !g->render_failed;
     }

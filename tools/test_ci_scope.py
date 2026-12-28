@@ -98,7 +98,7 @@ class WindowsAndLauncherTest(unittest.TestCase):
         self.assertTrue(plan(None, PROGRAMS)["windows"])
 
     def test_up_your_arsenal_builds_on_windows_when_it_changes(self):
-        self.assertEqual(plan(None, PROGRAMS)["windows_parts"], ["rac1-pal", "rac2-pal", "rac3-pal", "rac3-ntsc", *DEADLOCKED])
+        self.assertEqual(plan(None, PROGRAMS)["windows_parts"], ["rac1-pal", "rac2-pal", "rac3-pal", "rac3-ntsc", *DEADLOCKED, "rac5-ntsc"])
         for path in ("port/game/rac3-pal/host/mp_net.c", "port/game/rac3-ntsc/tables/x.tsv",
                      "port/game/rac3/parity.tsv", "games/rac3/decomp"):
             result = plan([path], PROGRAMS)
@@ -117,13 +117,15 @@ class WindowsAndLauncherTest(unittest.TestCase):
             self.assertEqual(plan(["port/game/rac4-ntsc/host/x.c"], PROGRAMS)["windows_parts"], [])
             self.assertEqual(plan(None, PROGRAMS)["windows_parts"], ["rac1-pal"])
 
-    def test_going_commando_builds_on_windows_when_it_changes(self):
+    def test_the_other_games_build_on_windows_when_they_change(self):
         for path in ("port/game/rac2-pal/host/x.c", "port/game/rac2-ntsc2/libraries.tsv", "games/rac2/decomp"):
             self.assertEqual(plan([path], PROGRAMS)["windows_parts"], ["rac2-pal"], path)
+        for path in ("port/game/rac5-pal/host/x.c", "port/game/rac5/keyboard_mouse/x.cpp", "games/rac5/decomp"):
+            self.assertEqual(plan([path], PROGRAMS)["windows_parts"], ["rac5-ntsc"], path)
         # What every game's Windows build reads builds them all.
         for path in ("port/trespasser/translator/mips/asmc.py", "port/cmake/Games.cmake", "tools/build_port.py",
                      "tools/openrac_common/proc.py", ".crow/scripts/lib.sh", ".crow/port-windows.yaml"):
-            self.assertEqual(plan([path], PROGRAMS)["windows_parts"], ["rac2-pal", "rac3-pal", "rac3-ntsc", *DEADLOCKED],
+            self.assertEqual(plan([path], PROGRAMS)["windows_parts"], ["rac2-pal", "rac3-pal", "rac3-ntsc", *DEADLOCKED, "rac5-ntsc"],
                              path)
 
     def test_the_launcher_on_windows_runs_with_everything(self):
@@ -145,7 +147,7 @@ class WindowsAndLauncherTest(unittest.TestCase):
     def test_the_command_line(self):
         with patch("sys.stdout", new_callable=io.StringIO) as out:
             self.assertEqual(main([]), 0)
-        parts = json.dumps(["rac1-pal", "rac2-pal", "rac3-pal", "rac3-ntsc", *DEADLOCKED])
+        parts = json.dumps(["rac1-pal", "rac2-pal", "rac3-pal", "rac3-ntsc", *DEADLOCKED, "rac5-ntsc"])
         self.assertIn(f"windows_parts={parts}", out.getvalue())
         with patch("ci_scope.subprocess.check_output", return_value=b"docs/x.md\0") as git, \
                 patch("sys.stdout", new_callable=io.StringIO) as out:

@@ -32,6 +32,7 @@
 
 #include "taunter/api/types.h"
 #include "taunter/control/events.h"
+#include "taunter/control/handles.h"
 #include "taunter/control/lanes.h"
 #include "taunter/control/later_log.h"
 #include "taunter/control/lent_objects.h"
@@ -51,6 +52,9 @@ constexpr std::size_t kMostReverbs = 8;
 // before it goes, since it owns the banks the mixer plays from.
 class Registry {
 public:
+    // Makes a bank from its file. Returns null when it is none.
+    using MakeBank = std::function<std::unique_ptr<LoadedBank>(std::span<const std::uint8_t> file)>;
+
     // Sends on the game's lane of `lanes` and reads `events`, which nobody else does.
     Registry(CommandLanes& lanes, EventQueue& events);
     Registry(const Registry&) = delete;
@@ -92,6 +96,12 @@ public:
     // Pauses, or lets go on, the sounds of the groups whose bits `mask` has.
     void pause_groups(std::uint32_t mask);
     void continue_groups(std::uint32_t mask);
+    // Pauses `sound`, or lets it go on (Sounds::pause); nothing for one that is over in the mix.
+    void pause(std::uint32_t sound, bool paused);
+    // Sets a register that all scripts read; nothing for one there is not.
+    void set_register(std::int32_t number, std::int8_t value);
+    // Has everything be alike on both sides, or not (Sounds::set_mono).
+    void set_mono(bool mono);
     // Sets the reverb; a type there is not turns it off (Sounds::set_reverb).
     void set_reverb(
         std::int32_t type, std::int32_t depth, std::int32_t delay, std::int32_t feedback
@@ -110,10 +120,7 @@ public:
     // The bank files stay valid while their banks are loaded. Restore makes new banks before
     // releasing any that the snapshot may refer to.
     [[nodiscard]] Snapshot snapshot() const;
-    bool restore(
-        const Snapshot& saved,
-        const std::function<std::unique_ptr<LoadedBank>(std::span<const std::uint8_t>)>& make_bank
-    );
+    bool restore(const Snapshot& saved, const MakeBank& make_bank);
 
     // Writes the banks, the handles and the volumes to `output` (snapshot.h). Returns false when they
     // do not fit.
@@ -121,10 +128,21 @@ public:
     // Puts back what save_snapshot wrote, each bank made anew by `make_bank` from its file, null when it
     // is none. Every sound is cut. Returns false, with everything as it was, when `input` is damaged or
     // a bank is none.
-    bool load_snapshot(
-        std::span<const std::uint8_t> input,
-        const std::function<std::unique_ptr<LoadedBank>(std::span<const std::uint8_t>)>& make_bank
-    );
+    bool load_snapshot(std::span<const std::uint8_t> input, const MakeBank& make_bank);
+
+    // Returns the banks' handles, the next ones and the volumes, for a program in step (Engine::save_handles). The
+    // rest of it is the others'.
+    [[nodiscard]] Handles handles() const;
+    // Gives the banks that are loaded the handles they have in `handles`, each made anew as above, and takes the rest
+    // over. Every sound is cut. Returns false, with everything as it was, when one of them is not loaded.
+    bool take_handles(const Handles& handles, const MakeBank& make_bank);
+
+    // Returns whether the game has a bank loaded.
+    [[nodiscard]] bool has_banks() const { return !m_banks.empty(); }
+
+    // Has the mixer begin anew, as a save state does that has no banks: every bank and sound is gone. The volumes,
+    // mono, the reverb, the duckers and the next handles stay.
+    void start_afresh();
 
     // Returns how many banks and effects the mixer has, or has not given back yet.
     [[nodiscard]] std::size_t lent() const { return m_lent.size(); }
@@ -211,6 +229,7 @@ private:
     std::array<std::int32_t, kVolumeGroups> m_group_volumes{};  // As the game last set them.
     ReverbSetting m_reverb;
     std::array<DuckerSetting, kDuckers> m_duckers{};  // As the game set them.
+    bool m_mono = false;                              // set_mono()'s.
     std::set<const LentObject*> m_reverbs;            // Of m_lent, the reverbs.
     const bool m_reverb_on;                           // OPENRAC_AUDIO_REVERB, a developer's switch.
     bool m_reverb_waits = false;  // True while the mixer has too many to get another.

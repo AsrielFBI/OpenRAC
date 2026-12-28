@@ -194,6 +194,7 @@ struct tm;
 extern int (*openrac_lib_clock)(struct tm* out);
 int openrac_lib_sceMcGetDir(int, int, gaddr, unsigned int, int, gaddr);
 int openrac_lib_sceMcFormat(int, int);
+int openrac_lib_sceMcGetEntSpace(int, int, gaddr);
 int openrac_lib_sceMcDelete(int, int, gaddr);
 int openrac_lib_sceMcUnformat(int, int);
 int openrac_lib_sceMcChdir(int, int, gaddr, gaddr);

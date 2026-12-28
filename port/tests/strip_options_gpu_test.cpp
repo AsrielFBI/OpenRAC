@@ -3,8 +3,9 @@
 //
 // What a game that hands its world over in strips asks of them (openrac/frame.h), drawn by
 // EffectRenderer on a real GPU: fog over the inverse of the depth (OPENRAC_STRIP_FOG_INVERSE), a
-// line on the screen, and a textured strip's alpha test (OPENRAC_STRIP_ALPHA_TEST). And the colours
-// of a strip that passes the camera, as water under a free camera does.
+// line on the screen, a textured strip's alpha test (OPENRAC_STRIP_ALPHA_TEST), and an image
+// projected on the strip (OPENRAC_STRIP_PROJECTED). And the colours of a strip that passes the
+// camera, as water under a free camera does.
 // OPENRAC_GL_API picks Vulkan or OpenGL. Skipped (exit 77) where it cannot start.
 
 #include <algorithm>
@@ -193,6 +194,54 @@ void test_a_textured_strips_alpha_test() {
     CHECK(std::abs(untested.back() - kImage) <= 1);
 }
 
+// How many of the row's pixels show the opaque half of an image whose left half is clear, on a strip
+// whose s and q are these at the left and at the right.
+std::ptrdiff_t opaque_pixels(
+    TexturePool& textures,
+    const std::array<float, 2>& s,
+    const std::array<float, 2>& q,
+    bool projected
+) {
+    std::vector<EffectVertex> vertices;
+    EffectStrip strip;
+
+    strip.count = 4;
+    strip.image = 1;
+    strip.state.blend.enabled = false;
+    strip.state.alpha_test = {Compare::GreaterEqual, 0x40, FailWrites::Nothing};
+    strip.state.texture_alpha = true;
+    strip.state.repeat_s = strip.state.repeat_t = false;
+    strip.tested = true;
+    strip.projected = projected;
+
+    // Corner k is at the right with bit 0 and at the top with bit 1, all at the same depth.
+    for (std::size_t k = 0; k < 4; ++k) {
+        const std::size_t side = k & 1;
+        const float x = side != 0 ? 1.0f : -1.0f;
+        const float y = (k & 2) != 0 ? 1.0f : -1.0f;
+
+        vertices.push_back({x, y, -1.0f, s[side], 0.5f, 0x80808080u, q[side]});
+    }
+
+    const std::array<int, kSide> row = drawn_row(textures, image(0), strip, vertices);
+
+    return std::ranges::count_if(row, [](int red) { return red > (kBehind + kImage) / 2; });
+}
+
+// The image's middle is where s is half of q, at every pixel and not only at the corners.
+void test_an_image_projected_on_a_strip() {
+    TexturePool textures;
+
+    // s = 4 p and q = 1 + 3 p, with p from 0 to 1 across: the middle is at p = 0.2, and at the
+    // middle of the strip when each corner is divided by itself.
+    CHECK(opaque_pixels(textures, {0.0f, 4.0f}, {1.0f, 4.0f}, true) == 13);
+    CHECK(opaque_pixels(textures, {0.0f, 1.0f}, {1.0f, 1.0f}, true) == 8);
+    // Without the flag nothing is divided: s passes a half at p = 0.125.
+    CHECK(opaque_pixels(textures, {0.0f, 4.0f}, {1.0f, 4.0f}, false) == 14);
+    // A corner behind what projects the image has the image's edge: here p = 2 / 3.
+    CHECK(opaque_pixels(textures, {-1.0f, 1.0f}, {0.0f, 1.0f}, true) == 5);
+}
+
 // A bright strip the game's cut leaves nothing of marks no glow and does not stop the frame; one in
 // view does mark it.
 void test_a_strip_cut_whole_does_not_glow() {
@@ -339,6 +388,7 @@ int main() {
 
     test_fog_over_the_inverse_of_the_depth();
     test_a_textured_strips_alpha_test();
+    test_an_image_projected_on_a_strip();
     test_a_strip_cut_whole_does_not_glow();
     test_a_pass_without_vertices_is_left_out();
     test_a_strip_past_the_camera_keeps_its_colours();

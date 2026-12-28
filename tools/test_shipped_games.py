@@ -44,8 +44,12 @@ class ShippedGames(unittest.TestCase):
         for program, game, version in SHIPPED:
             with self.subTest(program):
                 listed = {a["id"]: a for a in ACTIONS[f"{game}/{version}"]}
-                for step in ("disc-files", "port-build", "port-rebuild", "port-levels", "play", "play-edited",
-                             "overrides-add", "overrides-stack"):
+                steps = ["disc-files", "port-build", "port-rebuild", "play"]
+                # Size Matters draws its levels from the disc's own files: it has no extracted ones
+                # to get ready, to edit or to put a pack over.
+                if "--levels" in listed["play"]["args"]:
+                    steps += ["port-levels", "play-edited", "overrides-add", "overrides-stack"]
+                for step in steps:
                     self.assertIn(step, listed)
                     self.assertNotEqual(listed[step].get("state"), "planned", step)
 

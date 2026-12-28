@@ -41,7 +41,7 @@ std::string_view trust_word(taunter::Trust trust) {
 double video_rate(std::string_view game, int tick_rate) {
     // Those made for NTSC's pictures. rac1's PAL discs have its recordings too; rac1-pal1, rac1-jp and
     // rac2-ntsc2 are taken to be as their other versions. rac2-pal's and rac3-pal's fit their ticks.
-    constexpr std::array<std::string_view, 7> kMadeForNtsc{
+    constexpr std::array<std::string_view, 8> kMadeForNtsc{
         "rac1-ntsc",
         "rac1-pal",
         "rac1-pal1",
@@ -49,6 +49,7 @@ double video_rate(std::string_view game, int tick_rate) {
         "rac2-ntsc",
         "rac2-ntsc2",
         "rac3-ntsc",
+        "rac5-ntsc",
     };
 
     for (const std::string_view each : kMadeForNtsc) {

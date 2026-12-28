@@ -883,6 +883,7 @@ games. That is rac3's; the first two games have another:
 | `rac2-pal` | `0x00188750` | 52 | 0x70 | its release's map |
 | `rac3-pal`, `rac3-ntsc` | `0x001A3170` | 52 | 0x80 | the same on both |
 | their multiplayer | `0x001FE0E0`, `0x001FE260` | 52 | 0x80 | the maps of the multiplayer programs |
+| `rac5-ntsc` | `0x01FD1988` | 64 | 0x58 | the decompilation's `gSounds`; the handle, the place and the flags are elsewhere in a slot |
 
 `rac4-ntsc` reaches no gameplay yet and has none. Checked on two levels a game with `OPENRAC_SOUND_LOG`: every
 handle in the table is one the engine plays, and the direction against the pan the game works out itself:
@@ -1108,6 +1109,10 @@ a few lines in `game/common/sound_world.cpp`.
   smaller. A sound that begins by such a place in the next tenth of a second is the blast's. One that hurts nobody
   that way is not heard as a blast, and neither is anything in the multiplayer of `rac3`. In the runs there were
   blasts in `rac1` and one in `rac2`; in `rac3` none came up.
+- **Size Matters** (`rac5-ntsc`) keeps the same in other forms. Its walls are a grid of triangles with ready planes
+  ([`level_grid.h`](../../port/game/common/level_grid.h)), which has the surfaces of its waters too, so whether the
+  camera is under water is found by a line upwards; y is up there. A blast is what makes the smoke of one
+  ([`blast_sound.c`](../../port/game/rac5-ntsc/host/blast_sound.c)).
 - With two players on the screen each sound is as far away as from the nearer one.
 
 **In a match** an effect that could give an advantage has to be the same for every player (the plan, D9). Nothing

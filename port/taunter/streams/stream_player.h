@@ -131,7 +131,6 @@ private:
     void forget(std::size_t slot) noexcept;
 
     Mixer& m_mixer;                              // The engine's.
-    bool m_mono = false;                         // The third library's playback mode.
     const LibraryRules m_rules;                  // The game's library's.
     HeardLink m_heard;                           // What is heard, for m_sync.
     SceneSync m_sync;                            // The locked ones' tempo.
@@ -144,6 +143,7 @@ private:
     std::array<std::int32_t, kVolumeGroups> m_group_volumes{};  // By group.
     std::array<Ramp, kVolumeGroups> m_ducks;                    // What the duckers leave, by group.
     bool m_music_held = false;                                  // HoldMusic's.
+    bool m_mono = false;                                        // SetMono's.
 
     std::array<std::atomic<float>, kVolumeGroups>
         m_gain_targets;                                // Where the port's gains go. Atomic.

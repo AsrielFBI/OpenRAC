@@ -1252,6 +1252,8 @@ bool read_key(const std::string& key, const std::string& value, Settings& s, Fil
         known = parse_int(value, 0, 1, s.touch_style);
     } else if (key == "touch_layout") {
         s.touch_layout = value;  // TouchPad::set_layout leaves out what it does not know
+    } else if (key == "match_server") {
+        s.match_server = value;  // the page takes only an address (match_room_page.h)
     } else if (key == "verbose_log") {
         known = parse_bool(value, s.verbose_log);
     } else if (key.starts_with(kBindPrefix)) {
@@ -1777,6 +1779,11 @@ void write_kept_lines(std::ostream& out, const Settings& s) {
         if (ms != 0) {
             out << "audio_delay = " << ms << " " << device << "\n";
         }
+    }
+
+    // Only a server of the player's own: the default may change with the program.
+    if (!s.match_server.empty()) {
+        out << "match_server = " << s.match_server << "\n";
     }
 
     // The detailed log is written only when on, so a file keeps it off by default.

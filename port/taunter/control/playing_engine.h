@@ -61,10 +61,12 @@ public:
     void stop_all() override;
     void stop_groups(std::uint32_t mask) override;
     void set_heard(std::uint32_t sound, std::int32_t volume) override;
-    void set_mono(bool mono) override;
     void set_group_volume(std::int32_t group, std::int32_t volume) override;
     void pause_groups(std::uint32_t mask) override;
     void continue_groups(std::uint32_t mask) override;
+    void pause(std::uint32_t sound, bool paused) override;
+    void set_register(std::int32_t number, std::int8_t value) override;
+    void set_mono(bool mono) override;
     void set_reverb(
         std::int32_t type, std::int32_t depth, std::int32_t delay, std::int32_t feedback
     ) override;
@@ -140,10 +142,12 @@ public:
 
     std::int64_t take_held_ns() override { return m_hold.take_held_ns(); }
 
-    bool save_snapshot(std::span<std::uint8_t> output) override;
-    bool load_snapshot(std::span<const std::uint8_t> input) override;
+    void go_in_step(bool on) override;
     std::size_t save_handles(std::span<std::uint8_t> output) override;
     bool load_handles(std::span<const std::uint8_t> input) override;
+
+    bool save_snapshot(std::span<std::uint8_t> output) override;
+    bool load_snapshot(std::span<const std::uint8_t> input) override;
 
 protected:
     // The mixer thread's part: the next frames of everything, into `out` and `around` (Renderer::render). The tests put
@@ -155,6 +159,9 @@ protected:
     }
 
 private:
+    // Makes a bank from its file, for the registry; null when it is none.
+    [[nodiscard]] Registry::MakeBank bank_maker();
+
     // The most frames mixed at once for more than two loudspeakers: a quantum's.
     static constexpr std::size_t kPiece = 480;
 
@@ -179,7 +186,9 @@ private:
     MenuSounds m_menu;           // The menu's.
     ChatPlayer m_chat;           // The other players' voices.
     EffectSet m_effects_on = 0;  // apply()'s. The game's thread's.
-    std::atomic<float> m_chat_volume{1.0f};        // The player's for them. Atomic.
+    std::atomic<bool> m_in_step{false};      // go_in_step()'s. Atomic.
+    bool m_repeats = false;                  // Whether recordings were read at once before it.
+    std::atomic<float> m_chat_volume{1.0f};  // The player's for them. Atomic.
     std::atomic<Layout> m_layout{Layout::Stereo};  // What is mixed for. Atomic.
     std::array<float, kPiece * 2> m_front{};       // render()'s: the front sides, and the others.
     std::array<float, kPiece*(kMostChannels - kFrontFeeds)> m_around{};

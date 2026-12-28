@@ -1343,6 +1343,7 @@ void test_the_other_keys_round_trip(const std::filesystem::path& file) {
     want.photo_metadata = false;
     want.photo_size = "4K";
     want.photo_shape = "16:9";
+    want.match_server = "home.example:7770";
     want.photo_file = "JPEG";
     want.draw_distance = 150;
     want.original_active_distance = true;
@@ -1364,6 +1365,7 @@ void test_the_other_keys_round_trip(const std::filesystem::path& file) {
     CHECK(got.fps_place == want.fps_place && !got.gpu_breadcrumbs && got.mute_unfocused);
     CHECK(!got.photo_metadata && got.photo_size == "4K");
     CHECK(got.photo_shape == "16:9" && got.photo_file == "JPEG");
+    CHECK(got.match_server == "home.example:7770");
     CHECK(got.draw_distance == 150 && got.original_active_distance);
     CHECK(got.responsive_controls && got.low_latency_frames);
     CHECK(!got.skip_cutscenes && got.expanded_cutscenes);
