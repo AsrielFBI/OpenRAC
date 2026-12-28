@@ -25,8 +25,10 @@ import sys
 import tempfile
 import time
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+if TYPE_CHECKING:
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 HERE = Path(__file__).resolve()
 sys.path.insert(1, str(HERE.parents[1] / "tools/game_checks/rac3"))
@@ -64,6 +66,9 @@ class Key:
     """A player's keys and the records that name them."""
 
     def __init__(self, name: str):
+        # Guest-only loopback tests use the console without a signing library.
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
         root, device, start, claim = PLAYERS[name]
         self.root, self.device = (Ed25519PrivateKey.from_private_bytes(bytes([b]) * 32) for b in (root, device))
         self.root_id, self.device_id = (k.public_key().public_bytes_raw().hex() for k in (self.root, self.device))
@@ -123,6 +128,8 @@ class Console:
         self.errors = (home / "errors.log").open("w")
         self.run = subprocess.Popen([program, name], env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                     stderr=self.errors, text=True, bufsize=1)
+        # The driver reads the pipe as bytes on Windows too.
+        self.run.stdin.reconfigure(newline="\n")
         self.said = home / "errors.log"
 
     def tell(self, line: str) -> None:

@@ -117,3 +117,9 @@ openrac_add_c_test(rac4_mp_front_live NO_TEST NO_STRICT_ALIASING
            "${PROJECT_SOURCE_DIR}/../sdk/include"
   DEFINITIONS MP_ROOM_LIMIT=24
   LIBS openrac_mpui openrac_words openrac_common openrac_transport MbedTLS::mbedtls Threads::Threads)
+
+# A guest signs in to a loopback directory without a server jar or a launcher.
+add_test(NAME mp_hub COMMAND "${Python3_EXECUTABLE}"
+  "${PROJECT_SOURCE_DIR}/tests/mp_hub_loopback.py" "$<TARGET_FILE:rac4_mp_front_live_test>"
+  "${mbedtls_root}/framework/data_files")
+set_tests_properties(mp_hub PROPERTIES TIMEOUT 30)

@@ -16,7 +16,9 @@
 #include "openrac/net_wire.h"
 #include "openrac/social.h"
 
-#define DEFAULT_PORT "7770"
+/* A bare host may run a standalone server or a directory. */
+#define DEFAULT_PORT 7770
+#define HUB_PORT 7177
 #define HOST_CHARACTERS "0123456789abcdefghijklmnopqrstuvwxyz.:-_"
 #define ASK_MS 5000
 /* How old the numbers of the server the player is on get, while a page shows them. */
@@ -44,30 +46,75 @@ static struct {
     int64_t asked;
 } servers;
 
-int rac4_front_split(const char* text, char host[254]) {
-    char line[262], port[16] = DEFAULT_PORT;
+/* Keeps an omitted port distinct from an explicit game port. */
+static int split(const char* text, char host[254], char port[16]) {
+    char line[262];
     size_t length = 0;
 
-    for (const char* at = text; *at != 0 && length + 1 < sizeof line; at++) {
+    /* Names in the saved list use lower case and no spaces. */
+    for (const char* at = text; *at != 0; at++) {
+        /* A truncated host could name a different machine. */
+        if (length + 1 >= sizeof line) {
+            return 0;
+        }
+
+        /* Ignore spaces the player put around the host or the port. */
         if (*at != ' ') {
             line[length++] = (char)(*at >= 'A' && *at <= 'Z' ? *at - 'A' + 'a' : *at);
         }
     }
 
     line[length] = 0;
+    port[0] = 0;
 
-    if (length == 0 || !openrac_net_split_address(line, host, 254, port, sizeof port)
-        || strspn(host, HOST_CHARACTERS) != strlen(host)) {
+    return openrac_net_split_address(line, host, 254, port, 16)
+           && strspn(host, HOST_CHARACTERS) == strlen(host);
+}
+
+int rac4_front_split(const char* text, char host[254]) {
+    char port[16];
+
+    /* Only valid game addresses can be saved or used to ask for rules. */
+    if (!split(text, host, port)) {
         return 0;
     }
 
-    const int number = atoi(port);
-
-    return number > 0 && number <= 65535 ? number : 0;
+    /* A game address without a port uses the standalone server's port. */
+    return port[0] ? atoi(port) : DEFAULT_PORT;
 }
 
+/* Brackets keep the port separate from an IPv6 host. */
+static void format_address(char out[262], const char* host, int port) {
+    snprintf(out, 262, strchr(host, ':') ? "[%s]:%d" : "%s:%d", host, port);
+}
+
+int rac4_front_address(const char* text, char out[262], char fallback[262]) {
+    char host[254], port[16];
+
+    /* An invalid address leaves the current connection alone. */
+    if (!split(text, host, port)) {
+        return 0;
+    }
+
+    /* Only a player who omitted the port asked to try both services. */
+    if (fallback != NULL) {
+        fallback[0] = 0;
+
+        /* An explicit port always takes precedence. */
+        if (!port[0]) {
+            format_address(fallback, host, DEFAULT_PORT);
+        }
+    }
+
+    /* The launcher and the title menu also start at the hub port. */
+    format_address(out, host, port[0] ? atoi(port) : HUB_PORT);
+
+    return 1;
+}
+
+/* Writes a row's address as the game client takes it. */
 static void write_address(char out[262], const struct server* s) {
-    snprintf(out, 262, strchr(s->host, ':') ? "[%s]:%d" : "%s:%d", s->host, s->port);
+    format_address(out, s->host, s->port);
 }
 
 static uint64_t key_of(const struct server* s) {
@@ -349,22 +396,49 @@ int rac4_front_official(const char* host, int port) {
     return s != NULL && (servers.shown[s - servers.row].flags & OPENRAC_FRONT_SERVER_OFFICIAL);
 }
 
-void rac4_front_server_address(uint64_t key, char out[262]) {
+int rac4_front_server_address(uint64_t key, char out[262]) {
     out[0] = 0;
 
+    /* A refresh may have moved or removed the selected row. */
     for (int n = 0; n < servers.count; n++) {
-        if (key_of(&servers.row[n]) == key) {
-            write_address(out, &servers.row[n]);
+        const struct server* s = &servers.row[n];
+
+        /* The hub already identifies its listings as game servers. */
+        if (key_of(s) == key) {
+            write_address(out, s);
+            return s->own && !s->hub;
         }
     }
+
+    return 0;
 }
 
 void rac4_front_first_server(char out[262]) {
-    list();
     out[0] = 0;
 
-    if (servers.count > 0) {
-        write_address(out, &servers.row[0]);
+    /* Saved servers remain choices on the page while the hub answers. */
+    if (openrac_hub_state() == OPENRAC_HUB_DIRECT) {
+        snprintf(out, 262, "%s", rac4_front_hub_direct());
+        return;
+    }
+
+    /* A lost hub keeps its old rows for browsing. */
+    if (openrac_hub_state() != OPENRAC_HUB_READY) {
+        return;
+    }
+
+    int count;
+    const openrac_hub_server* listed = openrac_hub_servers(&count);
+
+    /* Leave full and password-protected servers for the player to choose. */
+    for (int n = 0; n < count; n++) {
+        const openrac_hub_server* s = &listed[n];
+
+        /* Older hubs omit capacity, so zero means unknown. */
+        if (!(s->flags & STATUS_LOCKED) && (!s->capacity || s->players < s->capacity)) {
+            format_address(out, s->host, s->port);
+            return;
+        }
     }
 }
 

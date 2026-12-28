@@ -26,8 +26,8 @@ enum openrac_hub_state {
 
 /* What a HELLO says about the game. The strings are kept, not copied. */
 typedef struct {
-    const char* version; /* the online version, "rac4-60-1" */
-    const char* family;  /* the games kept together */
+    const char* version; /* The online version sent in HELLO. */
+    const char* family;  /* The game family requested in WATCH. */
     int region;          /* 1 PAL, 2 NTSC-U */
     int players;         /* the most of a room */
 } openrac_hub_game;
@@ -51,7 +51,7 @@ enum openrac_hub_state openrac_hub_state(void);
 int32_t openrac_hub_account(void);
 /* Why it refused, an enum openrac_net_error, and in its words, "" for none. */
 int openrac_hub_reason(const char** words);
-/* Whether its first servers may still come: it is not signed in, or was a moment ago. */
+/* Returns 1 while signing in or within the initial wait for listings, even after the first row. */
 int openrac_hub_waits(void);
 const openrac_hub_server* openrac_hub_servers(int* count);
 /* Whether the hub keeps a ladder over signed results. */

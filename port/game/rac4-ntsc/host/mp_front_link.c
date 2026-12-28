@@ -29,6 +29,7 @@
 
 static struct {
     openrac_server_link link;
+    char address[262]; /* The address whose offer decides between a hub and a game server. */
     int registered, ready;
     int index; /* this server keeps a ladder itself */
     struct rac4_front_listed games[MP_GAMES];
@@ -312,18 +313,33 @@ static const char* hub_address(void) {
                : HUB_ADDRESS;
 }
 
-void rac4_front_hub_open(const char* name) {
+int rac4_front_hub_open(const char* address, char fallback[262]) {
     static const openrac_hub_game GAME = {MP_VERSION, MP_FAMILY, RAC4_DISC, MP_ROOM_LIMIT};
     const enum openrac_hub_state state = openrac_hub_state();
 
-    if (state == OPENRAC_HUB_OFF || state == OPENRAC_HUB_REFUSED) {
-        openrac_hub_open(hub_address(), name, &GAME);
+    /* A return from a match keeps the same directory and its sign-in. */
+    if (address == NULL) {
+        /* A refusal needs a new sign-in, a lost link already retries. */
+        if (state != OPENRAC_HUB_OFF && state != OPENRAC_HUB_REFUSED) {
+            return 1;
+        }
+
+        address = hub_address();
     }
+
+    /* A standalone server needs the exact port that answered the greeting. */
+    if (!rac4_front_address(address, g_link.address, fallback)) {
+        return 0;
+    }
+
+    /* The menu handles a local refusal like one received during sign-in. */
+    return openrac_hub_open(g_link.address, rac4_front_player_name(), &GAME)
+           || openrac_hub_state() == OPENRAC_HUB_REFUSED;
 }
 
 /* The address itself, once it turned out to be a game server's. */
 const char* rac4_front_hub_direct(void) {
-    return openrac_hub_state() == OPENRAC_HUB_DIRECT ? hub_address() : "";
+    return openrac_hub_state() == OPENRAC_HUB_DIRECT ? g_link.address : "";
 }
 
 /* ---- Each frame ---- */

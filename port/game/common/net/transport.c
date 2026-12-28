@@ -703,6 +703,12 @@ int openrac_transport_write(openrac_transport* stream, const uint8_t* data, size
         n = mbedtls_ssl_write(&stream->ssl, stream->pending, stream->pending_size);
     }
 
+    /* A ticket that came before this write is no failure: the same record goes out next tick. */
+    if (!stream->plain && n == MBEDTLS_ERR_SSL_RECEIVED_NEW_SESSION_TICKET) {
+        save_ticket(stream);
+        return -1;
+    }
+
     /* Leave the caller's queue untouched until the TLS record drains. */
     if (retry(n)) {
         return -1;

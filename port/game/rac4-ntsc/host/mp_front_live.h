@@ -49,10 +49,12 @@ void rac4_front_ask_servers(void);
 int rac4_front_official(const char* host, int port);
 /* Asks the server `here` again for its players and games: `at_once`, or once they are old. */
 void rac4_front_ask_here(const char* here, int at_once);
-/* Writes the address of the server `key`, "" for none that is listed. */
-void rac4_front_server_address(uint64_t key, char out[262]);
-/* The first server of the list, "" when there is none. */
+/* Writes the address of `key`, "" for none. Returns 1 for an address only the player supplied. */
+int rac4_front_server_address(uint64_t key, char out[262]);
+/* The first available server from the hub, or the standalone server it found. */
 void rac4_front_first_server(char out[262]);
+/* Checks an address and fills the optional game port fallback for a bare host. */
+int rac4_front_address(const char* text, char out[262], char fallback[262]);
 /* Adds one by address. Returns 0 for a bad address or a full list. */
 int rac4_front_add_server(const char* text, char out[262]);
 void rac4_front_remove_server(uint64_t key);
@@ -75,8 +77,9 @@ void rac4_front_link_opening(void);
 void rac4_front_link_tick(void);
 /* The player leaves online play. */
 void rac4_front_link_close(void);
-/* Signs in at the hub under `name`, unless that is done or on its way. */
-void rac4_front_hub_open(const char* name);
+/* Discovers the service at `address`. NULL keeps an open hub or starts the configured one.
+ * Returns 0 for an invalid address. A typed host can ask for the game port in `fallback`. */
+int rac4_front_hub_open(const char* address, char fallback[262]);
 /* The address of the hub once it turned out to be a game server's, "" otherwise. */
 const char* rac4_front_hub_direct(void);
 /* Whether a screen of the co-op games is up. */
@@ -164,7 +167,7 @@ void rac4_front_command(const openrac_front_command* command);
 /* Each frame: what waits for the server. */
 void rac4_front_tick(void);
 void rac4_front_fill_messages(openrac_front_state* state);
-/* Goes online, to the last server or the first of the list. */
+/* Returns to a live game or joins the first available server. */
 void rac4_front_go_online(void);
 /* The last server address, kept for a retry even after the connection ends. */
 const char* rac4_front_here(void);

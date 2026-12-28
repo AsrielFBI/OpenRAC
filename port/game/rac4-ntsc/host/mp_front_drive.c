@@ -39,8 +39,15 @@
 #define ROOM_HIDDEN 8
 #define ROOM_TRUSTED 16
 
+/* The title joins a game server. A player who types a hub browses its list. */
+enum {
+    LOOK_FIRST = 1,
+    LOOK_ADDRESS
+};
+
 static struct {
     char address[262];      /* the server the player is on or on the way to */
+    char fallback[262];     /* the game port when no port was typed */
     char follow[ROOM_CODE]; /* the room to enter there */
     int online;             /* the player wants to be on a server */
     int told;               /* the end of the last link was said */
@@ -49,7 +56,7 @@ static struct {
     int64_t quick;       /* Quick Match looks since then, 0 while it does not */
     int entering;        /* a room was asked for */
     int in_coop;         /* a co-op screen was up in the frame before */
-    int looking;         /* for a first server, while the hub's list is on its way */
+    int looking;         /* LOOK_FIRST or LOOK_ADDRESS while waiting for the hub */
     int asked;           /* an act of the staff is on its way */
     uint32_t password;   /* the notice that asks for the server's password */
     uint32_t message;    /* the notice that shows a message of the server's, */
@@ -181,13 +188,111 @@ static void connect_to(const char* address) {
     wait_box("SERVERS", "Connecting to the server...");
 }
 
-/* Return to a live match or try the last server again. */
+/* Explains a failed lookup without displaying arbitrary text from the network. */
+static const char* hub_error(void) {
+    const char* words;
+
+    /* A signed-in hub has had time to send its first listings. */
+    if (openrac_hub_state() == OPENRAC_HUB_READY) {
+        return "The hub lists no available server for this game.";
+    }
+
+    /* Neither a failed open nor a lost connection carries a refusal. */
+    if (openrac_hub_state() != OPENRAC_HUB_REFUSED) {
+        return "Cannot reach the hub.";
+    }
+
+    /* Only a version or family refusal calls for another build. */
+    switch (openrac_hub_reason(&words)) {
+        case ERROR_INCOMPATIBLE: /* relay protocol */
+        case ERROR_OTHER_GAME:   /* game family */
+            return "The hub does not accept this version of the game.";
+        case ERROR_MODS: /* local or remote mod check */
+            return "Switch off the mods that change the game to play here.";
+        case ERROR_HUB_FULL:      /* service limit */
+        case ERROR_ADDRESS_LIMIT: /* connection limit */
+            return "The server is full.";
+        case ERROR_TRY_LATER: /* request limit */
+            return "Try again in a moment.";
+        default: /* The service answered but sign-in did not finish. */
+            return "Cannot sign in to the hub.";
+    }
+}
+
+/* Uses the offer to distinguish a standalone game server from a directory. */
+static void look_for_server(void) {
+    char address[262];
+    const int typed = g_drive.looking == LOOK_ADDRESS;
+
+    /* Once connected, a sign-in failure belongs to that endpoint. */
+    if (typed && g_drive.fallback[0] && openrac_hub_state() != OPENRAC_HUB_CONNECTING) {
+        /* A standalone server may listen only on the game port. */
+        if (openrac_hub_state() == OPENRAC_HUB_LOST) {
+            rac4_front_hub_open(g_drive.fallback, NULL);
+        }
+
+        g_drive.fallback[0] = 0;
+    }
+
+    rac4_front_first_server(address);
+
+    /* Listings can arrive separately, and an empty list has no end marker. */
+    if (!address[0] && openrac_hub_waits()) {
+        return;
+    }
+
+    g_drive.looking = 0;
+    end_waiting();
+
+    /* The wait ended without a server the player can join. */
+    if (!address[0]) {
+        tell("SERVERS", hub_error());
+        return;
+    }
+
+    /* A typed hub leaves the player on SERVERS to choose a row. */
+    if (typed && openrac_hub_state() == OPENRAC_HUB_READY) {
+        return;
+    }
+
+    /* Keep a typed game server only in the saved list so the player can remove it. */
+    if (typed) {
+        openrac_hub_close();
+
+        /* The address already passed validation before the greeting. */
+        if (!rac4_front_add_server(address, address)) {
+            tell("SERVERS", "Your list of servers is full. Remove one you added first.");
+            return;
+        }
+    }
+
+    connect_to(address);
+}
+
+/* Starts discovery for the title (NULL) or a choice on the servers page. */
+static void open_address(const char* text) {
+    /* An invalid entry leaves the current lobby intact. */
+    if (!rac4_front_hub_open(text, g_drive.fallback)) {
+        tell("SERVERS", "This is not the address of a server.");
+        return;
+    }
+
+    go_offline();
+
+    /* The title also refreshes the status of the saved servers. */
+    if (text == NULL) {
+        rac4_front_ask_servers();
+        g_drive.looking = LOOK_FIRST;
+    } else {
+        g_drive.looking = LOOK_ADDRESS;
+    }
+
+    wait_box("SERVERS", "Looking for servers...");
+    look_for_server();
+}
+
 void rac4_front_go_online(void) {
     const struct mp_client* c = rac4_mp_client();
-    char address[262];
-
-    rac4_front_hub_open(rac4_front_player_name());
-    rac4_front_ask_servers();
 
     /* The room of a match that just ended is still there. */
     if (c != NULL && (c->phase != MP_CLOSED || c->resume.until)) {
@@ -195,31 +300,7 @@ void rac4_front_go_online(void) {
         return;
     }
 
-    snprintf(address, sizeof address, "%s", g_drive.address);
-
-    if (address[0] == 0) {
-        rac4_front_first_server(address);
-    }
-    if (address[0] != 0) {
-        connect_to(address);
-    } else if (openrac_hub_waits()) {
-        g_drive.looking = 1;
-        wait_box("SERVERS", "Connecting to the server...");
-    }
-}
-
-/* The first server of the hub's list, once it is here. */
-static void look_for_server(void) {
-    char address[262];
-
-    rac4_front_first_server(address);
-
-    if (address[0] != 0) {
-        connect_to(address);
-    } else if (!openrac_hub_waits()) {
-        g_drive.looking = 0;
-        end_waiting();
-    }
+    open_address(NULL);
 }
 
 static void leave_online(void) {
@@ -1091,20 +1172,22 @@ static int people_command(const openrac_front_command* command) {
 static int server_command(const openrac_front_command* command) {
     char address[262], host[254];
 
-    rac4_front_server_address(command->key, address);
+    const int added = rac4_front_server_address(command->key, address);
 
     switch (command->kind) {
-        case OPENRAC_FRONT_DO_CONNECT:
-            if (address[0] != 0) {
+        case OPENRAC_FRONT_DO_CONNECT: /* selected row */
+
+            /* A saved address may itself name a hub. */
+            if (added) {
+                open_address(address);
+            } else if (address[0] != 0) {
+                /* A listed game server can take a game login directly. */
                 connect_to(address);
             }
+
             return 1;
-        case OPENRAC_FRONT_DO_ADD_SERVER:
-            if (rac4_front_add_server(command->text, address)) {
-                connect_to(address);
-            } else {
-                tell("SERVERS", "This is not the address of a server.");
-            }
+        case OPENRAC_FRONT_DO_ADD_SERVER: /* new address */
+            open_address(command->text);
             return 1;
         case OPENRAC_FRONT_DO_REMOVE_SERVER:
             rac4_front_remove_server(command->key);

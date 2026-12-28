@@ -287,8 +287,12 @@ int openrac_transport_secure(const openrac_transport* stream) {
     return stream != NULL;
 }
 
-/* The hub's part: one server listed. */
-static openrac_hub_server hub_server =
+/* The hub's replies arrive when each test advances the menu. */
+static enum openrac_hub_state hub_state = OPENRAC_HUB_READY;
+static int hub_count = 1, hub_reason, hub_wait;
+static char hub_address[262];
+static const char* configured;
+static openrac_hub_server hub_servers[] = {
     {.id = 1,
      .host = "play.example.org",
      .port = 7770,
@@ -296,23 +300,38 @@ static openrac_hub_server hub_server =
      .capacity = 100,
      .players = 7,
      .name = "Play",
-     .region = "Europe"};
+     .region = "Europe"},
+    {.id = 2, .host = "127.0.0.1", .port = 8881, .flags = 4},     /* password required */
+    {.id = 3, .host = "127.0.0.1", .port = 8882, .name = "Local"} /* no capacity supplied */
+};
 
 int openrac_hub_open(const char* address, const char* name, const openrac_hub_game* game) {
-    (void)address, (void)name, (void)game;
+    CHECK(name[0] && !strcmp(game->version, MP_VERSION) && !strcmp(game->family, MP_FAMILY));
+    snprintf(hub_address, sizeof hub_address, "%s", address);
+    hub_state = OPENRAC_HUB_CONNECTING;
+    hub_count = hub_reason = 0;
+
     return 1;
 }
 
-void openrac_hub_close(void) {}
+void openrac_hub_close(void) {
+    hub_state = OPENRAC_HUB_OFF;
+    hub_count = hub_wait = 0;
+}
 
 void openrac_hub_tick(void) {}
 
 enum openrac_hub_state openrac_hub_state(void) {
-    return OPENRAC_HUB_READY;
+    return hub_state;
+}
+
+int openrac_hub_reason(const char** words) {
+    *words = "private";
+    return hub_reason;
 }
 
 int openrac_hub_waits(void) {
-    return 0;
+    return hub_state == OPENRAC_HUB_CONNECTING || hub_state == OPENRAC_HUB_SIGNING_IN || hub_wait;
 }
 
 int32_t openrac_hub_account(void) {
@@ -320,8 +339,8 @@ int32_t openrac_hub_account(void) {
 }
 
 const openrac_hub_server* openrac_hub_servers(int* count) {
-    *count = 1;
-    return &hub_server;
+    *count = hub_count;
+    return hub_servers;
 }
 
 void openrac_hub_result(openrac_net_reader r) {
@@ -495,8 +514,13 @@ void openrac_game_warn(const char* message) {
 
 static const char* demo;
 
-/* Only the demo tests ask for a particular opening page. */
+/* Supplies the launcher's address and the demo's opening page without reading real settings. */
 const char* openrac_env_string(const char* name) {
+    /* The test checks the official default with the launcher override absent. */
+    if (!strcmp(name, "OPENRAC_SERVER")) {
+        return configured;
+    }
+
     return strcmp(name, "OPENRAC_RAC4_FRONT_DEMO") == 0 ? demo : NULL;
 }
 
@@ -1641,6 +1665,141 @@ static void test_leave_reconnect(void) {
     CHECK(!state.notice.id);
 }
 
+/* A typed directory opens the list. Choosing a row signs in to that game server. */
+static void test_typed_hub(void) {
+    give(OPENRAC_FRONT_DO_LEAVE_ONLINE, 0, 0, 0, "");
+    memset(&client, 0, sizeof client);
+    client.phase = MP_READY;
+    give(OPENRAC_FRONT_DO_ADD_SERVER, 0, 0, 0, " 127.0.0.1:8123 ");
+    CHECK(!online && !strcmp(hub_address, "127.0.0.1:8123"));
+    hub_state = OPENRAC_HUB_SIGNING_IN;
+    rac4_front_tick();
+    rac4_front_live(&state);
+    CHECK(state.notice.id && state.notice.kind == OPENRAC_FRONT_NOTICE_BUSY);
+
+    hub_state = OPENRAC_HUB_READY;
+    hub_count = 1;
+    rac4_front_tick();
+    rac4_front_live(&state);
+    CHECK(!state.notice.id && !online && state.stage == OPENRAC_FRONT_STAGE_SERVERS);
+    CHECK(state.server_count == 1 && !strcmp(state.servers[0].name, "Play"));
+    give(OPENRAC_FRONT_DO_CONNECT, 0, 0, state.servers[0].key, "");
+    rac4_front_tick();
+    CHECK(rac4_front_connected() && !strcmp(rac4_front_here(), "play.example.org:7770"));
+    give(OPENRAC_FRONT_DO_QUICK_MATCH, 0, 0, 0, "");
+    rac4_front_fill_messages(&state);
+    CHECK(state.quick_search);
+    give(OPENRAC_FRONT_DO_LEAVE_ONLINE, 0, 0, 0, "");
+}
+
+/* The game port is tried only for a bare host whose hub port did not answer. */
+static void test_standalone_address(void) {
+    give(OPENRAC_FRONT_DO_ADD_SERVER, 0, 0, 0, "127.0.0.1");
+    CHECK(!strcmp(hub_address, "127.0.0.1:7177"));
+    hub_state = OPENRAC_HUB_LOST;
+    rac4_front_tick();
+    CHECK(!online && !strcmp(hub_address, "127.0.0.1:7770"));
+    hub_state = OPENRAC_HUB_DIRECT;
+    rac4_front_tick();
+    rac4_front_live(&state);
+    CHECK(online && !strcmp(rac4_front_here(), hub_address));
+    CHECK(state.server_count == 1 && (state.servers[0].flags & OPENRAC_FRONT_SERVER_OWN));
+    give(OPENRAC_FRONT_DO_REMOVE_SERVER, 0, 0, state.servers[0].key, "");
+    rac4_front_live(&state);
+    CHECK(!state.server_count);
+    give(OPENRAC_FRONT_DO_LEAVE_ONLINE, 0, 0, 0, "");
+}
+
+/* Both title entries wait past saved addresses and skip a full and a locked server. */
+static void test_default_hub(void) {
+    char address[262];
+
+    CHECK(rac4_front_add_server("127.0.0.1:7770", address));
+    hub_servers[0].players = hub_servers[0].capacity;
+    client.offer = OFFER_FILTERS;
+    client.campaigns = 1;
+
+    /* The same directory serves the two room lists. */
+    for (int coop = 0; coop <= 1; coop++) {
+        /* The title chooses the room family after login. */
+        on_screen = coop ? OPENRAC_FRONT_COOP : OPENRAC_FRONT_ONLINE;
+        rac4_front_go_online();
+        CHECK(!online && !strcmp(hub_address, "hub.openrac.dev:7177"));
+        hub_state = OPENRAC_HUB_READY;
+        hub_wait = 1;
+        rac4_front_tick();
+        CHECK(!online);
+        hub_count = 1;
+        rac4_front_tick();
+        rac4_front_fill_messages(&state);
+        CHECK(!online && state.notice.kind == OPENRAC_FRONT_NOTICE_BUSY);
+        hub_count = COUNT(hub_servers);
+        rac4_front_tick();
+        CHECK(online && !strcmp(rac4_front_here(), "127.0.0.1:8882"));
+        CHECK(rac4_front_ask_games());
+        CHECK(asked_for("", 0) == coop);
+        give(OPENRAC_FRONT_DO_LEAVE_ONLINE, 0, 0, 0, "");
+    }
+
+    rac4_front_live(&state);
+    CHECK(state.server_count == 1);
+    rac4_front_remove_server(state.servers[0].key);
+}
+
+/* The lookup's error appears once and leaves the saved server available for manual selection. */
+static void test_hub_errors(void) {
+    static const struct {
+        enum openrac_hub_state state;
+        int reason;
+        const char* message;
+    } errors[] = {
+        {OPENRAC_HUB_OFF, 0, "Cannot reach the hub."},
+        {OPENRAC_HUB_LOST, 0, "Cannot reach the hub."},
+        {OPENRAC_HUB_REFUSED,
+         ERROR_INCOMPATIBLE,
+         "The hub does not accept this version of the game."},
+        {OPENRAC_HUB_REFUSED,
+         ERROR_OTHER_GAME,
+         "The hub does not accept this version of the game."},
+        {OPENRAC_HUB_REFUSED, ERROR_SESSION_INVALID, "Cannot sign in to the hub."},
+        {OPENRAC_HUB_READY, 0, "The hub lists no available server for this game."},
+    };
+
+    char address[262];
+
+    CHECK(rac4_front_add_server("127.0.0.1:8123", address));
+    configured = "127.0.0.1:8080";
+
+    /* Each attempt starts from the launcher override. */
+    for (int n = 0; n < COUNT(errors); n++) {
+        rac4_front_go_online();
+        CHECK(!strcmp(hub_address, configured));
+        hub_state = errors[n].state;
+        hub_reason = errors[n].reason;
+        rac4_front_tick();
+        rac4_front_live(&state);
+        CHECK(!online && state.server_count == 1 && state.notice.id);
+        CHECK(state.notice.kind == OPENRAC_FRONT_NOTICE_ERROR);
+        CHECK(!strcmp(state.notice.text, errors[n].message));
+        give(OPENRAC_FRONT_DO_ANSWER_NOTICE, 0, 1, 0, "");
+        rac4_front_tick();
+        rac4_front_fill_messages(&state);
+        CHECK(!state.notice.id);
+        give(OPENRAC_FRONT_DO_LEAVE_ONLINE, 0, 0, 0, "");
+    }
+
+    /* A hub saved as a game server can still be opened from its row. */
+    give(OPENRAC_FRONT_DO_CONNECT, 0, 0, state.servers[0].key, "");
+    CHECK(!online && !strcmp(hub_address, address));
+    hub_state = OPENRAC_HUB_READY;
+    hub_count = COUNT(hub_servers);
+    rac4_front_tick();
+    rac4_front_live(&state);
+    CHECK(!online && !state.notice.id && state.server_count == hub_count + 1);
+    give(OPENRAC_FRONT_DO_LEAVE_ONLINE, 0, 0, 0, "");
+    configured = NULL;
+}
+
 /* A standalone demo has no online session to supply its chat or room settings. */
 static void test_coop_demo(void) {
     demo = "coop-host";
@@ -1702,6 +1861,10 @@ int main(void) {
     test_leave_reconnect();
     test_coop_demo();
     test_demo_rules();
+    test_typed_hub();
+    test_standalone_address();
+    test_default_hub();
+    test_hub_errors();
     puts("rac4 online screens passed");
 
     return 0;

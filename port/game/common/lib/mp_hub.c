@@ -80,6 +80,29 @@ static struct {
 
 /* ---- Connecting ---- */
 
+/* Logs each transition, even two in one tick. Only local text and error numbers reach the log. */
+static void change_state(enum openrac_hub_state state, const char* reason) {
+    static const char* const names[] = {
+        [OPENRAC_HUB_OFF] = "off",
+        [OPENRAC_HUB_CONNECTING] = "connecting",
+        [OPENRAC_HUB_SIGNING_IN] = "signing in",
+        [OPENRAC_HUB_READY] = "ready",
+        [OPENRAC_HUB_DIRECT] = "direct",
+        [OPENRAC_HUB_LOST] = "lost",
+        [OPENRAC_HUB_REFUSED] = "refused",
+    };
+    char line[128];
+
+    /* A second close has nothing new to report. */
+    if (state == hub.state) {
+        return;
+    }
+
+    hub.state = state;
+    snprintf(line, sizeof line, "online: hub %s, %s", names[state], reason);
+    openrac_game_note(line);
+}
+
 static void job_free(connecting* job) {
     if (job->stream != NULL) {
         openrac_transport_close(job->stream);
@@ -153,19 +176,23 @@ static void hang_up(void) {
 }
 
 /* A lost link is tried again, each time a little later. The servers stay listed meanwhile. */
-static void lost(void) {
+static void lost(const char* reason) {
     const int64_t wait = (int64_t)RETRY_MS << (hub.tries < 4 ? hub.tries : 4);
 
     hang_up();
     hub.tries++;
     hub.retry = openrac_net_ms() + (wait < RETRY_MOST_MS ? wait : RETRY_MOST_MS);
-    hub.state = OPENRAC_HUB_LOST;
+    change_state(OPENRAC_HUB_LOST, reason);
 }
 
+/* Keeps the refusal for the menu without logging text supplied by the peer. */
 static void refused(int reason) {
+    char why[32];
+
     hang_up();
     hub.reason = reason;
-    hub.state = OPENRAC_HUB_REFUSED;
+    snprintf(why, sizeof why, "reason %d", reason);
+    change_state(OPENRAC_HUB_REFUSED, why);
 }
 
 /* ---- Writing ---- */
@@ -209,6 +236,7 @@ static int send(int packet, const uint8_t* body, size_t size) {
     return 1;
 }
 
+/* Sends as many queued frames as the link and its budget allow. */
 static void flush(void) {
     if (hub.stream == NULL || hub.out_size == 0) {
         return;
@@ -222,8 +250,9 @@ static void flush(void) {
     while (sent < due) {
         const int n = openrac_transport_write(hub.stream, hub.out + sent, due - sent);
 
+        /* A closed stream cannot take the rest of the queue. */
         if (n == 0) {
-            lost();
+            lost("write failed");
             return;
         }
 
@@ -358,7 +387,7 @@ static void on_offer(reader r) {
 
     if (!(r.p[12] & FEATURE_SERVERS)) {
         hang_up();
-        hub.state = OPENRAC_HUB_DIRECT;
+        change_state(OPENRAC_HUB_DIRECT, "game server offer");
         return;
     }
 
@@ -402,6 +431,7 @@ static int on_challenge(reader r) {
     return 1;
 }
 
+/* Starts watching the game's servers after a valid login. */
 static int on_logged_in(reader r) {
     if (hub.phase != PROOF || r.n < 14 || openrac_net_read_i32(&r) != 0) {
         return 0;
@@ -414,7 +444,7 @@ static int on_logged_in(reader r) {
     }
 
     hub.phase = SIGNED_IN;
-    hub.state = OPENRAC_HUB_READY;
+    change_state(OPENRAC_HUB_READY, "watching servers");
     hub.tries = 0;
     /* It sends every server again, and says nothing about those that left meanwhile. */
     hub.servers = 0;
@@ -428,6 +458,7 @@ static int on_logged_in(reader r) {
     return 1;
 }
 
+/* Handles a complete hub packet, including errors that close the link. */
 static void on_frame(int packet, reader r) {
     switch (packet) {
         case PACKET_HELLO:
@@ -481,7 +512,12 @@ static void on_frame(int packet, reader r) {
                 openrac_net_read_text(&r, hub.words, sizeof hub.words);
             }
 
-            if (hub.phase == SIGNED_IN) {
+            /* WATCH follows sign-in and may be the first request to name an unsupported family. */
+            const int version = reason == ERROR_INCOMPATIBLE || reason == ERROR_OTHER_GAME;
+            const int watch = version && !hub.servers && openrac_hub_waits();
+
+            /* A refused ladder request leaves the server list available. */
+            if (hub.phase == SIGNED_IN && !watch) {
                 openrac_ladder_refused();
             } else {
                 refused(reason);
@@ -494,17 +530,18 @@ static void on_frame(int packet, reader r) {
     }
 }
 
+/* Reads complete frames before treating a close after a refusal as a lost link. */
 static void receive(int64_t now) {
+    int closed = 0;
+
+    /* A refusal and the end of the stream can arrive together. */
     while (hub.stream != NULL && hub.in_size < sizeof hub.in) {
         const int n =
             openrac_transport_read(hub.stream, hub.in + hub.in_size, sizeof hub.in - hub.in_size);
 
-        if (n == 0) {
-            lost();
-            return;
-        }
-
-        if (n < 0) {
+        /* A negative result leaves the stream open for another tick. */
+        if (n <= 0) {
+            closed = n == 0;
             break;
         }
 
@@ -531,6 +568,12 @@ static void receive(int64_t now) {
         at += 4 + (size_t)size;
     }
 
+    /* A refusal or a direct offer already ended this connection. */
+    if (closed && hub.stream != NULL) {
+        lost("connection closed");
+        return;
+    }
+
     /* A link that ended meanwhile holds nothing. */
     if (hub.in_size >= at) {
         memmove(hub.in, hub.in + at, hub.in_size - at);
@@ -540,12 +583,15 @@ static void receive(int64_t now) {
 
 /* ---- For the game ---- */
 
+/* Starts a new connection without blocking the menu. */
 static void connect_now(void) {
     hub.job = job_start();
-    hub.state = OPENRAC_HUB_CONNECTING;
+    /* A retry follows a lost link without a new request from the player. */
+    change_state(OPENRAC_HUB_CONNECTING, hub.tries ? "retry" : "opening link");
 
+    /* A worker that could not start can be tried again. */
     if (hub.job == NULL) {
-        lost();
+        lost("cannot start connection");
     }
 }
 
@@ -553,9 +599,14 @@ int openrac_hub_open(const char* address, const char* name, const openrac_hub_ga
     openrac_hub_close();
     snprintf(hub.port, sizeof hub.port, "7177");
 
-    if (openrac_game_online_mod(0).id != NULL
-        || !openrac_net_split_address(address, hub.host, sizeof hub.host, hub.port, sizeof hub.port)
-        || hub.host[0] == 0) {
+    /* The greeting can declare a clean game only when no mod changes play. */
+    if (openrac_game_online_mod(0).id != NULL) {
+        refused(ERROR_MODS);
+        return 0;
+    }
+
+    /* Bad addresses never start a connection worker. */
+    if (!openrac_net_split_address(address, hub.host, sizeof hub.host, hub.port, sizeof hub.port)) {
         return 0;
     }
 
@@ -568,6 +619,7 @@ int openrac_hub_open(const char* address, const char* name, const openrac_hub_ga
 
 void openrac_hub_close(void) {
     hang_up();
+    change_state(OPENRAC_HUB_OFF, "link closed");
     memset(&hub, 0, sizeof hub);
 }
 
@@ -582,11 +634,11 @@ void openrac_hub_tick(void) {
         hub.stream = hub.job->stream;
 
         if (hub.stream == NULL) {
-            lost();
+            lost("cannot connect");
             return;
         }
 
-        hub.state = OPENRAC_HUB_SIGNING_IN;
+        change_state(OPENRAC_HUB_SIGNING_IN, "connected");
         hub.phase = GREETING;
         hub.opened = hub.heard = hub.pumped = hub.alive = now;
         hub.tokens_at = 0;
@@ -610,7 +662,7 @@ void openrac_hub_tick(void) {
     }
 
     if ((hub.phase != SIGNED_IN && now - hub.opened > SIGN_IN_MS) || now - hub.heard > SILENT_MS) {
-        lost();
+        lost("timed out");
         return;
     }
 
@@ -638,9 +690,9 @@ int openrac_hub_reason(const char** words) {
 }
 
 int openrac_hub_waits(void) {
+    /* A full server may arrive in a packet of its own before a server with room. */
     return hub.state == OPENRAC_HUB_CONNECTING || hub.state == OPENRAC_HUB_SIGNING_IN
-           || (hub.state == OPENRAC_HUB_READY && hub.servers == 0
-               && openrac_net_ms() - hub.entered < LIST_WAIT_MS);
+           || (hub.state == OPENRAC_HUB_READY && openrac_net_ms() - hub.entered < LIST_WAIT_MS);
 }
 
 const openrac_hub_server* openrac_hub_servers(int* count) {
