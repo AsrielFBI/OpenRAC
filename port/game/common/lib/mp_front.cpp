@@ -685,6 +685,11 @@ uint32_t openrac_front_frame(const openrac_front_state* state, const openrac_fro
 
         front().frame(canvas, *state, read_input(*input));
 
+        // Loading keeps the front end on screen while the game takes its controls back.
+        openrac_online.front_input =
+            state->stage != OPENRAC_FRONT_STAGE_LOADING
+            && (front().screen() != OPENRAC_FRONT_CLOSED || state->rules.id != 0);
+
         if (g_host->spread != nullptr) {
             g_host->spread(0);
         }
@@ -735,6 +740,7 @@ int openrac_front_describe(const char* json, size_t size) {
 }
 
 void openrac_front_reset(void) {
+    openrac_online.front_input = 0;
     openrac::c_boundary::call("mp_front", [&] { front().reset(); });
 }
 

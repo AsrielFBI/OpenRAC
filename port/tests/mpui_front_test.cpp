@@ -2962,7 +2962,7 @@ void test_loading_roster() {
     }
 }
 
-// Move the mouse onto the old selection after pad navigation, then leave it still under the pad.
+// Checks that the mouse has to leave its resting place to take the selection back from the pad.
 void switch_devices(Session& session) {
     const Area first = session.canvas.focus;
 
@@ -2973,7 +2973,7 @@ void switch_devices(Session& session) {
     pad.seconds = 0.4f;
     pad.presses = pad.held = PRESS_DOWN;
     pad.has_pointer = true;
-    pad.pointer = middle;
+    pad.pointer = {first.x, middle.y};
     session.frame(pad);
     Input idle;
 
@@ -2989,9 +2989,24 @@ void switch_devices(Session& session) {
     mouse.pointer = middle;
     session.frame(mouse);
     CHECK(session.canvas.focus.contains(middle));
+    pad.pointer = middle;
     session.frame(pad);
+    idle.has_pointer = true;
+    idle.pointer = middle;
     session.frame(idle);
-    CHECK(session.canvas.focus.contains({second.middle_x(), second.middle_y()}));
+    const Point selected{second.middle_x(), second.middle_y()};
+
+    CHECK(session.canvas.focus.contains(selected));
+
+    // Even if the prompts switch, a small wobble over the previous row leaves the selection alone.
+    for (const float offset : {1.0f, -1.0f, 0.0f}) {
+        mouse.pointer.x = middle.x + offset;
+        session.frame(mouse);
+        CHECK(session.canvas.focus.contains(selected));
+    }
+
+    // Moving to the first quarter of the row is enough, without first leaving it.
+    mouse.pointer.x = first.x + first.w * 0.25f;
     session.frame(mouse);
     CHECK(session.canvas.focus.contains(middle));
 }
@@ -3099,6 +3114,38 @@ void open_for_pointer(Session& session, int screen) {
         session.press(PRESS_SQUARE);
         session.frame(idle);
     }
+}
+
+// Checks that a pad press cancels a pending click and a fresh click needs no movement.
+void test_click_after_pad() {
+    Session session;
+
+    open_for_pointer(session, OPENRAC_FRONT_ONLINE);
+    const Area first = session.canvas.focus;
+    Input mouse;
+
+    mouse.has_pointer = true;
+    mouse.pointer = {first.middle_x(), first.middle_y()};
+    mouse.pointer_pressed = true;
+    mouse.pointer_down = true;
+    session.frame(mouse);
+
+    // Release over the original row after the pad has moved away.
+    mouse.pointer_pressed = false;
+    mouse.presses = PRESS_DOWN;
+    session.frame(mouse);
+    mouse.presses = 0;
+    mouse.pointer_down = false;
+    mouse.pointer_released = true;
+    session.frame(mouse);
+    CHECK(!session.canvas.focus.contains(mouse.pointer));
+    CHECK(session.front.screen() == OPENRAC_FRONT_ONLINE);
+
+    mouse.pointer_released = false;
+    mouse.pointer_pressed = true;
+    mouse.pointer_down = true;
+    session.frame(mouse);
+    CHECK(session.canvas.focus.contains(mouse.pointer));
 }
 
 // Every screen handles the same sequence with the actual list and focus geometry it draws.
@@ -3413,6 +3460,7 @@ void test_all() {
     test_a_game_keeps_its_name_clear();
     test_the_lobby_shows_its_selection();
     test_scrolled_rows_are_whole();
+    test_click_after_pad();
     test_pointer_on_each_screen();
     test_any_order_of_presses();
 }

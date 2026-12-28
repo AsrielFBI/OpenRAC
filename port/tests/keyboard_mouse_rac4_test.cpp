@@ -97,6 +97,8 @@ void set_mouse_turn(MouseTurnFn fn) {
 // The host C's side (mouse_cameras.h), as the game's build keeps it.
 extern "C" {
 // NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables): stubs get no context.
+// The test thread switches between the online menus and the game's own.
+struct openrac_online_session openrac_online{};
 openrac_rac4_follow_mouse_fn g_follow_mouse = nullptr;  // the follow camera's hook
 openrac_rac4_free_look_fn g_free_look = nullptr;        // the free-look camera's hook
 openrac_rac4_gun_mouse_fn g_gun_mouse = nullptr;        // a vehicle's gun's hook
@@ -526,6 +528,26 @@ void keys() {
     CHECK(r.held(kbm::kCross) && g_capture == 0);
 }
 
+// Checks that the online menus receive no second press from the mod for an arrow or a click.
+void test_online_menu_keys() {
+    g_context = "menu";
+
+    // The game's own menus still use the mod's buttons on either side of online play.
+    for (const int online : {0, 1, 0}) {
+        openrac_online.front_input = online;
+        tick();
+        g_input.keys[kKeyArrowUp] = OPENRAC_KEY_HELD | OPENRAC_KEY_PRESSED;
+        g_input.pointer_inside = 1;
+        g_input.mouse_pressed = OPENRAC_MOUSE_LEFT;
+        const Report pad = read_pad();
+
+        CHECK(pad.held(kbm::kUp) == !online);
+        CHECK(pad.held(kbm::kCross) == !online);
+        tick();
+        read_pad();
+    }
+}
+
 // The arrows are the d-pad in play, the bots' orders, and move nobody; not while the port's menu is
 // up.
 void bot_orders() {
@@ -900,6 +922,7 @@ int main() {
     contexts();
     loading();
     keys();
+    test_online_menu_keys();
     bot_orders();
     weapons();
     follow_camera();

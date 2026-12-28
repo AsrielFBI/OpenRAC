@@ -101,6 +101,8 @@ void set_mouse_turn(MouseTurnFn fn) {
 // The host C's side (mouse_cameras.h), as the game's build keeps it.
 extern "C" {
 // NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables): stubs get no context.
+// The test thread opens the online menus between pad reads.
+struct openrac_online_session openrac_online{};
 openrac_rac3_follow_mouse_fn g_follow_mouse = nullptr;  // the follow camera's hook
 openrac_rac3_fps_mouse_fn g_fps_mouse = nullptr;        // the free-look camera's hook
 std::vector<int> g_equipped;                            // the items asked for
@@ -568,6 +570,22 @@ void keys() {
     CHECK(g_capture == 0);
     CHECK(r.bytes[2] == 0x80);
     CHECK(r.held(kbm::kCross));
+}
+
+// Checks that opening the online menus stops even a cached Enter press from also pressing Cross.
+void test_online_menu_keys() {
+    g_context = "menu";
+    CHECK(load() == 0);
+    tick();
+    g_input.keys[kKeyEnter] = OPENRAC_KEY_HELD | OPENRAC_KEY_PRESSED;
+    CHECK(read_pad().held(kbm::kCross));
+    openrac_online.front_input = 1;
+    CHECK(!read_pad().held(kbm::kCross));
+    tick();
+    g_input.keys[kKeyW] = OPENRAC_KEY_HELD;
+    // Byte 5 is the left stick's vertical axis.
+    CHECK(read_pad().bytes[5] == kbm::kStickRestByte);
+    openrac_online.front_input = 0;
 }
 
 // In a text entry of the game's the keys are letters: E is not Circle nor Enter Cross. A click still
@@ -1334,6 +1352,7 @@ int main() {
     contexts();
     loading();
     keys();
+    test_online_menu_keys();
     typing_presses_nothing();
     follow_camera();
     free_look();

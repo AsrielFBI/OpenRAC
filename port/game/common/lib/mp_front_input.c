@@ -4,8 +4,6 @@
  * See mp_front_input.h. */
 #include "openrac/mp_front_input.h"
 
-#include <string.h>
-
 #include "openrac/game_host.h"
 #include "openrac/mp_ui.h"
 #include "openrac/openrac_mod.h"
@@ -43,23 +41,18 @@ enum {
 /* The window's touch and clipboard belong to one owner; the front end's is no game address. */
 #define FRONT_OWNER 0x46524E54u
 #define TYPED_BYTES 1024
-/* The port also turns keys and clicks into the pad's buttons, for the game's own menus. For this
- * many ticks after a key or a click the pad's presses are those, not a pad's. */
-#define KEYS_LAST 3
 
 static struct {
     uint32_t pad;      /* presses since the last frame drawn */
     uint32_t held;     /* the pad's button to talk, while it is down */
-    int by_keys;       /* ticks left in which the pad's presses are the keyboard's or the mouse's */
+    uint32_t key_hold; /* keys still held from a press since the pad took over */
     int events;        /* the lobby read its events since then */
     int repeat[4];     /* frames until each arrow key presses again */
     int pad_repeat[4]; /* the same for the pad's directions, while the lobby does not read it */
     uint32_t tick;     /* the last input taken */
     uint32_t pad_tick; /* the last one the pad was looked at */
-    float x, y;        /* where the pointer was */
     int touched;       /* a finger was down */
     int pressed;       /* the mouse's button was down */
-    int device;        /* used last */
     char typed[TYPED_BYTES];
 } g_input;
 
@@ -147,24 +140,15 @@ static uint32_t key_presses(const openrac_input* in, int editing, uint32_t* held
         *held |= key_down(in, usage) ? press : 0;
     }
 
-    out = repeat_directions(out, *held, g_input.repeat);
+    /* After a pad press or a focus change, a held key needs a fresh press to repeat. */
+    g_input.key_hold = (g_input.key_hold | out) & *held;
+    out = repeat_directions(out, g_input.key_hold, g_input.repeat);
 
     if ((out & OPENRAC_FRONT_PRESS_NEXT) != 0 && (key_down(in, KEY_SHIFT) || key_down(in, KEY_RIGHT_SHIFT))) {
         out = (out & ~(uint32_t)OPENRAC_FRONT_PRESS_NEXT) | OPENRAC_FRONT_PRESS_PREVIOUS;
     }
 
     return out;
-}
-
-/* Returns whether a key or the mouse is in use this tick. */
-static int uses_keys(const openrac_input* in) {
-    for (int usage = 0; usage < OPENRAC_KEY_COUNT; usage++) {
-        if (in->keys[usage] != 0) {
-            return 1;
-        }
-    }
-
-    return in->mouse_held != 0 || in->mouse_pressed != 0 || in->wheel_y != 0.0f;
 }
 
 /* Reads the keyboard: menu presses, or a text field's keys while the player types. */
@@ -246,7 +230,8 @@ static void read_pointer(const openrac_input* in, openrac_front_input* out) {
     out->x = in->pointer_x;
     out->y = in->pointer_y;
     out->has_pointer = 1;
-    out->pointer_moved = in->pointer_x != g_input.x || in->pointer_y != g_input.y;
+    /* Resizing the picture changes the coordinates even when the mouse stands still. */
+    out->pointer_moved = in->mouse_dx != 0.0f || in->mouse_dy != 0.0f;
     out->pointer_pressed = (in->mouse_pressed & OPENRAC_MOUSE_LEFT) != 0;
     /* A click quicker than a frame was down for this one: it is let go in the next. */
     out->pointer_down = out->pointer_pressed || (in->mouse_held & OPENRAC_MOUSE_LEFT) != 0;
@@ -254,8 +239,6 @@ static void read_pointer(const openrac_input* in, openrac_front_input* out) {
     out->wheel = in->wheel_y;
     out->presses |= in->mouse_pressed & (OPENRAC_MOUSE_RIGHT | OPENRAC_MOUSE_BACK) ? OPENRAC_FRONT_PRESS_BACK : 0;
     g_input.pressed = out->pointer_down;
-    g_input.x = in->pointer_x;
-    g_input.y = in->pointer_y;
 }
 
 /* Returns the device whose buttons the screens name: the one used last. */
@@ -271,6 +254,43 @@ static int prompt_device(void) {
         default:
             return OPENRAC_FRONT_DEVICE_XBOX;
     }
+}
+
+/* Polls once a tick when the lobby has not already supplied its own events. */
+static void poll_pad(const openrac_input* in, int (*pad)(openrac_front_pad* out)) {
+    /* A second draw can deliver a late event, but must not poll the same buttons again. */
+    if (in != NULL && in->tick != g_input.pad_tick) {
+        g_input.pad_tick = in->tick;
+        openrac_front_pad buttons = {0};
+
+        /* A lobby event already includes the repeat for this direction. */
+        if (!g_input.events && pad != NULL && pad(&buttons)) {
+            read_pad(&buttons);
+        }
+    }
+
+    g_input.events = 0;
+}
+
+/* Reads one window poll, however often the game draws it. */
+static void read_window(
+    const openrac_input* in, int editing, int keys_taken, openrac_front_input* out
+) {
+    /* A second draw may have another pad event or typed text, but the same keys and clicks. */
+    if (in->tick == g_input.tick) {
+        return;
+    }
+
+    g_input.tick = in->tick;
+
+    /* Another player's keys must not start or continue a repeat. */
+    if (keys_taken) {
+        g_input.key_hold = 0;
+    } else {
+        read_keys(in, editing, out);
+    }
+
+    read_pointer(in, out);
 }
 
 openrac_front_input openrac_front_read_input(
@@ -289,22 +309,16 @@ openrac_front_input openrac_front_read_input(
         g_contacts = openrac_mp_ui_create();
     }
 
-    /* Once a tick, as the lobby would. */
-    if (in != NULL && in->tick != g_input.pad_tick) {
-        g_input.pad_tick = in->tick;
-
-        openrac_front_pad buttons = {0};
-
-        if (!g_input.events && pad != NULL && pad(&buttons)) {
-            read_pad(&buttons);
-        }
-
-        g_input.events = 0;
-    }
+    /* A pad read here can run the keyboard and mouse mod even on the first frame. */
+    openrac_online.front_input = 1;
+    poll_pad(in, pad);
 
     /* The port's own menu, or another window, has the input. */
     if (in == NULL || !in->focused || in->captured || in->overlay) {
         openrac_mp_ui_blur();
+        g_input.key_hold = 0;
+        g_input.pressed = 0;
+        g_input.touched = 0;
 
         if (in == NULL || !in->overlay) {
             out.presses = g_input.pad;
@@ -316,28 +330,19 @@ openrac_front_input openrac_front_read_input(
     }
 
     openrac_mp_ui_bind(g_contacts, overlay, FRONT_OWNER, editing);
-
-    /* A tick's keys and buttons count once, however often it is drawn. */
-    if (in->tick != g_input.tick) {
-        g_input.tick = in->tick;
-        g_input.by_keys = uses_keys(in) ? KEYS_LAST : g_input.by_keys - (g_input.by_keys > 0);
-
-        if (!keys_taken) {
-            read_keys(in, editing, &out);
-        }
-
-        read_pointer(in, &out);
-    }
+    read_window(in, editing, keys_taken, &out);
 
     if (editing) {
         read_text(&out);
     }
 
-    if (g_input.by_keys == 0) {
-        out.presses |= g_input.pad;
-        out.held |= g_input.held;
+    /* Give a pad press priority over a repeating key, keeping held talk and typed text. */
+    if (g_input.pad != 0) {
+        g_input.key_hold = 0;
+        out.presses = g_input.pad;
     }
 
+    out.held |= g_input.held;
     g_input.pad = 0;
 
     return out;

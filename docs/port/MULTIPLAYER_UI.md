@@ -444,9 +444,10 @@ A screen gets all of this from the controls. It names presses (`PRESS_CIRCLE`), 
 buttons.
 
 **The keys** are one table, `port/mpui/front/keys.h`: the key, its press, and the name a prompt
-gives it. They are the menus' own and do not follow the keys a player binds for play. The port also
-turns keys and clicks into the pad's buttons, for the game's own menus; `mp_front.c` drops those,
-or a click would press Cross and Circle as well.
+gives it. They are the menus' own and do not follow the keys a player binds for play. While these
+menus read the keys and mouse directly, the keyboard table and the built-in mod keep them off the
+first player's pad. A pad press stops any key repeat. A click or a move of more than two picture
+units from the resting point gives the selection back to the mouse.
 
 L2 has two jobs. Where there is voice chat it talks, and R2 alone looks back through the chat.
 Elsewhere L2 and R2 look back and forward.

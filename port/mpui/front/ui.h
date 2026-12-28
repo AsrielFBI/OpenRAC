@@ -15,6 +15,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -355,6 +356,8 @@ private:
     bool m_reading = false;   // The layer being drawn is the top one.
 
     Id m_hovered = 0;  // From the last frame's controls.
+    // Where the mouse rested when the pad or keyboard took the selection.
+    std::optional<Point> m_mouse_rest;
     Id m_pressed = 0;  // The control the pointer went down on.
     Point m_pressed_at;
     bool m_dragged = false;  // The pointer has left the place it went down at.

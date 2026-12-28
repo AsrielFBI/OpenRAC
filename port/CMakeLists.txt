@@ -278,7 +278,8 @@ target_include_directories(mpui_shots PRIVATE . game/common/include runtime/incl
 target_link_libraries(mpui_shots PRIVATE openrac_mpui openrac_words)
 # The C contract the games use (game/common/lib/mp_ui.cpp), on its own.
 openrac_add_test(mp_ui SOURCES tests/mp_ui_test.cpp game/common/lib/mp_ui.cpp
-                 INCLUDES . game/common/include runtime/include LIBS openrac_mpui)
+                 game/common/lib/mp_front_input.c
+                 INCLUDES . game/common/include runtime/include ../sdk/include LIBS openrac_mpui)
 openrac_add_test(frame_pacing INCLUDES .)
 openrac_add_test(latency_sleep INCLUDES .)
 openrac_add_test(swapchain_images INCLUDES .)

@@ -21,6 +21,8 @@ namespace {
 constexpr std::uint32_t kArrows = PRESS_UP | PRESS_DOWN | PRESS_LEFT | PRESS_RIGHT;
 // A finger that moved this far from where it went down is dragging, not tapping.
 constexpr float kDragUnits = 6.0f;
+// Ignore small movements around the resting point after a pad or key press, in picture units.
+constexpr float kMouseSlop = 2.0f;
 // The scroll bar's width, and the shortest thumb a finger can still take.
 constexpr float kShortestThumb = 16.0f;
 // Frames after which the state of a control that is gone is forgotten.
@@ -87,6 +89,23 @@ void Ui::begin(Canvas& canvas, const Input& input) {
     m_order.clear();
     m_stack.clear();
     m_hints.clear();
+
+    // A pad or key press also cancels a click still waiting for release.
+    if (input.has_pointer && m_presses != 0) {
+        m_mouse_rest = input.pointer;
+        m_pressed = 0;
+    }
+
+    // Measure from the press so slow movement counts and jitter back and forth does not.
+    const bool moved = m_mouse_rest && input.pointer_moved
+                       && (std::abs(input.pointer.x - m_mouse_rest->x) > kMouseSlop
+                           || std::abs(input.pointer.y - m_mouse_rest->y) > kMouseSlop);
+
+    // A click or tap takes the selection even at the resting point.
+    if (input.pointer_pressed || input.touch || moved) {
+        m_mouse_rest.reset();
+    }
+
     m_hovered = find_hovered();
 
     if (input.pointer_pressed) {
@@ -99,7 +118,8 @@ void Ui::begin(Canvas& canvas, const Input& input) {
     }
 
     // The pointer takes the selection when it moves, never by lying still under a moving list.
-    const bool points = input.pointer_pressed || (input.pointer_moved && !input.pointer_down);
+    const bool points =
+        input.pointer_pressed || (input.pointer_moved && !input.pointer_down && !m_mouse_rest);
 
     if (points && m_hovered != 0) {
         LayerState& layer = m_layers[m_top];

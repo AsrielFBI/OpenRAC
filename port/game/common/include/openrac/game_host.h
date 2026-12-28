@@ -332,6 +332,8 @@ struct openrac_match_hud {
 
 struct openrac_online_session {
     int active, match, staging, extended, input;
+    /* The online menus read keys and clicks directly. Keep them off the first player's pad. */
+    int front_input;
     struct openrac_match_hud hud;
     const struct openrac_mp_tab* tab; /* Optional online menu services for this game. */
 

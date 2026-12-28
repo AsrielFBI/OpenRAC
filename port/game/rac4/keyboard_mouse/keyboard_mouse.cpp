@@ -493,7 +493,7 @@ void step(const openrac_input* in, kbm::PadState pad) {
 // Takes the host's pad read for `port`: fills the `size` bytes of `report` from this tick's keys
 // and mouse.
 void on_pad(int port, std::uint8_t* report, int size) {
-    g_play.read_pad(*g_mod, port, report, size, step);
+    g_play.read_online_pad(*g_mod, port, report, size, step);
 }
 
 // Loads the mod on Deadlocked: resets the state and hooks the cameras, the guns and the pad.
