@@ -642,7 +642,10 @@ class CommandLine(unittest.TestCase):
                         contextlib.redirect_stdout(io.StringIO()):
                     self.assertEqual(build_port.main(["rac1-pal", *flags]), 0)
                     configure = run.call_args_list[0].args[0]
-                    self.assertIn(f"-DOPENRAC_OFFICIAL_BUILD={expected}", configure)
+                    # What CMake ends up with: a folder that is already configured is only given what changes.
+                    resolved = dict(cached)
+                    resolved.update(part[2:].split("=", 1) for part in configure if part.startswith("-D"))
+                    self.assertEqual(resolved["OPENRAC_OFFICIAL_BUILD"], expected)
 
     def refused(self, argv):
         with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
