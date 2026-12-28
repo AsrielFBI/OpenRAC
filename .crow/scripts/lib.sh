@@ -327,6 +327,17 @@ fetch() {
     [ "$got" = "$sha256" ] || { echo "$url: the SHA-256 is $got, not $sha256" >&2; exit 1; }
 }
 
+# xkeyboard-config links share/X11/xkb as a link, Xvfb's package as a folder: in one order pixi
+# cannot replace the folder, in an install or a reinstall. The folder holds only an empty compiled/
+# that virtual_screen makes again, so it goes. True when pixi's log $1 names it: worth another try.
+clear_xkb_folder() {
+    local clobbered
+    # shellcheck disable=SC2016 # the backquotes are pixi's, not a command
+    clobbered=$(sed -n 's/.*failed to remove file `\(.*\)`: Is a directory.*/\1/p' "$1" | head -n1)
+    [[ $clobbered == */share/X11/xkb ]] || return 1
+    rm -rf "$clobbered"
+}
+
 # Every tool and library of the builds, from pixi.toml at the versions pixi.lock pins, the same on
 # every agent: local, Docker or Podman, Linux, macOS or Windows. pixi keeps them in the cache
 # folder, one environment per pixi.lock, so the next run starts at once; the three newest stay.
@@ -390,14 +401,7 @@ setup_pixi() {
             echo "pixi.lock does not match pixi.toml: run \`pixi lock\` and commit pixi.lock." >&2
             exit 1
         fi
-        # xkeyboard-config links share/X11/xkb as a link, Xvfb's package as a folder: in one
-        # order pixi cannot replace the folder. The folder holds only an empty compiled/ that
-        # virtual_screen makes again, so it goes and the install runs again.
-        local clobbered
-        # shellcheck disable=SC2016 # the backquotes are pixi's, not a command
-        clobbered=$(sed -n 's/.*failed to remove file `\(.*\)`: Is a directory.*/\1/p' "$log" | head -n1)
-        if [[ $clobbered == */share/X11/xkb ]]; then
-            rm -rf "$clobbered"
+        if clear_xkb_folder "$log"; then
             if ! "$dir/$exe" install --locked --quiet -e "$env"; then
                 echo "pixi could not install pixi.lock's packages (above)." >&2
                 exit 1
@@ -421,6 +425,8 @@ setup_pixi() {
             echo "pixi environment $broken_env: files missing, installing again: $packages"
             # shellcheck disable=SC2086 # one word per package
             "$dir/$exe" reinstall --locked --quiet -e "$broken_env" $packages > "$log" 2>&1 \
+                || { clear_xkb_folder "$log" \
+                    && "$dir/$exe" reinstall --locked --quiet -e "$broken_env" $packages > "$log" 2>&1; } \
                 || { cat "$log" >&2; echo "pixi could not install $packages again." >&2; exit 1; }
         done <<< "$broken"
     done
