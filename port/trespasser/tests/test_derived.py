@@ -117,6 +117,15 @@ class Table(unittest.TestCase):
             (fx.source / "src" / "b.c").write_text("int g(void) { return r1_func_00120000(); }\n")
             self.assertEqual(derived.uncovered(fx.source, CFG, table), ["r1_func_00120000"])
 
+    def test_a_name_only_a_comment_says_is_not_used(self):
+        # rac5-sm-decomp's _sceCd_cd_callback.c says where its data is in the file's comment.
+        with tempfile.TemporaryDirectory() as d:
+            fx = Fixture(Path(d))
+            before = derived.used_names(fx.source, CFG)
+            (fx.source / "src" / "b.c").write_text("/* -0x38A0 -> 0x01EFC760\n   (r1_D_00131414) */\n"
+                                                   "int g(void) { return r1_func_00120000(); } // r1_D_00159840\n")
+            self.assertEqual(derived.used_names(fx.source, CFG) - before, {"r1_func_00120000"})
+
     def test_a_matched_functions_references_are_derived_names_too(self):
         # rac2-decomp matched func_002F5FB8 with ref_L00_002F5FB8_* externs after the port's table
         # was written: their function was a stub and nothing said so.

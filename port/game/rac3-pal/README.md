@@ -242,7 +242,8 @@ globals level 39's relocated to the map's: the next-program hook (`mp.c`, `0x001
 overlay, and `level_copies` tells the runtime which of the map's functions are copies of which of
 level 39's (`openrac_guest_add_level_copies`), so `OPENRAC_LDATA(39, ...)` pairs them. The
 single-player levels' and level 39's `asm` `signatures` reach the maps' copies as
-`copy_signatures`. NTSC-U's are carried by `release_carry_rac3.py` (its maps 54 and 55, builds of
+`copy_signatures`. When the decompilation gets C for one of those functions, its entry moves to
+`c_signatures`: hostgen takes the prototype from the C, and the copies keep the entry's. NTSC-U's are carried by `release_carry_rac3.py` (its maps 54 and 55, builds of
 44 and 45, included). A row of 64 bytes or less whose fingerprint another row shares gives its
 copies none: the catalogue folds a one-`jal` wrapper into one row whatever it calls (map 41's copy
 of `func_L01_0047E548` calls its own copy of `func_L39_00584568`, a float, where Veldin's calls a

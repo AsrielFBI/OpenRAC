@@ -364,9 +364,10 @@ def map_signatures(source: Path, mp_cfg: dict) -> dict[str, str]:
             place = by_name.get(name, {}).get(m_)
             if place:
                 rows[f"func_L{m_}_{place}"] = sig
-    boot = json.loads((HERE.parent / "hostgen.json").read_text())["asm"]["signatures"]
+    asm = json.loads((HERE.parent / "hostgen.json").read_text())["asm"]
+    boot = {**asm["signatures"], **asm.get("c_signatures", {})}
     out: dict[str, str] = {}
-    # "c_signatures": level 39's prototypes for functions it now has C for (hostgen takes no
+    # "c_signatures": the prototypes of functions that have C now (hostgen takes no
     # "signatures" for those), kept so their copies in the other maps are typed the same.
     for table in (boot, mp_cfg["asm"]["signatures"], mp_cfg["asm"].get("c_signatures", {})):
         for name, sig in table.items():
