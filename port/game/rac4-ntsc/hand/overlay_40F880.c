@@ -4,9 +4,9 @@
  * A Conquest node keeps each player's vote for its next upgrade, one byte a player for each of the three kinds, ten
  * players a kind. A room has 24: the votes of all of them are at 0x50700000 (GUEST_PORT_LOW, behind the skins of
  * overlay_707A98.c), 32 bytes a kind, 0x60 a node, by the node's place in the level's memory. */
-s32 func_L41_0040F880(Object *obj, s32 mode)
+s32 func_L41_0040F880(Moby *obj, s32 mode)
 {
-    Data *d = obj->data;
+    Data *d = obj->pvar;
     s32 i;
 
     if (mode != 0) return 0;
@@ -47,7 +47,7 @@ s32 func_L41_0040F880(Object *obj, s32 mode)
             s32 list[5];
             s32 j;
             s32 k;
-            Player *pl;
+            Hero *pl;
 
             for (m = 0; m < 2; m++) {
                 u8 u = D_L41_0036D600.f594[m];
@@ -86,8 +86,8 @@ s32 func_L41_0040F880(Object *obj, s32 mode)
                 if (pl != 0) {
                     s32 slot;
 
-                    m = pl->side;
-                    slot = pl->slot;
+                    m = pl->team;
+                    slot = pl->player_index;
 
                     if (D_L41_0036D600.time[m] >= 60.0f && d->active_since[m] == 0) {
                         cand[m].voters++;

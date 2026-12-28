@@ -4,10 +4,10 @@
  * turn it has. The matching C returns the angles by value; func_L01_00501B38, which it ends in, takes their
  * place first, so this does too. */
 Angles *func_L01_00501C98(Angles *out, Moby *moby, f32 *factor) {
-    MountedGunVars *vars = moby->vars;
+    MountedGunVars *vars = moby->pvar;
     vu0_q *part = func_0047BBD8(vars->mount);
 
-    if (moby->kind == 3 && (moby->state == 8 || moby->state == 9)) {
+    if (moby->behavior == 3 && (moby->state == 8 || moby->state == 9)) {
         vu0_q goal, way;
         f32 pitch, yaw;
 

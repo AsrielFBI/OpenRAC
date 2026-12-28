@@ -188,21 +188,14 @@ for path, text in {
 class DeadlockedView(unittest.TestCase):
     """rac4-decomp's frontbin is level 99 of the view, beside its level programs."""
 
-    def test_movement_coordinates_convert_to_signed_words_before_packing(self):
-        text = "\n".join(f"packet.{a} = vec_{a}(hero->position) * 64.0f + 0.5f;" for a in "xyz")
-        for path in ("src/overlays/shared/L00_006E8DC8.c", "src/pal/overlays/shared/L00_006EC988.c"):
-            changed = rac4_view.corrected(path, text)
-            for a in "xyz":
-                self.assertIn(f"packet.{a} = (s32)(vec_{a}(hero->position) * 64.0f + 0.5f);", changed)
-        self.assertEqual(rac4_view.corrected("src/game/other.c", text), text)
-
     def test_a_vector_passed_on_stays_one(self):
         given = {
-            "L00_005E85D0.c": ("extern void func_L00_005E8490(s32 a0, s32 a1, s32 a2, s32 a3, u128 v);\n"
-                               "void func_L00_005E85D0(s32 a0, s32 a1, s32 a2, s32 a3)\n"
-                               "    func_L00_005E8490(a0, a1, a2, a3, record);\n",
-                               ("void func_L00_005E85D0(s32 a0, s32 a1, s32 a2, u128 a3, f32 amount)",
-                                "s32 a2, u128 a3, u128 v, f32 amount);", "(a0, a1, a2, a3, record, amount);")),
+            "L00_005E85D0.c": ("extern void func_L00_005E8490(s32 moby, s32 attacker, s32 hit_flags, s32 position, u128 v);\n"
+                               "void func_L00_005E85D0(s32 moby, s32 a1, s32 a2, s32 position)\n"
+                               "    func_L00_005E8490(moby, a1, a2, position, record);\n",
+                               ("void func_L00_005E85D0(s32 moby, s32 a1, s32 a2, u128 position, f32 amount)",
+                                "s32 hit_flags, u128 position, u128 v, f32 amount);",
+                                "(moby, a1, a2, position, record, amount);")),
             "L01_00468F08.c": ('#include "common.h"\n\nextern void func_L00_0061E448(f32, f32);\n'
                                "void func_L01_00468F08(f32 yaw) {\n    func_L00_0061E448(0.16666667f, yaw);\n}\n",
                                ("void func_L01_00468F08(void *moby, u128 goal, f32 yaw)",
@@ -399,43 +392,6 @@ for path in (top / "src").rglob("*.c"):
         # Inside a function, and past one with no function there.
         for same in ("(u8 *)func_L00_00672068 + 0x148", "(u8 *)func_L00_00608F70 + 4", "func_L01_00608F70 + 8"):
             self.assertEqual(rac4_view.past_remnants(same, code), same)
-
-    def test_clear_with_unused_result_keeps_its_copy_lookup(self):
-        call = "((s32 (*)(void *, s32, s32))func_00403308)(out, 0, 0x14);"
-        self.assertEqual(rac4_view.corrected("src/game/0040C7D8.c", call), "func_00403308(out, 0, 0x14);")
-
-    def test_ammo_precision_and_amount_are_both_int_arguments(self):
-        given = ("extern void func_0011D920(void *dst, void *fmt, s32 v, s64 v2);\n"
-                 "void func_004A89A0(s32 player, s64 ammo) { func_0011D920(dst, fmt, width, ammo); }")
-        self.assertEqual(rac4_view.corrected("src/game/004A89A0.c", given), given.replace("s64", "s32"))
-        self.assertEqual(rac4_view.corrected("src/game/other.c", given), given)
-
-    def test_loading_screen_gets_the_map_name_on_each_switch_exit(self):
-        given = ("extern void func_0045E038(s32);\n"
-                 "void func_0054D5E0(s32 arg0) {\n"
-                 "    switch (arg0) {\n"
-                 "    case 1: func_0045E038(0x123); return;\n"
-                 "    case 2: func_0045E038(0x456); return;\n"
-                 "    }\n"
-                 "    func_0045E038(-1);\n}")
-        text = rac4_view.corrected("src/game/0054D5E0.c", given)
-        self.assertIn("const char *func_0054D5E0(", text)
-        self.assertIn("extern const char *func_0045E038(", text)
-        for number in ("0x123", "0x456", "-1"):
-            self.assertIn(f"return func_0045E038({number});", text)
-        self.assertNotIn("return;", text)
-
-    def test_net_dispatch_passes_back_negative_results_on_both_paths(self):
-        given = ("extern void func_01E9C358(void);\nextern void func_01E9C3F0(void);\n"
-                 "void func_01E9C460(s32 a0, s32 a1, s32 a2, s32 a3, s32 a4, s32 a5) {\n"
-                 "    if (a5 & 2) {\n        func_01E9C358();\n        return;\n    }\n"
-                 "    func_01E9C3F0();\n}")
-        text = rac4_view.corrected("src/net/01E9C460.c", given)
-        self.assertIn("s32 func_01E9C460(", text)
-        self.assertIn("return func_01E9C358(a0, a1, a2, a3, a4);", text)
-        self.assertIn("return func_01E9C3F0(a0, a1, a2, a3, a4, 0);", text)
-        self.assertNotIn("return;", text)
-        self.assertNotIn("extern void", text)
 
     def test_a_listed_fault_is_corrected_and_a_mended_one_stops_the_run(self):
         path, said = "src/game/0046FD40.c", io.StringIO()

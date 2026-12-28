@@ -19,7 +19,7 @@ sys.path.insert(0, str(next(p for p in Path(__file__).resolve().parents if p.nam
 from translator.csource import rac4_campaign  # noqa: E402
 import test_hostgen  # noqa: E402
 
-FIELD, OFFSET = "%s[%d]->health", "*(f32 *)(%s[%d] + 0x2E20)"
+FIELD, CAST = "%s[%d]->health", "((Hero *)%s[%d])->health"
 
 # Where a level keeps its hero list, and whether it is played online and by more than one.
 STATION = ("D_003660F8", "D_0021E824", "D_0021E828")
@@ -39,9 +39,9 @@ KEPT = """if ({online} == 0 && (b = {coop}) == 1 && {second} <= 0.0f) {{ lost = 
         else if ({online} != 0 || b != 1) {{ lost = 1; }}"""
 
 SITES = {
-    21: [("L01_004E0558", STATION, FIELD, BRANCHES, "0.0f"), ("L01_004E2FD8", STATION, OFFSET, NESTED, "f20"),
-         ("L01_00504D48", STATION, FIELD, BRANCHES, "0.0f"), ("L01_00506848", STATION, OFFSET, NESTED, "0.0f"),
-         ("L01_00509890", STATION, OFFSET, BRANCHES, "0.0f"), ("L01_00509E68", STATION, OFFSET, BRANCHES, "0.0f")],
+    21: [("L01_004E0558", STATION, FIELD, BRANCHES, "0.0f"), ("L01_004E2FD8", STATION, CAST, NESTED, "f20"),
+         ("L01_00504D48", STATION, FIELD, BRANCHES, "0.0f"), ("L01_00506848", STATION, CAST, NESTED, "0.0f"),
+         ("L01_00509890", STATION, CAST, BRANCHES, "0.0f"), ("L01_00509E68", STATION, CAST, BRANCHES, "0.0f")],
     25: [("L05_004D6DC0", CATHEDRAL, FIELD, BRANCHES, "0.0f"), ("L05_004DA3E0", CATHEDRAL, FIELD, JOINED, "0.0f")],
     35: [("L15_004D74D0", CONTROL, FIELD, KEPT, "0.0f")],
 }

@@ -30,8 +30,9 @@ func_0043A3D8	row	00229C80	the cameras, one for each player of this console; by 
 func_0043A3D8	row	0022B210	the cameras, one for each player of this console; by the slot only in the campaign
 func_0043A3D8	row	00233F10	the cameras, one for each player of this console; by the slot only in the campaign
 func_0043A518	row	0022B4D0	the cameras, one for each player of this console; by the slot only in the campaign
-func_0043CB90	member	value_history	five points of a camera's way
+func_0043A9D0	member	unk_60	a member the slot does not index
 func_0043CB90	row	00229C80	the cameras, one for each player of this console; by the slot only in the campaign
+func_0043CB90	member	yaw_history	five points of a camera's way
 func_0043D780	row	00229C80	the cameras, one for each player of this console; by the slot only in the campaign
 func_0043D780	row	00233A10	the cameras, one for each player of this console; by the slot only in the campaign
 func_00446880	count	1	the words of a line of text
@@ -40,7 +41,6 @@ func_00456918	count	1	the language, and letters
 func_004729D8__game	count	3	what a destroyed object pays, in the campaign
 func_00473650__game	count	1	what a destroyed object pays, in the campaign
 func_0047EB60	count	1	nobody's colour in a model's flags (TINT)
-func_0047EB60	slot	1	nobody's colour in a model's flags (TINT)
 func_0048C5C0	count	3	steps of a sort
 func_00492B90	count	1	the players' list where a splash is, in the campaign
 func_00498D18	count	1	the score rows the game has; HUD_RESET marks the others
@@ -79,7 +79,7 @@ func_00516C30	count	2	ten is nobody's node: nodes are in modes with teams
 func_005185D0__game	count	1	the state a hero is in, and frames
 func_00519958	count	1	ten is nobody's node: nodes are in modes with teams
 func_005208E0	count	1	particles of an effect
-func_00523780	row	00229C80	the cameras, one for each player of this console; by the slot only in the campaign
+func_00522868	member	mounted_items	by the weapon's place on the hero, not by a slot
 func_00526520	count	1	an empty loop of the disc
 func_0052CBA8	count	4	frames, the kind of a step or of a weapon
 func_005301F8	count	10	frames, the kind of a step or of a weapon
@@ -109,13 +109,13 @@ func_0054A190	count	1	the ten weapons that take a mod, the mods a weapon holds
 func_0054A290__game	count	1	the ten weapons that take a mod, the mods a weapon holds
 func_0054A4A0	count	1	the ten weapons that take a mod, the mods a weapon holds
 func_0054A580	count	1	the ten weapons that take a mod, the mods a weapon holds
+func_0054A788	count	1	ten mods a weapon can hold
+func_0054A788	member	alpha_mods	ten mods a weapon can hold
 func_0054A8B0	count	1	the ten entries of the triggers in a player's own weapon record (OWN_SLOT)
 func_01EB6B80	count	1	ten tries for a free key
 func_01EEB1B0	count	1	the line end in a text
 func_01EF3318	count	1	nine names of the network library's settings
 func_01F04C40	count	1	two lists of an object of the network library
-func_L00_0058DFA0	row	0022CA80	the cameras, one for each player of this console; by the slot only in the campaign
-func_L00_0058DFF8	row	0022CA80	the cameras, one for each player of this console; by the slot only in the campaign
 func_L00_00594458	count	3	the kind of a load
 func_L00_00598200	count	1	particles of an effect
 func_L00_00599710	count	1	the kind of a moby
@@ -126,7 +126,6 @@ func_L00_0067C578	row	003353C8	another list, whose loop reuses the variable of t
 func_L00_0067C578	row	003359D8	another list, whose loop reuses the variable of the players' loop
 func_L00_006A9338	count	1	the nine weapons
 func_L00_006A96C0	row	002448C0	the 256 mobys that can be aimed at: a hero has the entry of his slot before the others look for a free one
-func_L00_006A9A78	row	0022CA80	the cameras, one for each player of this console; by the slot only in the campaign
 func_L00_006B1190__game	row	003469B8	the menu's page, which the port replaces
 func_L00_006CEE20	row	0022CA80	the cameras, one for each player of this console; by the slot only in the campaign
 func_L00_006CFC28	row	004CEEF0	one pose of the camera
@@ -137,7 +136,6 @@ func_L00_006F7E18__game	count	1	the nine weapons
 func_L00_006F8E98	count	1	the lines of a list of texts
 func_L00_006FF400	count	1	the slot is one of the ten entries here (OWN_SLOT)
 func_L00_006FF428	count	1	the slot is one of the ten entries here (OWN_SLOT)
-func_L01_003D2D68	member	tint	a member the slot does not index
 func_L01_003D7900	count	2	frames, and kills in a row
 func_L01_003E85C8	row	00247800	the players of this console
 func_L01_003E85C8	row	00368F60	the players of this console
@@ -176,7 +174,6 @@ func_L01_004DABD0	count	7	ten is nobody's vehicle pad: a pad has a team only in 
 func_L01_004E6638	count	3	the phase of a vehicle, and frames
 func_L01_004F5B18	count	2	particles of an effect
 func_L01_004FFCC8	count	1	the state of a moby
-func_L01_0051D7F0	row	0022CA80	the cameras, one for each player of this console; by the slot only in the campaign
 func_L01_00520938	row	00230280	the cameras, one for each player of this console; by the slot only in the campaign
 func_L01_005209A0	row	00230280	the cameras, one for each player of this console; by the slot only in the campaign
 func_L01_00520A18	row	00230280	the cameras, one for each player of this console; by the slot only in the campaign
@@ -186,6 +183,7 @@ func_L01_00552758	count	1	particles of an effect
 func_L01_00590358	count	6	the weapon slot and the kinds of items (wide_c.tsv)
 func_L01_00590358	slot	6	the weapon slot and the kinds of items (wide_c.tsv)
 func_L01_0059E658	count	1	an empty loop of the disc
+func_L01_005A2230	member	distances	by the place in the object's own list of eight targets
 func_L01_005A2570	member	candidates	eight entries, whose loop reuses the variable of the players' loop
 func_L01_005A2570	member	scores	eight entries, whose loop reuses the variable of the players' loop
 func_L01_00635CA8	count	1	steps of a shot's way
@@ -201,12 +199,6 @@ func_L41_003DF978	count	4	hand C: rows past ten are in more copies of the object
 func_L41_003DF978/game_set_team	count	1	ten is nobody's: these objects are in modes with teams
 func_L41_003E2C68	count	1	ten is nobody's: these objects are in modes with teams
 func_L41_003E2C68/game_team_needed	count	1	ten is nobody's: these objects are in modes with teams
-func_L41_0040DED8	row	002212F8	two teams
-func_L41_0040F390	member	a	by team, of two; the votes by player are in hand C
-func_L41_0040F390	member	b	by team, of two; the votes by player are in hand C
-func_L41_0040F390	member	c	by team, of two; the votes by player are in hand C
-func_L41_0040F390	slot	1	the slot given is a team's, of two
-func_L41_0040F880	member	per_item	by team, of two; the votes by player are in hand C
 func_L41_00410110	count	1	ten is no team: a node's upgrade is a team's
 func_L41_004109B8	member	a	by team, of two; the votes by player are in hand C
 func_L41_004109B8	member	b	by team, of two; the votes by player are in hand C
@@ -214,7 +206,6 @@ func_L41_004109B8	member	c	by team, of two; the votes by player are in hand C
 func_L41_00415280	count	1	parts of a rope or a trail
 func_L41_00415C00	count	3	parts of a rope or a trail
 func_L41_00417BB8	count	3	ten is nobody's: these objects are in modes with teams
-func_L41_00417BB8	slot	2	ten is nobody's: these objects are in modes with teams
 func_L41_00418CE8	count	3	ten is nobody's: these objects are in modes with teams
 func_L41_00418CE8	row	00347AA0	the players of this console
 func_L41_00440B38	count	1	ten is nobody's: these objects are in modes with teams

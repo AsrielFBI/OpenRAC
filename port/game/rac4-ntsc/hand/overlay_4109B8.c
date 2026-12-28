@@ -15,7 +15,7 @@ void func_L41_004109B8(Moby *obj)
 
     obj->collision = 0;
     obj->mode_flags = (obj->mode_flags | 0x41) & 0xEFFF;
-    d = obj->vars;
+    d = obj->pvar;
     func_004E1A58(obj, 1);
     saved = func_00505B20();
     func_00505AD8(0);
@@ -32,7 +32,7 @@ void func_L41_004109B8(Moby *obj)
         } else {
             D_L41_00381520[0] = 0x758C;
         }
-        obj->f30 = 0xFF;
+        obj->update_dist = 0xFF;
         for (j = 0; j < 10; j++) {
             ((u8 *)0x50700000)[(((s32)obj >> 8) & 0xFFF) * 0x60 + 0 + (j & 31)] = 0;
             ((u8 *)0x50700000)[(((s32)obj >> 8) & 0xFFF) * 0x60 + 32 + (j & 31)] = 0;
@@ -70,13 +70,13 @@ void func_L41_004109B8(Moby *obj)
             }
         }
         if (D_0021DFF0->f9 && D_0021DFF0->fE && !D_0021DFF0->fA) {
-            Player *p;
+            Hero *p;
 
             for (i = 0; p = &D_L41_00347AA0[i], i < *D_0021DDA4; i++) {
                 s32 team = D_L41_0036D600.team[p->team];
                 s32 mine = 1;
 
-                if (D_0021DFF0->f27 == 1 && p->f0 != team) {
+                if (D_0021DFF0->f27 == 1 && p->id != team) {
                     mine = 0;
                 }
                 if (mine) {
@@ -103,7 +103,7 @@ void func_L41_004109B8(Moby *obj)
                                 func_L00_00621588(p->team, r);
                             }
                         }
-                        if (D_0021DFF0->f27 != 3 && func_L41_0040E0E0(p->id)) {
+                        if (D_0021DFF0->f27 != 3 && func_L41_0040E0E0(p->net_slot)) {
                             f32 r = (f32)(d->f4 - (D_00172160.now - d->next[p->team])) / 1000.0f;
                             s32 kind;
                             s32 secs;
@@ -121,7 +121,7 @@ void func_L41_004109B8(Moby *obj)
                             secs = r;
                             func_0011A9EC(buf, func_0045E038(0x25F7));
                             func_0011A5D0(buf, ": %2d");
-                            func_0011D920(D_L41_00375750[p->id], buf, kind, secs);
+                            func_0011D920(D_L41_00375750[p->net_slot], buf, kind, secs);
                             if (D_00171D38.f5) {
                                 if (func_0045D888(0x2E9D)) {
                                     func_L01_0056FC88(0x2E9D, 1);
@@ -132,8 +132,8 @@ void func_L41_004109B8(Moby *obj)
                                     D_001F1400.f48C8 |= 1 << ((D_0021DE10 - 1) % 20);
                                 }
                             }
-                            if (!func_L00_0061E658(p->id)) {
-                                func_L00_0061E420(p->id, D_L41_00375750[p->id], 2);
+                            if (!func_L00_0061E658(p->net_slot)) {
+                                func_L00_0061E420(p->net_slot, D_L41_00375750[p->net_slot], 2);
                             }
                         }
                     }
@@ -141,7 +141,7 @@ void func_L41_004109B8(Moby *obj)
                 if (D_0021DFF0->f27 != 3) {
                     if (60.0f <= D_L41_0036D600.time[p->team] && d->held[p->team] == 0
                         && !func_L41_0040F778(obj, p->team) && !func_L41_0040F578(obj, p->team)
-                        && !func_L41_0040DE98(p->id)) {
+                        && !func_L41_0040DE98(p->net_slot)) {
                         s32 kind = 1;
                         s32 have;
 
@@ -150,33 +150,33 @@ void func_L41_004109B8(Moby *obj)
                         have = 0;
                         switch (kind) {
                         case 1:
-                            if (((u8 *)0x50700000)[(((s32)obj >> 8) & 0xFFF) * 0x60 + 0 + (p->index & 31)]) {
+                            if (((u8 *)0x50700000)[(((s32)obj >> 8) & 0xFFF) * 0x60 + 0 + (p->player_index & 31)]) {
                                 have = 1;
                             } else {
                                 have = 0;
                             }
                             break;
                         case 2:
-                            if (((u8 *)0x50700000)[(((s32)obj >> 8) & 0xFFF) * 0x60 + 32 + (p->index & 31)]) {
+                            if (((u8 *)0x50700000)[(((s32)obj >> 8) & 0xFFF) * 0x60 + 32 + (p->player_index & 31)]) {
                                 have = 1;
                             } else {
                                 have = 0;
                             }
                             break;
                         case 3:
-                            if (((u8 *)0x50700000)[(((s32)obj >> 8) & 0xFFF) * 0x60 + 64 + (p->index & 31)]) {
+                            if (((u8 *)0x50700000)[(((s32)obj >> 8) & 0xFFF) * 0x60 + 64 + (p->player_index & 31)]) {
                                 have = 1;
                             } else {
                                 have = 0;
                             }
                             break;
                         }
-                        if (!func_L41_0040E0E0(p->id) && !have) {
+                        if (!func_L41_0040E0E0(p->net_slot) && !have) {
                             u8 id;
 
-                            func_00496CB0(p->id, 0x2320);
-                            func_004A52C0(p->id, 2.0f);
-                            id = p->id;
+                            func_00496CB0(p->net_slot, 0x2320);
+                            func_004A52C0(p->net_slot, 2.0f);
+                            id = p->net_slot;
                             func_L41_0040E548(id);
                             func_L41_0040E680(id, kind);
                             func_L41_0040EA88(id);
@@ -184,49 +184,49 @@ void func_L41_004109B8(Moby *obj)
                             func_L41_0040DF30(id);
                             func_004E1F90(0, 0x10, obj);
                             func_0045D950(0x2F5B, 0x63C, 2);
-                        } else if (func_L41_0040E0E0(p->id) && !have) {
+                        } else if (func_L41_0040E0E0(p->net_slot) && !have) {
                             s32 idx;
 
-                            func_00496CB0(p->id, 0x2320);
-                            func_004A52C0(p->id, 2.0f);
+                            func_00496CB0(p->net_slot, 0x2320);
+                            func_004A52C0(p->net_slot, 2.0f);
                             func_0045D950(0x2F5B, 0x63C, 2);
                             idx = func_L41_0040F128(p);
                             if (idx >= 0) {
                                 func_004E1F90(1, 0x10, obj);
-                                func_L41_0040F4E0(obj, p->index, kind, D_L41_00375B50[p->id][idx].item);
+                                func_L41_0040F4E0(obj, p->player_index, kind, D_L41_00375B50[p->net_slot][idx].item);
                                 switch (kind) {
                                 case 1:
-                                    ((u8 *)0x50700000)[(((s32)obj >> 8) & 0xFFF) * 0x60 + 0 + (p->index & 31)] = D_L41_00375B50[p->id][idx].item;
+                                    ((u8 *)0x50700000)[(((s32)obj >> 8) & 0xFFF) * 0x60 + 0 + (p->player_index & 31)] = D_L41_00375B50[p->net_slot][idx].item;
                                     break;
                                 case 2:
-                                    ((u8 *)0x50700000)[(((s32)obj >> 8) & 0xFFF) * 0x60 + 32 + (p->index & 31)] = D_L41_00375B50[p->id][idx].item;
+                                    ((u8 *)0x50700000)[(((s32)obj >> 8) & 0xFFF) * 0x60 + 32 + (p->player_index & 31)] = D_L41_00375B50[p->net_slot][idx].item;
                                     break;
                                 case 3:
-                                    ((u8 *)0x50700000)[(((s32)obj >> 8) & 0xFFF) * 0x60 + 64 + (p->index & 31)] = D_L41_00375B50[p->id][idx].item;
+                                    ((u8 *)0x50700000)[(((s32)obj >> 8) & 0xFFF) * 0x60 + 64 + (p->player_index & 31)] = D_L41_00375B50[p->net_slot][idx].item;
                                     break;
                                 }
                             }
-                        } else if (func_L41_0040E0E0(p->id) && have) {
-                            u8 id = p->id;
+                        } else if (func_L41_0040E0E0(p->net_slot) && have) {
+                            u8 id = p->net_slot;
 
                             if (func_L41_0040ED70(id)) {
                                 func_L41_0040E548(id);
                                 func_L41_0040E010(id);
                             }
                         }
-                        func_L41_0040EDE0(p->id);
-                        func_L41_0040EBC8(p->id);
-                        func_L41_0040DD68(p->id);
-                    } else if (func_L41_0040E0E0(p->id)) {
-                        if (func_L41_0040ED70(p->id)) {
-                            u8 id = p->id;
+                        func_L41_0040EDE0(p->net_slot);
+                        func_L41_0040EBC8(p->net_slot);
+                        func_L41_0040DD68(p->net_slot);
+                    } else if (func_L41_0040E0E0(p->net_slot)) {
+                        if (func_L41_0040ED70(p->net_slot)) {
+                            u8 id = p->net_slot;
 
                             func_L41_0040E548(id);
                             func_L41_0040E010(id);
                         }
-                        func_L41_0040EDE0(p->id);
-                        func_L41_0040EBC8(p->id);
-                        func_L41_0040DD68(p->id);
+                        func_L41_0040EDE0(p->net_slot);
+                        func_L41_0040EBC8(p->net_slot);
+                        func_L41_0040DD68(p->net_slot);
                     }
                 }
             }

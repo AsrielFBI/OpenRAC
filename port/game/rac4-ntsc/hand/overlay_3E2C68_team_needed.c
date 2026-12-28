@@ -7,7 +7,7 @@ static __inline__ s32 team_needed(Vars *vars) {
     s32 last = 10;
     u8 seen[24];
     s32 i;
-    Player *player;
+    Hero *player;
 
     func_00453608(seen, 0, sizeof(seen));
     player = D_00344C38[0];

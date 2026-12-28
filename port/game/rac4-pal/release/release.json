@@ -8,6 +8,8 @@
   "skip": [
    "src/core/001315F8.c",
    "src/core/001318E8.c",
+   "src/data",
+   "src/pal/data",
    "src/libgcc",
    "src/libm/er_gamma.c",
    "src/libm/erf_gamma.c",

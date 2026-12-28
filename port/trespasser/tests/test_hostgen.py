@@ -6497,6 +6497,11 @@ class Preparation(unittest.TestCase):
         self.assertEqual(prep.name_lvalue_casts(src),
                          "#define NEXT(b) (*(*(unsigned char * *)&b.at)++)\nint x = *(*(char * *)&p->q)--; y = ((int)z)++;\n")
 
+    def test_lvalue_cast_without_parentheses_is_added_to_through_a_pointer(self):
+        src = "    (u8 *)D_00221E20[0] += (count << 4) + 16;\n    x = (u8 *)p;\n    (u8 *)p->at = q;\n"
+        self.assertEqual(prep.name_lvalue_casts(src),
+                         "    *(u8 * *)&D_00221E20[0] += (count << 4) + 16;\n    x = (u8 *)p;\n    *(u8 * *)&p->at = q;\n")
+
     def test_an_override_replaces_a_definition_with_cast_records_ahead(self):
         # name_cast_records puts the records ahead of the function's first line: the matched
         # definition is still found, blanked with them, and the override goes at the end.

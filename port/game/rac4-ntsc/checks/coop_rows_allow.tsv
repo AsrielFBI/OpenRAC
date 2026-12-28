@@ -7,7 +7,6 @@ func_0015A8B0	two	00172160	members of the settings, not rows by hero
 func_0015D818	two	00172160	members of the settings, not rows by hero
 func_00161708	two	0021E058	a sound channel
 func_00163290	two	0021E0D8	a sound channel
-func_00427670	two	002210C0	only the first two heroes' (rac4_campaign.py)
 func_0043A518	two	0022B4D0	the camera's places, not a hero's
 func_0043AD00	two	00229DD0	the four views
 func_0043B648	two	00229E40	the four views
@@ -20,7 +19,6 @@ func_00454350	two	0021DEB8	fonts
 func_00454350	two	003D7BC0	fonts
 func_00454350	two	003D7C80	fonts
 func_00468D90	two	00171948	a saved game's place on the card
-func_0046B4E0__game	two	00242080	the port's own rows for the third and fourth hero (coop_history)
 func_00473428	two	0026FF38	sums of an effect, by their own number
 func_0047B110/game_corners	two	003D0030	corners of a box
 func_00498DB0	two	002F3408	the list of pictures being read
@@ -60,7 +58,7 @@ func_0049FA38	two	00307254	four pages of 0x200 from 003070D8 on
 func_0049FAE0	two	00307254	four pages of 0x200 from 003070D8 on
 func_0049FB78	two	00307254	four pages of 0x200 from 003070D8 on
 func_0049FBF0	two	00307254	four pages of 0x200 from 003070D8 on
-func_004A0040	two	00307254	four pages of 0x200 from 003070D8 on
+func_004A0040__game	two	00307254	four pages of 0x200 from 003070D8 on
 func_004A0198	two	00307254	four pages of 0x200 from 003070D8 on
 func_004A01D8	two	00307254	four pages of 0x200 from 003070D8 on
 func_004A01F0	two	00307254	four pages of 0x200 from 003070D8 on
@@ -147,10 +145,12 @@ func_004C44E8	two	0030B7F8	a page over the whole screen: the campaign opens it a
 func_004C4698	two	0030B7F8	a page over the whole screen: the campaign opens it as page 0
 func_004C4828	two	0030B7F8	a page over the whole screen: the campaign opens it as page 0
 func_004C5620	two	0030B7F8	a page over the whole screen: the campaign opens it as page 0
+func_004C57C0	two	0030B9D8	a page over the whole screen: the campaign opens it as page 0
 func_004C5910	two	0030B9D8	a page over the whole screen: the campaign opens it as page 0
 func_004C59A0	two	0030B9D8	a page over the whole screen: the campaign opens it as page 0
 func_004C5B78	two	0030B9D8	a page over the whole screen: the campaign opens it as page 0
 func_004C5BE8	two	0030B9D8	a page over the whole screen: the campaign opens it as page 0
+func_004C5FC8	two	0030B9D8	a page over the whole screen: the campaign opens it as page 0
 func_004C61B8	two	0030B9D8	a page over the whole screen: the campaign opens it as page 0
 func_004C61B8/game_refresh	two	0030B9D8	a page over the whole screen: the campaign opens it as page 0
 func_004C67D8	two	0030B9D8	a page over the whole screen: the campaign opens it as page 0
@@ -179,12 +179,16 @@ func_004DC8B0	two	00322FC8	a page over the whole screen: the campaign opens it a
 func_004DC9A8	two	00322FC8	a page over the whole screen: the campaign opens it as page 0
 func_004DCAE0	two	00322FC8	a page over the whole screen: the campaign opens it as page 0
 func_004FF940	two	00329CE0	five pages
+func_005162C8	two	00339500	Juggernaut only, a mode of online play
+func_00541B68	two	00339500	Juggernaut only, a mode of online play
 func_00542168	two	00172160	members of the settings, not rows by hero
 func_00544548	two	00172160	members of the settings, not rows by hero
+func_01ED94C8	two	001B7908	two kinds of a net slot, and it asks for no third
 func_L00_005AECE8	two	00222190	four floats, one a view, which other code names one by one
 func_L00_006268E8	two	0030D020	four pages of 0x200 from 003070D8 on
 func_L00_00626918	two	0030D020	four pages of 0x200 from 003070D8 on
 func_L00_0062D088	twin	0030DD68	four rows from the disc on
+func_L00_0067C578	twin	003324E0	another list, not rows by hero
 func_L00_0068B628	two	002230B0	the two layers of the menu's bar
 func_L00_0068B628	two	00336570	the two layers of the menu's bar
 func_L00_0068B628	two	00336588	the two layers of the menu's bar

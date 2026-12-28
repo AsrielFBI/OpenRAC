@@ -6,7 +6,7 @@ void func_L41_00444890(Moby *moby) {
     s32 counts[24];
     f32 times[24];
     vu0_q offset;
-    HillVars *vars = moby->pvars;
+    HillVars *vars = moby->pvar;
     s32 total = 0;
     s32 teams = 0;
     s32 only;
@@ -15,8 +15,8 @@ void func_L41_00444890(Moby *moby) {
     s32 color;
     s32 inside;
     s32 *colors;
-    Player *player;
-    Player **players;
+    Hero *player;
+    Hero **players;
 
     func_00453608(counts, 0, sizeof(counts));
     func_00453608(times, 0, sizeof(times));
@@ -51,7 +51,7 @@ void func_L41_00444890(Moby *moby) {
                         s32 level = D_0021DFF0->f2E / 25;
 
                         player->shield_timer = 2;
-                        player->f2FB4 = level < 5 ? level : 4;
+                        player->unk_2FB4 = level < 5 ? level : 4;
                     }
                 }
                 if (player->is_local != 0) {
@@ -72,7 +72,7 @@ void func_L41_00444890(Moby *moby) {
             }
         }
     } else {
-        Player *other;
+        Hero *other;
         s32 index;
 
         player = D_00347AA0;

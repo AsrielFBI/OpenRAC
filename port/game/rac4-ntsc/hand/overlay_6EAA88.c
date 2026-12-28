@@ -2,9 +2,9 @@
 /* Copyright (c) 2026 the OpenRAC contributors */
 /* A console's options for its hero, for the others to see. By mode and slot, not by a step of ten words, which
  * the port's rows past ten do not have (mp/wide.json). */
-void func_L00_006EAA88(Arg *arg) {
-    s32 index = arg->index;
-    Obj *obj = arg->link->obj;
+void func_L00_006EAA88(Hero *hero) {
+    s32 index = hero->player_index;
+    Obj *obj = ((Link *)hero->net_player)->obj;
     s32 *out = &obj->data[8];
     s32 i;
 

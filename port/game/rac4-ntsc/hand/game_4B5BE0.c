@@ -5,9 +5,9 @@
 void func_004B5BE0(s32 context)
 {
     u32 state = (u32)D_003098F0 + (u32)context * 0x1F8u;
-    Player *player = func_00510BE8(context);
+    Hero *player = func_00510BE8(context);
     char *text = (char *)(state + 0xD4);
-    u32 slot = (u32)player->slot * 4u;
+    u32 slot = (u32)player->player_index * 4u;
     const char *format = D_0021F838;
     s32 item = *(s32 *)((u32)D_001711D0 + slot);
     const char *label = func_0045E038(0x3162);

@@ -5,13 +5,13 @@
  * more copies of its variables, as a jump pad's are (overlay_4B04F8.c). */
 void func_L41_003DF780(s32 index, u8 *shot, Moby *moby) {
     Vars *vars;
-    Player *player;
+    Hero *player;
     u8 *entry;
     s32 part;
     vu0_q place;
 
-    if (moby != NULL && moby->class_id == 0x10C3) {
-        vars = moby->pvars;
+    if (moby != NULL && moby->oclass == 0x10C3) {
+        vars = moby->pvar;
         player = func_00510BE8(index);
         if (player != NULL && shot != NULL) {
             entry = NULL;
@@ -22,7 +22,7 @@ void func_L41_003DF780(s32 index, u8 *shot, Moby *moby) {
             if (func_L00_006EBFC0(moby, 0x100 + player->player_index) == 0 && player->state != 0x66 && part != -1) {
                 place = moby->position;
                 raise(&place, vu0_const_x(0x3E4CCCCD));
-                func_L41_003DF440(moby, player->player_index, &place, entry != NULL, part, player->moby->fF8);
+                func_L41_003DF440(moby, player->player_index, &place, entry != NULL, part, player->moby->yaw);
                 vars->prompts &= ~(1 << index);
             }
         }

@@ -4,9 +4,9 @@
  * A Conquest node keeps each player's vote for its next upgrade, one byte a player for each of the three kinds, ten
  * players a kind. A room has 24: the votes of all of them are at 0x50700000 (GUEST_PORT_LOW, behind the skins of
  * overlay_707A98.c), 32 bytes a kind, 0x60 a node, by the node's place in the level's memory. */
-void func_L41_00410110(Object *obj, u32 *msg)
+void func_L41_00410110(Moby *obj, u32 *msg)
 {
-    Data *d = obj->data;
+    Data *d = obj->pvar;
     s32 snd;
 
     switch (*msg & 0xF) {
@@ -99,13 +99,13 @@ void func_L41_00410110(Object *obj, u32 *msg)
             func_L00_0061E888(slot, kind - 1, snd);
         }
         {
-        Player *p;
+        Hero *p;
 
         for (i = 0; p = &D_L41_00347AA0[i], i < *D_0021DDA4; i++) {
-            if (p->side == slot && name != -1 && v > 0) {
+            if (p->team == slot && name != -1 && v > 0) {
                 s32 amt = D_0021DFF0->f26;
 
-                amt = (f32)amt * func_L41_0040F390(obj, p->side) + 0.5f;
+                amt = (f32)amt * func_L41_0040F390(obj, p->team) + 0.5f;
 
                 if (amt > 0) {
                     if (func_0011A700(func_0045E038(0x3267), 0x25)) {
@@ -116,10 +116,10 @@ void func_L41_00410110(Object *obj, u32 *msg)
                         func_0011A5D0(buf, func_0045E038(0x3267));
                         q = func_00122160(buf, "%s");
                         if (q) q[1] = 'd';
-                        func_0011D920(D_L41_00375950[p->id], buf, amt);
-                        func_L01_004C6030(p->id, D_L41_00375950[p->id]);
+                        func_0011D920(D_L41_00375950[p->net_slot], buf, amt);
+                        func_L01_004C6030(p->net_slot, D_L41_00375950[p->net_slot]);
                     } else {
-                        func_L01_004C6030(p->id, func_0045E038(name));
+                        func_L01_004C6030(p->net_slot, func_0045E038(name));
                     }
                     func_0045D950(0x2F5D, 0x63E, 2);
                 }
@@ -177,11 +177,11 @@ void func_L41_00410110(Object *obj, u32 *msg)
                 goto done;
             }
                 for (i = 0; i < *D_0021DDA4; i++) {
-                    Player *p = func_00510BE8(i);
+                    Hero *p = func_00510BE8(i);
 
-                    if (p && p->side == slot) {
+                    if (p && p->team == slot) {
                         if (snd != -1) {
-                            func_00496CB0(p->id, snd);
+                            func_00496CB0(p->net_slot, snd);
                         }
                         switch (kind) {
                         case 1:
@@ -213,7 +213,7 @@ void func_L41_00410110(Object *obj, u32 *msg)
                             }
                             break;
                         }
-                        D_L41_002212E8[p->id] = D_00172160.time;
+                        D_L41_002212E8[p->net_slot] = D_00172160.time;
                         func_0045D950(0x2F5C, 0x63D, 2);
                     }
                 }

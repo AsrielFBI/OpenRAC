@@ -655,10 +655,15 @@ _COMPOUND_CAST = re.compile(r"^([ \t]*)\(u16\)(\w+(?:(?:->|\.)\w+)+) ([+^])= ([^
 _LVALUE_CAST_STEP = re.compile(r"\(\(([\w ]+\*+)\)\s*([A-Za-z_]\w*(?:(?:\.|->)\w+)*)\)(\+\+|--)")
 
 
+# The same without the parentheses around it, assigned or added to: "(u8 *)cursor[0] += 16;".
+_LVALUE_CAST_BARE = re.compile(r"^(\s*)\(([\w ]+\*+)\)([A-Za-z_]\w*(?:\[\w+\]|(?:\.|->)\w+)*) ([+-]?=) ", re.M)
+
+
 def name_lvalue_casts(text: str) -> str:
     """Writes GCC lvalue casts as stores Clang accepts. A pointer cast names the storage.
     A numeric cast converts the value before storing it in the original, possibly wider, operand."""
     text = _LVALUE_CAST_STEP.sub(r"(*(\1 *)&\2)\3", text)
+    text = _LVALUE_CAST_BARE.sub(r"\1*(\2 *)&\3 \4 ", text)
 
     def write(m: re.Match) -> str:
         operand, depth = m.group(3), 0

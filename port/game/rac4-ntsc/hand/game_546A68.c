@@ -22,11 +22,11 @@ void func_00546A68(void) {
             }
             e = D_003367B8[i];
             count++;
-            key = *e->client;
+            key = *(s32 *)e->net_player;
             grp = e->team;
             for (j = i + 1; j < 10; j++) {
                 if (D_003367B8[j] != 0) {
-                    if (*D_003367B8[j]->client == key) {
+                    if (*(s32 *)D_003367B8[j]->net_player == key) {
                         if (D_003367B8[j]->team != grp) {
                             D_00172160.eligible = 0;
                             break;

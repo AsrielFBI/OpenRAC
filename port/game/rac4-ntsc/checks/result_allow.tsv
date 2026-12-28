@@ -3,8 +3,6 @@
 # here, from the calls of the disc's code. A callee that does hand a result back gets it in hand/overrides.tsv instead.
 # caller	callee	reason
 func_00146638	func_001464C0	hands up what the call leaves in $v0; no code or data holds its address (a word that is equal belongs to a level's own function there); nothing reads what its callers hand up, the message handlers of the table at 0x001954D0 included
-func_003FE6C0	func_00403308	hands up what the call leaves in $v0; no caller on the disc reads it
-func_003FE7D0	func_00403308	hands up what the call leaves in $v0; no caller on the disc reads it
 func_003FE7F0	func_00403440	hands up what the call leaves in $v0; no caller on the disc reads it
 func_00407198	func_00403230	hands up what the call leaves in $v0; no code or data holds its address (a word that is equal belongs to a level's own function there), and no call reads the result
 func_004073F0	func_00403230	hands up what the call leaves in $v0; no caller on the disc reads it
@@ -33,6 +31,7 @@ func_L00_00543218	func_L00_00533220	passes a method on to a part of its object, 
 func_L00_00548360	func_L00_00533220	passes a method on to a part of its object, and the method has no result; no direct call on the disc reads it
 func_L00_00595720	func_0045C598	hands up what the call leaves in $v0; no caller on the disc reads it
 func_L00_006176C0	func_00490AC8	hands up what the call leaves in $v0; a particle routine (D_002764C0[94]): its one call, 0x00607BC8, does not read the result
+func_L00_0061E448	func_00497438	hands up what the call leaves in $v0; no caller on the disc reads it (levels 1 to 15 have their own function there, func_L01_005AB208, whose result is read)
 func_L00_00699150	func_005014A8	hands up what the call leaves in $v0; nothing holds its address; its callers end with it and their results are not read (screens' callbacks, void)
 func_L00_007021D8	func_00420E68	hands up what the call leaves in $v0; nothing holds its address, and no call reads the result
 func_L00_00707A58	func_L00_0061DE00	hands up what the call leaves in $v0; no caller on the disc reads it

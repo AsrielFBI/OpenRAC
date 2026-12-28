@@ -3,7 +3,7 @@
 /* Counts a player's time down.
  * A teleporter keeps a time and a goal for each of ten players. A room has 24: rows 10 to 19 and 20 to 23 are in two
  * more copies of its variables, as a jump pad's are (overlay_4B04F8.c). */
-void func_L41_003DEA10(u8 *moby, Other *other) {
+void func_L41_003DEA10(Moby *moby, Hero *other) {
     Vars *vars;
     s32 idx;
     s32 slot;
@@ -13,10 +13,10 @@ void func_L41_003DEA10(u8 *moby, Other *other) {
     u8 *p;
 
     idx = other->player_index;
-    vars = *(Vars **)(moby + 0xAC);
+    vars = (Vars *)moby->pvar;
     slot = -1;
-    if (other->x266D != 0) {
-        slot = other->methods->get_view_index(other);
+    if (other->is_local != 0) {
+        slot = other->methods->get_player_index(other);
     }
     if (slot != -1) {
         f32 *t = &(&D_002224E0)[slot];
@@ -31,7 +31,7 @@ void func_L41_003DEA10(u8 *moby, Other *other) {
         return;
     }
     neg = 0;
-    moby[0x30] = 0xFF;
+    moby->update_dist = 0xFF;
     if ((idx / 10 == 0 ? vars : (Vars *)(0x50760000 + (((((u32)moby >> 8) % 640) * 2 + idx / 10 - 1) << 9)))->timer[idx % 10] < 0) {
         neg = 1;
         (idx / 10 == 0 ? vars : (Vars *)(0x50760000 + (((((u32)moby >> 8) % 640) * 2 + idx / 10 - 1) << 9)))->timer[idx % 10] = -(idx / 10 == 0 ? vars : (Vars *)(0x50760000 + (((((u32)moby >> 8) % 640) * 2 + idx / 10 - 1) << 9)))->timer[idx % 10];
@@ -55,7 +55,7 @@ void func_L41_003DEA10(u8 *moby, Other *other) {
             f32 *t = &(&D_002224E0)[slot];
             *t = 0.6f;
         }
-        if (!neg && other->x266D != 0 && (idx / 10 == 0 ? vars : (Vars *)(0x50760000 + (((((u32)moby >> 8) % 640) * 2 + idx / 10 - 1) << 9)))->target[idx % 10] != -1) {
+        if (!neg && other->is_local != 0 && (idx / 10 == 0 ? vars : (Vars *)(0x50760000 + (((((u32)moby >> 8) % 640) * 2 + idx / 10 - 1) << 9)))->target[idx % 10] != -1) {
             p = D_00222794 + ((idx / 10 == 0 ? vars : (Vars *)(0x50760000 + (((((u32)moby >> 8) % 640) * 2 + idx / 10 - 1) << 9)))->target[idx % 10] << 8);
             if (p != NULL && func_L41_003DF570(p, idx) == 0) {
                 func_L41_003DF528(p, idx);
