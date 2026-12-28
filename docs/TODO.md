@@ -103,3 +103,25 @@ names its source in its header and is credited in
 **Verify:** the port's tests (`ctest --preset release`) after each step; what
 changes the picture, in the maintainers' regression run
 ([docs/port/REGRESSION.md](port/REGRESSION.md)).
+
+## 4. Size Matters' picture in the Discord application (launcher)
+
+**Goal.** Discord shows Size Matters' logo while it plays, as it does for the
+other games.
+
+**What is known.** The launcher sends only the picture's name (`game_image_url`
+in `launcher/core/src/discord.rs`); the picture itself is in the "OpenRAC
+Launcher" Discord application, 1558096324602363955. That has `rac1` to `rac4`
+and `openrac`, and on 2026-12-28 no `rac5`. Since #1648 the launcher asks for
+`rac5`, so Discord may show no picture for Size Matters until it is there.
+
+**How.** Someone who manages the application adds one image to it: Developer
+Portal > Rich Presence > Art Assets, with the exact name `rac5`, next to `rac1`
+to `rac4`. The image is [port/game/rac5-ntsc/icon.png](../port/game/rac5-ntsc/icon.png),
+a 512 x 512 PNG. Nothing in the repository changes but this section, which goes.
+Best before the next launcher release.
+
+**Check.** `rac5` is in the application's
+[public list of images](https://discord.com/api/v9/oauth2/applications/1558096324602363955/assets),
+and Discord shows the logo while Size Matters plays, with "Show in Discord" on
+in the launcher's settings.

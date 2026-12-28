@@ -142,6 +142,12 @@ const RAC5: &[(u32, &str, &str)] = &[
     (24, "HIG Treehouse", "California"),
 ];
 
+/// Whether level `level` of `game` is its title menu. Size Matters' is a level program like the
+/// others, so the port logs it as one; the other games' are in the executable and log no level.
+pub fn is_title_menu(game: &str, level: u32) -> bool {
+    game == "rac5" && level == 0
+}
+
 /// The place of level `level` of `game` (`rac1`); none for a level or a game whose names are not
 /// known.
 pub fn place(game: &str, level: u32) -> Option<Place> {

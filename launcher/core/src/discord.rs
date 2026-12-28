@@ -458,7 +458,7 @@ pub fn bolts_from_log(line: &str) -> Option<u32> {
 /// What a line of a running game's log changes in its presence.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GameLog {
-    /// The game started a level of its story.
+    /// The game started a level of its story, or its title menu where that is a level too.
     Scene(Scene),
     /// The game started a level that is its multiplayer's: its menus or a map.
     MultiplayerLevel(Multiplayer),
@@ -472,6 +472,9 @@ pub enum GameLog {
 /// the most of them.
 pub fn read_game_log(game: &str, line: &str) -> Option<GameLog> {
     if let Some(level) = level_from_log(line) {
+        if places::is_title_menu(game, level) {
+            return Some(GameLog::Scene(Scene::Menus));
+        }
         return Some(match Multiplayer::from_level(game, level) {
             Some(multiplayer) => GameLog::MultiplayerLevel(multiplayer),
             None => GameLog::Scene(Scene::Level(places::place(game, level))),
@@ -524,11 +527,11 @@ fn thousands(n: u32) -> String {
 }
 
 /// The large image while a game plays: the game's logo, an art asset of the Discord application
-/// named after the game (Developer Portal, Rich Presence, Art Assets: `rac1` to `rac4`), so no
+/// named after the game (Developer Portal, Rich Presence, Art Assets: `rac1` to `rac5`), so no
 /// logo is kept in OpenRAC. Another game shows OpenRAC's wrench.
 pub fn game_image_url(game_id: &str) -> String {
     match game_id {
-        "rac1" | "rac2" | "rac3" | "rac4" => game_id.to_string(),
+        "rac1" | "rac2" | "rac3" | "rac4" | "rac5" => game_id.to_string(),
         _ => OPENRAC_IMAGE.to_string(),
     }
 }
@@ -837,6 +840,34 @@ mod tests {
     }
 
     #[test]
+    fn a_play_shows_its_games_logo_and_openracs_for_a_game_without_one() {
+        let image = |game| shown(&playing(game)).assets.unwrap().large_image;
+
+        assert_eq!(image("rac5").as_deref(), Some("rac5"));
+        assert_eq!(image("rac6").as_deref(), Some(OPENRAC_IMAGE));
+    }
+
+    #[test]
+    fn a_title_menu_that_is_a_level_shows_the_menus() {
+        let mut ipc = playing("rac5");
+        let menus = ("In the menus".to_string(), String::new(), None);
+
+        // A play starts in the menus, so nothing changes; the bolts logged there are not shown.
+        assert!(!log(&mut ipc, "rac5", "[info] now playing level 0"));
+        assert!(!log(&mut ipc, "rac5", "[info] bolts 0"));
+        assert_eq!(lines(&ipc), menus);
+
+        log(&mut ipc, "rac5", "[info] now playing level 1");
+        log(&mut ipc, "rac5", "[info] bolts 264");
+        assert_eq!(lines(&ipc), ("Exploring Pokitaru · Jowai Resort".into(), "264 bolts".into(), None));
+
+        // Back at the title. The same number is a planet in the first game.
+        assert!(log(&mut ipc, "rac5", "[info] now playing level 0"));
+        assert_eq!(lines(&ipc), menus);
+        assert!(log(&mut playing("rac1"), "rac1", "[info] now playing level 0"));
+    }
+
+    #[test]
     fn a_level_without_a_name_shows_no_number() {
         let mut ipc = playing("rac4");
         log(&mut ipc, "rac4", "[info] now playing level 3");
@@ -893,7 +924,7 @@ mod tests {
     /// Discord refuses a line shorter than 2 or longer than 128 characters.
     #[test]
     fn every_line_fits_what_discord_takes() {
-        let games = [("rac1", 0..19), ("rac2", 0..31), ("rac3", 0..60), ("rac4", 0..76)];
+        let games = [("rac1", 0..19), ("rac2", 0..31), ("rac3", 0..60), ("rac4", 0..76), ("rac5", 0..25)];
         for (game, level) in games.into_iter().flat_map(|(game, levels)| levels.map(move |level| (game, level))) {
             let mut ipc = playing(game);
             log(&mut ipc, game, &format!("[info] now playing level {level}"));
