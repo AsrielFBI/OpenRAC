@@ -54,11 +54,22 @@ class PlanTest(unittest.TestCase):
                    enhanced=False, port_parts=[])
         self.check(["launcher/core/src/lib.rs"], launcher=True, pages=True, port_parts=[])
 
-    def test_a_games_own_folder_or_decomp_builds_nothing_until_the_night(self):
+    def test_a_games_own_folder_builds_nothing_until_the_night(self):
         for path in ("port/game/rac2-ntsc/host/x.c", "port/game/rac1-pal1/libraries.tsv",
-                     "port/game/rac1/host/hand.c", "games/rac2/src/x.c"):
+                     "port/game/rac1/host/hand.c", "games/rac2/VERSIONS.md"):
             self.check([path], port=False, enhanced=False, port_parts=[])
         self.check(["games/rac2/game.json"], launcher=True, port=False, port_parts=[])
+
+    def test_a_decomp_builds_its_own_game(self):
+        rac1 = ["rac1-ntsc", "rac1-pal", "rac1-pal1"]
+        for path, parts in (("games/rac2/decomp", ["rac2-ntsc", "rac2-pal"]),
+                            ("games/rac2/decomp-patches/0001-x.patch", ["rac2-ntsc", "rac2-pal"]),
+                            ("games/rac1/decomp", rac1), ("games/rac1/ntsc-decomp", rac1),
+                            ("games/rac1/ntsc-decomp-patches/0001-x.patch", rac1)):
+            self.check([path, "games/rac2/game.json"], port=False, enhanced=False, port_parts=parts)
+        # With the shared part, and with a change to CI itself.
+        self.check(["games/rac3/decomp", "port/trespasser/translate.py"], port=True, port_parts=["common", "rac3-ntsc"])
+        self.check(["games/rac3/decomp", "tools/ci_scope.py"], port_parts=["common", "rac3-ntsc"])
 
     def test_shared_code_builds_the_shared_part(self):
         for path in ("port/polaris/core/frame.cpp", "port/game/common/main.cpp", "tools/build_port.py",

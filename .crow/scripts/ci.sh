@@ -7,7 +7,7 @@
 #
 #   .crow/scripts/ci.sh JOB [PART]
 #
-# JOB is lint-repo, repo-tests, lint-launcher, launcher, pages, port-linux PART,
+# JOB is lint-repo, repo-tests, lint-launcher, launcher, pages, port-linux PART, decomp-check DECOMP,
 # enhanced, port-windows PART, sdk-check, sdk-build SYSTEM, sdk-release, macos-vulkan,
 # dev-release, dev-publish, stable-release, or scope (print what the run would check). A check first asks
 # tools/ci_scope.py whether the change needs it, and ends with "not needed" when it does not, so
@@ -488,6 +488,14 @@ job_port_linux() {
     # shellcheck disable=SC2119 # without a disc: no extra CMake arguments
     port_linux_part
     save_dependency_sources
+}
+
+# Whether the port reads the decomp $part (rac4/decomp) with a change that is not in it yet. The decomp's
+# own CI runs this in a clone of OpenRAC: DECOMP_SOURCE is its checkout, DECOMP_BASE the commit before.
+job_decomp_check() {
+    [ -n "$part" ] || { echo "usage: DECOMP_SOURCE=DIR [DECOMP_BASE=REV] ci.sh decomp-check DECOMP" >&2; exit 2; }
+    python3 tools/decomp_check.py "$part" --source "${DECOMP_SOURCE:?the checkout of the decomp}" \
+        ${DECOMP_BASE:+--base "$DECOMP_BASE"}
 }
 
 # The port's part $part: "common" or one game program. Extra arguments go to CMake's configure.
@@ -1028,6 +1036,7 @@ case $job in
     pages) job_pages ;;
     port-linux) job_port_linux ;;
     enhanced) job_enhanced ;;
+    decomp-check) job_decomp_check ;;
     port-windows) job_port_windows ;;
     sdk-check) job_sdk_check ;;
     sdk-build) job_sdk_build ;;

@@ -9,9 +9,10 @@
 (a dev release, a manual run).
 
 The games (hostgen and each version's build) and Windows build only when everything is checked.
-A game that breaks there is fixed on develop. The exceptions are Going Commando and Up Your
-Arsenal on Windows (windows_parts): a change to that game, hostgen or the games' build builds
-them too, since no other run builds them on Windows. Otherwise a change builds the port's shared
+A game that breaks there is fixed on develop. There are two exceptions. A decomp's new pin or
+patch builds that game's programs on Linux (decomp_parts): new C can stop the translator. And
+Going Commando and Up Your Arsenal on Windows (windows_parts): a change to that game, hostgen or
+the games' build builds them too, since no other run builds them on Windows. Otherwise a change builds the port's shared
 part alone, and skips what its files cannot affect: the launcher's jobs when it changes only
 port/, the port's jobs when it changes only launcher/, and any build for Markdown that no build or
 test reads (MARKDOWN_READ). Anything unclear (CI files, this file, a failed git call) checks
@@ -173,10 +174,22 @@ def windows_parts(paths):
     return [part for part in parts if part in wanted]
 
 
+# A decomp's pin (a submodule is one path) and the port's patches of it.
+DECOMP = re.compile(r"^games/(?P<game>[^/]+)/(?:[^/]+-)?decomp(?:-patches/.*)?$")
+
+
+def decomp_parts(paths, known):
+    """The programs of the games whose decomp's pin or patches PATHS change."""
+    games = {found["game"] for found in map(DECOMP.match, paths) if found}
+    return sorted(program for program in known if program.split("-")[0] in games)
+
+
 def plan(paths, known, shared=frozenset(), removed=frozenset()):
     """What to run for PATHS (None: everything), with KNOWN from programs(), SHARED from
     shared_game_dirs() and REMOVED the paths the change deletes."""
     result = full_plan(paths, known, shared, removed)
+    if paths is not None:
+        result["port_parts"] = result["port_parts"] + decomp_parts(paths, known)
     # Windows: every part of WINDOWS_PARTS with everything, else the parts of WINDOWS_GAME_PARTS
     # whose game, hostgen or the games' build the change touches.
     result["windows_parts"] = windows_parts(paths) if not result["docs_only"] else []
@@ -189,7 +202,8 @@ def plan(paths, known, shared=frozenset(), removed=frozenset()):
 
 def full_plan(paths, known, shared=frozenset(), removed=frozenset()):
     """Every check PATHS can affect (None: everything, every game's build too); the arguments are
-    plan()'s. Short of everything, the port builds only its shared part (port_parts ["common"])."""
+    plan()'s. Short of everything, the port builds only its shared part (port_parts ["common"]);
+    plan() adds the programs of a decomp that changes."""
     every = sorted(known)
     everything = {"docs_only": False, "launcher": True, "pages": True, "port": True,
                   "enhanced": True, "port_parts": ["common", *every]}
@@ -218,7 +232,7 @@ def full_plan(paths, known, shared=frozenset(), removed=frozenset()):
                 common = common or bits[2] in shared
                 continue
         if bits[0] == "games" and len(bits) > 2:
-            # A decomp: the repository job checks its tools; the games build for a dev release.
+            # A decomp: the repository job checks its tools, and decomp_parts builds its game.
             continue
         # Anything else the port reads: the shared part and its tests.
         common = True

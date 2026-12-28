@@ -66,6 +66,18 @@ A match, a name, a build fix: anything that belongs to the decompilation itself 
 decomp's own repository as a pull request (the table above links each one). Once it is merged
 there, bump the pin here (next section) to bring it into OpenRAC.
 
+A decomp's merge queue asks OpenRAC first (its `.crow/port.yaml`, `tools/decomp_check.py` here): it
+translates every program of the game from the changed decomp and stops when the change breaks one.
+When OpenRAC has to change too:
+
+1. Push the OpenRAC change to a branch here.
+2. Name it in a commit message of the decomp's pull request, on a line of its own:
+   `OpenRAC-branch: <branch>`. The check then runs against that branch, or against `develop` once the
+   branch is merged and gone.
+3. Merge the decomp's pull request, then the OpenRAC branch with the new pin.
+
+To run it yourself: `python3 tools/decomp_check.py rac4/decomp --source <checkout> --base <commit before>`.
+
 Only a change OpenRAC needs and the decomp does not (C that only the port relies on, a path for
 OpenRAC's layout) is a patch here (below).
 
