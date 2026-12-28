@@ -43,7 +43,7 @@
     playerAct,
     playerState,
     playerVersion,
-    updateStep,
+    waitingUpdate,
   } from "$lib/player.svelte";
   import { deadlockedSaves } from "$lib/saves";
   import { fitName } from "$lib/sideList.svelte";
@@ -77,8 +77,10 @@
 
   const next = $derived(v && game ? playerState(game, v) : null);
   /** Built by an OpenRAC from before an update that changed it (port_build.rs), and nothing runs. */
-  const update = $derived(v ? updateStep(v, app.config?.incrementalBuilds ?? false) : null);
-  const updateReady = $derived(!!v?.portOutdated && !!update && next?.kind === "play");
+  const update = $derived(v ? waitingUpdate(v) : null);
+  const updateReady = $derived(!!update && next?.kind === "play");
+  /** The main button brings the update itself, as more is to get ready (playerState): said, no button. */
+  const updateComes = $derived(!!update && next?.kind === "levels");
   const setUp = $derived(game?.install?.extracted ?? null);
   const built = $derived(!!v && !!game && isBuilt(game, v));
   /** The steps are shown while there is one left that the player can take. */
@@ -223,6 +225,15 @@
             <button class="primary" onclick={() => void run(scope, update.action)}>
               {update.incremental ? "Build now" : "Rebuild now"}
             </button>
+          </div>
+        {/if}
+        {#if updateComes}
+          <div class="panel notice" role="status">
+            <Icon name="warn" />
+            <p class="grow">
+              An update is ready. {next.label} builds {v.title} again first, then gets the rest ready
+              and starts the latest version. It takes a few minutes, and your saves are kept.
+            </p>
           </div>
         {/if}
         {#if app.stopped?.game === v.game}

@@ -260,6 +260,12 @@ export function updateStep(
   return usable(full) ? { action: full, incremental: false, cleanBecause } : null;
 }
 
+/** The update a built game waits for (updateStep, with the player's setting); null when it is up to
+ *  date or cannot be built here. */
+export function waitingUpdate(v: VersionView): ReturnType<typeof updateStep> {
+  return v.portOutdated ? updateStep(v, app.config?.incrementalBuilds ?? false) : null;
+}
+
 export function playerState(game: GameView, v: VersionView): PlayerState {
   const play = action(v, "play");
   const build = action(v, "port-build");
@@ -442,7 +448,7 @@ export function playerState(game: GameView, v: VersionView): PlayerState {
   }
 
   if (play.runnable) {
-    // Play never builds: an outdated game is recommended a rebuild, in a notice on its page.
+    // Play alone never builds: an outdated game is recommended a rebuild, in a notice on its page.
     return {
       ...base,
       kind: "play",
@@ -452,6 +458,25 @@ export function playerState(game: GameView, v: VersionView): PlayerState {
       primary: true,
       status: "Ready to play",
       tone: "ok",
+    };
+  }
+
+  // An update and more to get ready: one press does both, the update first. The notice waits for a
+  // game that is ready to play, and a press that only got the levels started the old build past it.
+  if (
+    play.done &&
+    waitingUpdate(v) &&
+    ((files?.runnable && !files.done) || levelsNeeded(levels, check))
+  ) {
+    return {
+      ...base,
+      kind: "levels",
+      label: "Update and play",
+      icon: "build",
+      hint: "Builds the game again with the update, gets its files and levels ready from your disc, then starts it. A few minutes. Your saves are kept.",
+      primary: true,
+      status: "Update ready",
+      tone: "warn",
     };
   }
 
@@ -589,14 +614,17 @@ async function addVisibility(v: VersionView): Promise<void> {
 
 /**
  * Everything playing still needs, in order: the game built for this computer if it is not built
- * yet, then the levels read and checked (prepareLevels). A game already built is not built again
- * here: only Rebuild now, in the update notice, or Rebuild the game, in the menu, does that. True
- * when the game can be played.
+ * yet, then the levels read and checked (prepareLevels). A game already built is built again here
+ * only when an update waits and Play needs more anyway: the levels are for the new build, and are
+ * checked by it. Else Rebuild now, in the update notice, or Rebuild the game, in the menu, does
+ * that. True when the game can be played.
  */
 export async function prepare(v: VersionView): Promise<boolean> {
   const scope = { kind: "version" as const, key: v.key };
   // The disc's files first: the game reads them, never the image (a set-up made before has none).
   const files = action(v, "disc-files");
+  // Read before anything runs: unpacking the files alone can make Play ready, on the old build.
+  const update = action(v, "play")?.runnable ? null : waitingUpdate(v);
 
   if (files?.runnable && !files.done) {
     if (!(await runChain(scope, [files]))) return false;
@@ -607,6 +635,10 @@ export async function prepare(v: VersionView): Promise<boolean> {
 
   if (build?.runnable && !action(v, "play")?.done) {
     if (!(await runChain(scope, [build]))) return false;
+    await refresh();
+  } else if (update) {
+    // A failed update starts nothing: the old build cannot be trusted with the new levels.
+    if (!(await runChain(scope, [update.action]))) return false;
     await refresh();
   }
 
