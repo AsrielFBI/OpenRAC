@@ -196,7 +196,10 @@ mod platform {
     pub fn open(id: &str, data: &[u8]) -> Option<Secret> {
         if flatpak() {
             let (nonce, msg) = data.split_at_checked(24)?;
-            return portal()?.decrypt(nonce.into(), Payload { msg, aad: id.as_bytes() }).ok().map(Zeroizing::new);
+            return portal()?
+                .decrypt(nonce.try_into().ok()?, Payload { msg, aad: id.as_bytes() })
+                .ok()
+                .map(Zeroizing::new);
         }
         let output = service("lookup", id).output().ok()?;
         let text = Zeroizing::new(output.stdout);

@@ -98,7 +98,7 @@ impl Device {
     fn decrypt(bytes: &[u8], secret: &boot::Secret) -> Result<Self> {
         let plain = Zeroizing::new(
             XChaCha20Poly1305::new((&**secret).into())
-                .decrypt((&bytes[24..48]).into(), &bytes[48..])
+                .decrypt(bytes[24..48].try_into().map_err(|_| INVALID)?, &bytes[48..])
                 .map_err(|_| INVALID)?,
         );
 
@@ -178,7 +178,8 @@ impl Device {
                 Ok(data) if data.len() == 24 + 256 + 16 => data,
                 _ => return Err(INVALID.into()),
             };
-            let plain = cipher.decrypt((&bytes[..24]).into(), &bytes[24..]).map_err(|_| INVALID)?;
+            let plain =
+                cipher.decrypt(bytes[..24].try_into().map_err(|_| INVALID)?, &bytes[24..]).map_err(|_| INVALID)?;
             return Ok(hex::encode(plain));
         }
         let mut bytes = [0; 256];

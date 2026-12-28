@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
 use rustls::client::{verify_server_cert_signed_by_trust_anchor, WebPkiServerVerifier};
-use rustls::crypto::ring;
+use rustls::crypto::{ring, CryptoProvider};
 use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
 use rustls::server::ParsedCertificate;
 use rustls::{
@@ -19,6 +19,13 @@ use rustls::{
 
 use crate::multiplayer::address;
 use crate::sha256_hex;
+
+/// The cryptography of every TLS connection. rustls marks ring's as deprecated because it has no
+/// post-quantum key exchange. Its other one, aws-lc-rs, is a C library to build for every platform.
+#[expect(deprecated, reason = "ring builds on every platform the launcher ships on")]
+pub(crate) fn crypto() -> CryptoProvider {
+    ring::default_provider()
+}
 
 /// A verified TLS connection or an explicitly configured legacy stream.
 pub(crate) trait Connection: Read + Write {}
@@ -52,7 +59,7 @@ impl ServerCertVerifier for Verifier {
                     &roots,
                     &[],
                     now,
-                    ring::default_provider().signature_verification_algorithms.all,
+                    crypto().signature_verification_algorithms.all,
                 )?;
                 self.self_signed.store(true, Ordering::Relaxed);
                 Ok(ServerCertVerified::assertion())
@@ -166,7 +173,7 @@ fn authenticate(mut socket: TcpStream, host: &str, port: u16, plain: Option<&str
     }
 
     let name = ServerName::try_from(host).map_err(invalid)?;
-    let provider = Arc::new(ring::default_provider());
+    let provider = Arc::new(crypto());
     let roots = RootCertStore::from_iter(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
     let verifier = Arc::new(Verifier {
         public: WebPkiServerVerifier::builder_with_provider(Arc::new(roots), provider.clone())
@@ -204,7 +211,7 @@ pub(crate) mod tests {
         let pair = rcgen::generate_simple_self_signed(vec![host.into()]).unwrap();
         let key = PrivatePkcs8KeyDer::from(pair.signing_key.serialize_der());
         Arc::new(
-            ServerConfig::builder_with_provider(Arc::new(ring::default_provider()))
+            ServerConfig::builder_with_provider(Arc::new(crypto()))
                 .with_protocol_versions(&[&rustls::version::TLS13])
                 .unwrap()
                 .with_no_client_auth()

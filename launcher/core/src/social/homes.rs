@@ -178,7 +178,7 @@ fn seal(key: &[u8; 32], data: &[u8], aad: &str) -> Result<Vec<u8>> {
 fn open(key: &[u8; 32], bytes: &[u8], aad: &str) -> Result<Zeroizing<Vec<u8>>> {
     let (nonce, msg) = bytes.split_at_checked(24).ok_or(LOCKED)?;
     XChaCha20Poly1305::new(key.into())
-        .decrypt(nonce.into(), Payload { msg, aad: aad.as_bytes() })
+        .decrypt(nonce.try_into().map_err(|_| LOCKED)?, Payload { msg, aad: aad.as_bytes() })
         .map(Zeroizing::new)
         .map_err(|_| LOCKED.into())
 }
