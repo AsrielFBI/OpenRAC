@@ -121,7 +121,7 @@ int32_t mp_net_member_game_id(const member* m) {
     return MEMBER_SESSION_IDS | m->id;
 }
 
-/* Close the generation on every exit, including exits with no further DME updates. */
+/* Closes the generation on every exit, including exits with no further DME updates. */
 static void party_end(int error) {
     mp_replay_forget();
     mp_talk_end_feed();
@@ -133,6 +133,9 @@ static void party_end(int error) {
     room.count = 0;
     mp_net_dme_end(error);
     memset(&room, 0, sizeof room);
+
+    /* A direct leave skips the staging frame. Reset after clearing room.started. */
+    mp_late_reset();
     lobby.create_echo = 0;
     lobby.own_valid = 0;
     server_clock.last = 0;

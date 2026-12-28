@@ -753,6 +753,18 @@ static int lobby_dispatch(int a, int b, int c, int buf, int length, int end) {
     return length - 2;
 }
 
+/* The next callback after the four used for party changes. */
+enum {
+    kMapEventHandler = 5
+};
+
+/* Records the events a late join sends to a map object, in delivery order. */
+static void record_map_event(int object, int event) {
+    assert(GREF(int32_t, event + EVENT_UID) == GREF(int32_t, object + OBJECT_UID));
+    events[event_count++] = GREF(uint32_t, event) & 0xF; /* Kind in the low nibble. */
+}
+
+/* Resolves the callbacks installed by the tests. */
 openrac_host_fn openrac_guest_function(gaddr addr) {
     switch (addr) {
         case RAC3_MADDR(0x00152FB8u):
@@ -765,6 +777,8 @@ openrac_host_fn openrac_guest_function(gaddr addr) {
             return (openrac_host_fn)settings_destroy;
         case 4:
             return (openrac_host_fn)host_change;
+        case kMapEventHandler: /* Map object's event handler. */
+            return (openrac_host_fn)record_map_event;
         case 0x19B8D8:
         case 0x19B798:
             return (openrac_host_fn)medius_host;
@@ -2924,6 +2938,275 @@ static void late_scores(void) {
     mp_net_party_gone();
     GREF(gaddr, SETTINGS) = 0;
     width = 8;
+}
+
+/* Returns the address of the map's moby table pointer (see moby_table). */
+static gaddr late_table(void) {
+    return SETTINGS + 0x6980u + moby_offsets[overlay - MAP_FIRST];
+}
+
+/* The table's end pointer follows its first two words (see moby_table). */
+enum {
+    kTableEnd = 8
+};
+
+/* Starts a late join with one level moby and its type-7 network object. */
+static gaddr late_object(int kind) {
+    setup();
+    overlay = MAP_FIRST;
+    room.host = room.m[1].id;
+    room.started = dme.playing = 1;
+    mp_late_settings(1);
+    mp_late_reset();
+
+    const struct mp_map_tables* map = mp_map_tables_of(overlay);
+    const gaddr moby = openrac_guest_static(MP_MOBY_BYTES);
+    const gaddr object = openrac_guest_static(OBJECT_SEQUENCE + 1);
+    const gaddr handlers = openrac_guest_static(HANDLERS_EVENT + sizeof(gaddr));
+
+    /* The map has one object with a local event handler. */
+    match_state = openrac_guest_static(MATCH_CAPTURES + sizeof(gaddr));
+    GREF(gaddr, late_table()) = moby;
+    GREF(gaddr, late_table() + kTableEnd) = moby + MP_MOBY_BYTES;
+    GREF(gaddr, map->lists + OBJECT_LIST * sizeof(gaddr)) = object;
+    GREF(gaddr, object + OBJECT_MOBY) = moby;
+    GREF(gaddr, object + OBJECT_HANDLERS) = handlers;
+    GREF(gaddr, handlers + HANDLERS_EVENT) = kMapEventHandler;
+    GREF(uint16_t, moby + MOBY_CLASS) = (uint16_t)kind;
+
+    /* Allow the gatling variables through +0x2A0 and the class through its flags. */
+    GREF(gaddr, moby + MOBY_VARS) = openrac_guest_static(0x2A4);
+    GREF(gaddr, moby + MOBY_MODEL) = openrac_guest_static(MODEL_FLAGS + sizeof(uint16_t));
+
+    return object;
+}
+
+/* Leaves while the match still runs, without a frame in staging. */
+static void leave_late_map(void) {
+    const struct mp_map_tables* map = mp_map_tables_of(overlay);
+
+    mp_net_party_leave();
+    GREF(gaddr, map->lists + OBJECT_LIST * sizeof(gaddr)) = 0;
+    GREF(gaddr, late_table()) = 0;
+    GREF(gaddr, late_table() + kTableEnd) = 0;
+    match_state = 0;
+    overlay = MENU_PROGRAM;
+    assert(!mp_late_outside());
+}
+
+/* Packs the map's objects in one part. */
+static size_t late_part(uint8_t* part) {
+    struct output out = {.bytes = part + MP_LATE_HEADER, .capacity = PART_DATA};
+    const struct mp_map_tables* map = mp_map_tables_of(overlay);
+
+    write_objects(&out, map, 1);
+    write_objects(&out, map, 0);
+    assert(!out.failed && out.length > RECORD_HEADER);
+    part[5] = 1; /* Part count in MP_LATE_HEADER */
+
+    return MP_LATE_HEADER + out.length;
+}
+
+/* Delivers the host's answer to a new request. */
+static void receive_part(uint8_t* part, size_t length) {
+    const int before = late.snapshots;
+
+    put32(part, (int32_t)++late.number);
+    mp_late_receive(part, length);
+    assert(late.snapshots == before + 1 && !mp_late_waiting());
+}
+
+/* Receives a single object with the host's state, reusing the local map. */
+static void receive_object(gaddr object, int state) {
+    uint8_t part[MP_LATE_PART] = {0};
+    const gaddr moby = GREF(gaddr, object + OBJECT_MOBY);
+    const uint8_t here = GREF(uint8_t, moby + MOBY_STATE);
+
+    GREF(uint8_t, moby + MOBY_STATE) = (uint8_t)state;
+    const size_t length = late_part(part);
+
+    GREF(uint8_t, moby + MOBY_STATE) = here;
+    receive_part(part, length);
+}
+
+/* The classes that spawn a separate head (seen in game code: node_turret_update). */
+enum {
+    kNodeTurret = 0x1A63,
+    kAntiVehicleTurret = 0x1BBD,
+    kAlternateTurret = 0x16FE
+};
+
+/* Checks that a rebuild between snapshots returns the gun and collision to the same moby. */
+static void test_late_turret_rebuild(void) {
+    const int kinds[] = {kNodeTurret, kAntiVehicleTurret, kAlternateTurret};
+
+    /* Each kind can be destroyed and rebuilt without replacing the level moby. */
+    for (size_t i = 0; i < sizeof kinds / sizeof kinds[0]; i++) {
+        const gaddr object = late_object(kinds[i]);
+        const gaddr moby = GREF(gaddr, object + OBJECT_MOBY);
+        const gaddr vars = GREF(gaddr, moby + MOBY_VARS);
+        const gaddr model = GREF(gaddr, moby + MOBY_MODEL);
+        const gaddr head = openrac_guest_static(MP_MOBY_BYTES);
+
+        /* The target and its UID must both go away on destruction. */
+        GREF(gaddr, model + MODEL_COLLISION) = model;
+        GREF(uint16_t, model + MODEL_FLAGS) = FLAGS_TARGETABLE;
+        GREF(gaddr, vars + TURRET_HEAD) = head;
+        GREF(uint8_t, moby + MOBY_STATE) = TURRET_CLOSED;
+        GREF(gaddr, vars + TURRET_TARGET) = head;
+        receive_object(object, TURRET_DESTROYED);
+        assert(GREF(int32_t, vars + TURRET_DEAD) == 1);
+        assert(GREF(int32_t, vars + TURRET_TARGET_UID) == -1);
+        assert(!GREF(gaddr, vars + TURRET_TARGET));
+
+        /* The destroyed update hid both pieces. A rebuild raises the gun. */
+        set_hidden(moby, 1);
+        set_hidden(head, 1);
+        const uint8_t team = 0x10; /* Team bit (seen in game code: node_turret_update). */
+        GREF(uint8_t, moby + MOBY_PENDING) = team | 1;
+        receive_object(object, TURRET_RAISED);
+        assert(GREF(int32_t, vars + TURRET_DEAD) == 0);
+        assert(GREF(uint8_t, moby + MOBY_STATE) == TURRET_RAISED);
+        assert(GREF(uint8_t, moby + MOBY_PENDING) == team);
+        assert(!(GREF(uint16_t, moby + MOBY_FLAGS) & FLAGS_HIDDEN));
+        assert(GREF(uint16_t, moby + MOBY_FLAGS) & FLAGS_TARGETABLE);
+        assert(GREF(gaddr, moby + MOBY_COLLISION) == model);
+        assert(GREF(uint16_t, head + MOBY_FLAGS) & FLAGS_HIDDEN);
+        leave_late_map();
+    }
+}
+
+/* Checks that a closed turret needs a reset only when both parts disappeared. */
+static void test_late_closed_turret(void) {
+    const gaddr object = late_object(kNodeTurret);
+    const gaddr moby = GREF(gaddr, object + OBJECT_MOBY);
+    const gaddr vars = GREF(gaddr, moby + MOBY_VARS);
+    const gaddr head = openrac_guest_static(MP_MOBY_BYTES);
+
+    /* A visible head is normal at rest (seen in game code: node_turret_update). */
+    GREF(gaddr, vars + TURRET_HEAD) = head;
+    GREF(uint8_t, moby + MOBY_STATE) = TURRET_CLOSED;
+    GREF(uint8_t, moby + MOBY_PENDING) = 1;
+    set_hidden(moby, 1);
+    receive_object(object, TURRET_CLOSED);
+    assert(GREF(uint16_t, moby + MOBY_FLAGS) & FLAGS_HIDDEN);
+    assert(GREF(uint8_t, moby + MOBY_PENDING) == 1);
+
+    /* The same state with neither part visible needs the closing animation again. */
+    set_hidden(head, 1);
+    receive_object(object, TURRET_CLOSED);
+    assert(!(GREF(uint16_t, moby + MOBY_FLAGS) & FLAGS_HIDDEN));
+    assert(GREF(uint8_t, moby + MOBY_PENDING) == 0);
+    leave_late_map();
+}
+
+/* Checks that a rejoin uses a turret's current life and the new map's local addresses. */
+static void test_late_turret_rejoin(void) {
+    const gaddr object = late_object(kNodeTurret);
+    const gaddr moby = GREF(gaddr, object + OBJECT_MOBY);
+    const gaddr vars = GREF(gaddr, moby + MOBY_VARS);
+
+    const unsigned health = 0x30; /* Hit points (seen in game code: node_turret_reset). */
+    uint8_t part[MP_LATE_PART] = {0};
+
+    receive_object(object, TURRET_DESTROYED);
+    assert(GREF(uint8_t, moby + MOBY_STATE) == TURRET_DESTROYED);
+
+    /* Keep the host's rebuilt turret for the next join. */
+    GREF(uint8_t, moby + MOBY_STATE) = TURRET_FIRING;
+    GREF(int32_t, vars + TURRET_DEAD) = 0;
+    GREF(float, vars + health) = 1.0f;
+    const size_t length = late_part(part);
+
+    leave_late_map();
+
+    /* The local capture left the site blocked. No target has arrived on this map yet. */
+    const gaddr rejoined = late_object(kNodeTurret);
+    const gaddr fresh = GREF(gaddr, rejoined + OBJECT_MOBY);
+    const gaddr local_vars = GREF(gaddr, fresh + MOBY_VARS);
+    const gaddr head = openrac_guest_static(MP_MOBY_BYTES);
+
+    GREF(uint8_t, fresh + MOBY_STATE) = TURRET_BLOCKED;
+    GREF(gaddr, local_vars + TURRET_HEAD) = head;
+    set_hidden(fresh, 1);
+    set_hidden(head, 1);
+    receive_part(part, length);
+    assert(fresh != moby && GREF(uint8_t, fresh + MOBY_STATE) == TURRET_RAISED);
+    assert(GREF(float, local_vars + health) == 1.0f);
+    assert(!(GREF(uint16_t, fresh + MOBY_FLAGS) & FLAGS_HIDDEN));
+
+    /* A repeat can restore visibility without interrupting the local aim or animation. */
+    set_hidden(fresh, 1);
+    GREF(gaddr, local_vars + TURRET_TARGET) = fresh;
+    GREF(uint8_t, fresh + MOBY_STATE) = TURRET_AIMING;
+    GREF(uint16_t, fresh + MOBY_STATE_TIME) = 1;
+    receive_object(rejoined, TURRET_FIRING);
+    assert(!(GREF(uint16_t, fresh + MOBY_FLAGS) & FLAGS_HIDDEN));
+    assert(GREF(gaddr, local_vars + TURRET_TARGET) == fresh);
+    assert(GREF(uint16_t, fresh + MOBY_STATE_TIME) == 1);
+    leave_late_map();
+}
+
+/* Checks that the base gun's linked parts get one destruction event across two snapshots. */
+static void test_late_gatling(void) {
+    /* Base gun (seen in game code: gatling_turret_update). */
+    const gaddr object = late_object(0x1AD6);
+
+    receive_object(object, GATLING_DESTROYED);
+    receive_object(object, GATLING_DESTROYED);
+    assert(event_count == 1 && events[0] == GATLING_EVENT_DESTROY);
+    leave_late_map();
+}
+
+/* Checks that a flag dropped at its carrier's position still releases the carrier. */
+static void test_late_flag_drop(void) {
+    const gaddr object = late_object(0x1C2F); /* Red flag (seen in game code: ctf_flag_update). */
+    const gaddr moby = GREF(gaddr, object + OBJECT_MOBY);
+    const gaddr vars = GREF(gaddr, moby + MOBY_VARS);
+    uint8_t part[MP_LATE_PART] = {0};
+
+    /* Only the joining console still has a carrier at this position. */
+    GREF(uint8_t, moby + MOBY_STATE) = FLAG_HOME;
+    GREF(int32_t, vars + FLAG_CARRIER) = -1;
+    const size_t length = late_part(part);
+
+    GREF(uint8_t, moby + MOBY_STATE) = FLAG_CARRIED;
+    GREF(int32_t, vars + FLAG_CARRIER) = 0;
+    receive_part(part, length);
+    assert(event_count == 1 && events[0] == FLAG_EVENT_DROP);
+    leave_late_map();
+}
+
+/* Checks that returning ammo keeps its collision and can run its visible state again. */
+static void test_late_ammo_respawn(void) {
+    const gaddr object = late_object(0x189C); /* Ammo (seen in game code: ammo_pickup_update_mp). */
+    const gaddr moby = GREF(gaddr, object + OBJECT_MOBY);
+
+    GREF(uint8_t, moby + MOBY_STATE) = AMMO_READY;
+    GREF(gaddr, moby + MOBY_COLLISION) = moby;
+    receive_object(object, AMMO_TAKEN);
+    assert(GREF(uint16_t, moby + MOBY_FLAGS) & FLAGS_HIDDEN);
+    GREF(uint8_t, moby + MOBY_PENDING) = 1;
+    receive_object(object, AMMO_READY);
+    assert(!(GREF(uint16_t, moby + MOBY_FLAGS) & FLAGS_HIDDEN));
+    assert(GREF(gaddr, moby + MOBY_COLLISION) == moby);
+    assert(!(GREF(uint8_t, moby + MOBY_PENDING) & 1));
+    leave_late_map();
+}
+
+/* Checks that the game's revive event precedes opening a crate taken on the first snapshot. */
+static void test_late_crate_respawn(void) {
+    const gaddr object = late_object(0x1ABA); /* Weapon crate (seen in game code: pickup_update). */
+    const gaddr moby = GREF(gaddr, object + OBJECT_MOBY);
+
+    GREF(uint8_t, moby + MOBY_STATE) = PICKUP_CLOSED;
+    receive_object(object, PICKUP_TAKEN);
+    assert(event_count == 1 && events[0] == PICKUP_EVENT_TAKE);
+    GREF(uint8_t, moby + MOBY_STATE) = PICKUP_TAKEN;
+    receive_object(object, 4); /* An open crate (seen in game code: pickup_event_handler). */
+    /* The take, revive and open events must all run in order. */
+    assert(event_count == 3 && events[1] == PICKUP_EVENT_REVIVE && events[2] == PICKUP_EVENT_OPEN);
+    leave_late_map();
 }
 
 /* Checks that a late joiner takes the host's health for an empty vehicle, including zero. */
@@ -6941,6 +7224,13 @@ int main(int argc, char** argv) {
     staging_edits();
     late_hero();
     late_scores();
+    test_late_turret_rebuild();
+    test_late_closed_turret();
+    test_late_turret_rejoin();
+    test_late_gatling();
+    test_late_flag_drop();
+    test_late_ammo_respawn();
+    test_late_crate_respawn();
     late_vehicle();
     migration();
     staging_host_left();
