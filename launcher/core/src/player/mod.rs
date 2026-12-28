@@ -20,7 +20,7 @@ mod vault;
 #[cfg(target_os = "android")]
 pub use system::platform::VAULT;
 
-pub use account::{Player, Request, View};
+pub use account::{Player, Request, Signers, View};
 pub use pipe::{GameSigner, REQUEST, SIGNER_ENV};
 
 pub type Result<T> = std::result::Result<T, String>;

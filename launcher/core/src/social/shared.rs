@@ -19,54 +19,90 @@ pub(crate) struct Shared {
     session: Mutex<Session>,
 }
 
-/// What only reads the copy, or asks the hub about something else.
-fn reads(command: &str) -> bool {
+/// These commands only use the current copy, including its frozen pages and queued game activity.
+pub(crate) fn local(command: &str) -> bool {
     matches!(
         command.split(' ').next().unwrap_or_default(),
         "social2"
             | "met2"
             | "activity2"
             | "index2"
-            | "rank2"
             | "buddies"
             | "blockKeys"
             | "ignored"
             | "clanSent"
             | "bulletin"
-            | "clanName"
-            | "clanId"
             | "clanInbox"
             | "clanInfo"
             | "challenges"
             | "members"
             | "invited"
             | "invitation"
-            | "lookup"
     )
 }
 
 impl Shared {
+    /// The game can ask for the saved ranking hub as soon as the account is ready.
+    pub(crate) fn prepare(&self, address: &str, file: &std::path::Path) {
+        if let Ok(mut session) = self.session.lock() {
+            if session.address.is_empty() {
+                session.address = address.to_owned();
+                session.file = file.to_owned();
+            }
+        }
+    }
+
+    /// The writer has the turn. Keep serving the last complete copy until the new one is ready.
+    fn update<T>(&self, mut copy: Session, change: impl FnOnce(&mut Session) -> Result<T>) -> Result<T> {
+        let previous = copy.names.clone();
+        let result = change(&mut copy)?;
+        let mut session = self.session.lock().map_err(|_| "Restart the launcher.")?;
+        if !previous.is_empty() && copy.names.is_empty() {
+            // Clearing history must leave names reported by the game during the update alone.
+            session.names.retain(|key, name| previous.get(key) != Some(name));
+        }
+        session.adopt(copy);
+        Ok(result)
+    }
+
     /// The launcher's own page: it waits for the hub.
     pub(crate) fn run(&self, hub: &Hub<'_>, d: &Device, file: &std::path::Path, request: &Request) -> Result<View> {
         const POISONED: &str = "Restart the launcher.";
         let _turn = self.turn.lock().map_err(|_| POISONED)?;
-        self.session.lock().map_err(|_| POISONED)?.run(hub, d, file, request)
+        let copy = {
+            let mut session = self.session.lock().map_err(|_| POISONED)?;
+            // Remember where to retry even if the first lookup fails.
+            session.select(hub, file);
+            session.fork()
+        };
+        self.update(copy, |copy| copy.run(hub, d, file, request))
     }
 
     /// Answers the game. None refuses the request without a reason.
     pub(crate) fn game(self: &Arc<Self>, device: &Weak<Device>, command: &str, game: OnlineGame) -> Option<String> {
-        let d = device.upgrade()?;
-        let turn = if reads(command) { None } else { Some(self.turn.lock().ok()?) };
-        let response = {
+        let response = if local(command) {
+            let d = device.upgrade()?;
             let mut session = self.session.lock().ok()?;
             session.playing = game;
-            session.game(&d, command).unwrap_or_else(|_| "refused".into())
-        };
-        drop(turn);
+            session.game(&d, command)
+        } else {
+            let read = matches!(command.split(' ').next()?, "rank2" | "clanName" | "clanId" | "lookup");
+            let _turn = if read { None } else { Some(self.turn.lock().ok()?) };
+            // Do not keep the signer's weak reference usable after a lock or a revocation.
+            let d = device.upgrade()?.as_ref().clone();
+            let mut copy = self.session.lock().ok()?.fork();
+            copy.playing = game;
+            if read {
+                copy.game(&d, command)
+            } else {
+                self.update(copy, |copy| copy.game(&d, command))
+            }
+        }
+        .unwrap_or_else(|_| "refused".into());
         if command == "social2 0 0" && self.stale() {
             let (shared, device) = (self.clone(), device.clone());
             std::thread::spawn(move || {
-                if let Some(d) = device.upgrade() {
+                if let Some(d) = device.upgrade().map(|key| key.as_ref().clone()) {
                     shared.renew(&d);
                 }
             });
@@ -93,19 +129,11 @@ impl Shared {
         if turn.is_some_and(|at| at.elapsed() < RENEW) {
             return;
         }
-        let Ok(mut copy) = self.session.lock().map(|session| session.fork()) else { return };
+        let Ok(copy) = self.session.lock().map(|session| session.fork()) else { return };
         let Ok((host, port)) = crate::multiplayer::endpoint(&copy.address) else { return };
         *turn = Some(Instant::now());
-        let (file, named) = (copy.file.clone(), !copy.names.is_empty());
-        if copy.run(&Hub { host: &host, port }, d, &file, &Request::poll()).is_err() {
-            return;
-        }
-        if let Ok(mut session) = self.session.lock() {
-            if named && copy.names.is_empty() {
-                session.names.clear();
-            }
-            session.adopt(copy);
-        }
+        let file = copy.file.clone();
+        let _ = self.update(copy, |copy| copy.run(&Hub::new(&host, port), d, &file, &Request::poll()));
     }
 }
 
@@ -174,7 +202,7 @@ mod tests {
                 let mut request = Request::poll();
                 request.action = action.into();
                 request.value = value.into();
-                shared.run(&Hub { host, port: 7177 }, &d, &file(), &request).map(drop)
+                shared.run(&Hub::new(host, 7177), &d, &file(), &request).map(drop)
             };
             let asks = |command: &str| shared.game(&Arc::downgrade(&d), command, OnlineGame::Rac3).unwrap();
             let target = || {
@@ -264,7 +292,7 @@ mod tests {
         let (d, file) = (Device::new("01".repeat(32)).unwrap(), dir.path().join("player.key"));
         let shared = Shared::default();
         assert!(!shared.stale(), "the launcher has not asked yet");
-        let first = Hub { host: "hub", port: 7177 };
+        let first = Hub::new("hub", 7177);
         with_peer(Box::new(|_| Err("The hub is offline.".into())), || {
             assert!(shared.run(&first, &d, &file, &Request::poll()).is_err());
         });
@@ -274,12 +302,54 @@ mod tests {
     }
 
     #[test]
+    fn the_first_index_read_uses_the_devices_saved_choice_for_this_home() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("player.key");
+        let device = Arc::new(Device::new("ab".repeat(32)).unwrap());
+        let path = crate::social::homes::path(&file, &device, "hub:7177");
+        let mut local = crate::social::Local::load(&path, &device).unwrap();
+        local.indexer = "rank:7177".into();
+        local.save(&path, &device).unwrap();
+        for (address, result) in [("hub:7177", "ok 1"), ("other:7177", "ok 0")] {
+            let shared = Arc::new(Shared::default());
+            shared.prepare(address, &file);
+            assert_eq!(shared.game(&Arc::downgrade(&device), "index2", OnlineGame::Rac3).unwrap(), result);
+        }
+    }
+
+    #[test]
+    fn foreground_refresh_serves_the_cached_index_and_preserves_new_activity() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("player.key");
+        let device = Arc::new(Device::new("ab".repeat(32)).unwrap());
+        let session = shared(9);
+        session.session.lock().unwrap().view.as_mut().unwrap().indexer = "hub:7177".into();
+        let reader = session.clone();
+        let weak = Arc::downgrade(&device);
+        let mut answer = hub(&device);
+        let peer = move |request: &str| {
+            assert!(reader.session.try_lock().is_ok());
+            let ask = |text| reader.game(&weak, text, OnlineGame::Rac3).unwrap();
+            assert_eq!(ask("index2"), "ok 1");
+            assert_eq!(ask("activity2 4c6f626279 0 0 0 0 0"), "ok ");
+            answer(request)
+        };
+        crate::saves::with_data_home(dir.path(), || {
+            with_peer(Box::new(peer), || {
+                session.run(&Hub::new("hub", 7177), &device, &file, &Request::poll()).unwrap();
+            });
+        });
+        assert!(session.session.lock().unwrap().activity.is_some());
+        assert_eq!(session.game(&Arc::downgrade(&device), "index2", OnlineGame::Rac3).unwrap(), "ok 0");
+    }
+
+    #[test]
     fn a_game_reads_while_the_copy_is_being_changed() {
         let d = Arc::new(Device::new("ab".repeat(32)).unwrap());
         let shared = shared(9);
         let _changing = shared.turn.lock().unwrap();
         let answer = shared.game(&Arc::downgrade(&d), "buddies", OnlineGame::Rac3).unwrap();
         assert_eq!(answer, "ok ");
-        assert!(!reads("change2 invite 426f62 0") && !reads("disband 3") && reads("social2 0 0"));
+        assert!(!local("change2 invite 426f62 0") && !local("disband 3") && local("social2 0 0"));
     }
 }

@@ -168,7 +168,7 @@ mod tests {
         );
         let mut player = Player::default();
         player.local(device);
-        let hub = Hub { host: "hub.openrac.dev", port: 1 };
+        let hub = Hub::new("hub.openrac.dev", 1);
         let calls = std::rc::Rc::new(std::cell::Cell::new(0));
         let signed = calls.clone();
         with_peer(
@@ -268,7 +268,7 @@ mod tests {
         let id = device.id();
         let mut player = Player::default();
         player.local(device);
-        let hub = Hub { host: "hub.openrac.dev", port: 7177 };
+        let hub = Hub::new("hub.openrac.dev", 7177);
         with_peer(
             Box::new(move |request| {
                 if request == format!("status:{root}") {

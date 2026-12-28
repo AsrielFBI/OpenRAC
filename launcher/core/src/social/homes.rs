@@ -127,7 +127,7 @@ pub(super) fn fetch(
     }
     for address in homes.iter().skip(1) {
         let (host, port) = crate::multiplayer::endpoint(address)?;
-        let mirror = Hub { host: &host, port };
+        let mirror = Hub::new(&host, port);
         if let Ok(blob) = mirror
             .ask(&format!("home:copy:{}/{}", info.hub, info.root), "")
             .and_then(|s| replica(&s, address, info, roster))

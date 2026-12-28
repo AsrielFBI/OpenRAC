@@ -4,6 +4,7 @@
 use super::account::now;
 use super::Device;
 use crate::online::OnlineGame;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Instant;
 
@@ -21,7 +22,8 @@ pub struct GameSigner {
     replace: bool,
     last_game: Option<String>,
     prompt: Option<Prompt>,
-    visibility: Option<Box<dyn Fn(bool) + Send>>,
+    visibility: Option<Arc<dyn Fn(bool) + Send + Sync>>,
+    busy: Arc<AtomicBool>,
     approved: Arc<Mutex<Option<(String, Instant)>>>,
 }
 
@@ -37,6 +39,7 @@ impl GameSigner {
             last_game: None,
             prompt: None,
             visibility: None,
+            busy: Arc::default(),
             approved: Arc::default(),
         }
     }
@@ -54,9 +57,44 @@ impl GameSigner {
     }
 
     /// Apply the same presence preference to chat integrations after an in-game change.
-    pub fn with_visibility(mut self, apply: impl Fn(bool) + Send + 'static) -> Self {
-        self.visibility = Some(Box::new(apply));
+    pub fn with_visibility(mut self, apply: impl Fn(bool) + Send + Sync + 'static) -> Self {
+        self.visibility = Some(Arc::new(apply));
         self
+    }
+
+    /// A timed-out social request can still be at the hub when the game needs a login proof.
+    /// Only social replies carry tickets. Keep one remote request in flight and sign locally.
+    pub(crate) fn dispatch(&mut self, line: &str, reply: impl FnOnce(String) + Send + 'static) {
+        let Some((ticket, command)) = social_request(line) else {
+            return reply(self.answer(line));
+        };
+        if crate::social::local(command) {
+            return reply(self.answer(line));
+        }
+        if self.busy.swap(true, Ordering::AcqRel) {
+            return reply(format!("social {ticket} refused"));
+        }
+        let answer = self.social_reply(ticket, command);
+        let busy = self.busy.clone();
+        std::thread::spawn(move || {
+            let response = answer();
+            busy.store(false, Ordering::Release);
+            reply(response);
+        });
+    }
+
+    fn social_reply(&self, ticket: u32, command: &str) -> impl FnOnce() -> String + Send + 'static {
+        let (device, social, game) = (self.device.clone(), self.social.clone(), self.game);
+        let (visibility, command) = (self.visibility.clone(), command.to_owned());
+        move || {
+            let response = social.game(&device, &command, game).unwrap_or_else(|| "refused".into());
+            if command.starts_with("change2 visible ") && device.strong_count() != 0 {
+                if let Some(update) = visibility {
+                    update(social.visible() && response.starts_with("ok "));
+                }
+            }
+            format!("social {ticket} {response}")
+        }
     }
 
     pub fn answer(&mut self, line: &str) -> String {
@@ -64,8 +102,12 @@ impl GameSigner {
     }
 
     fn try_answer(&mut self, line: &str) -> Option<String> {
-        let device = self.device.upgrade()?;
         let (role, challenge) = line.strip_prefix(REQUEST)?.split_once(' ')?;
+        if role == "SOCIAL" {
+            let (ticket, command) = social_request(line)?;
+            return Some(self.social_reply(ticket, command)());
+        }
+        let device = self.device.upgrade()?;
         // Only a fixed-size cosmetic record can cross this pipe. The device never exports the key.
         // Only Up Your Arsenal has one.
         if role == "CAREER" && self.game == OnlineGame::Rac3 && !self.vault.as_os_str().is_empty() {
@@ -74,23 +116,6 @@ impl GameSigner {
                 std::fs::write(device.career_path(&self.vault).with_extension("pending"), []).ok()?;
             }
             return Some(reply);
-        }
-        if role == "SOCIAL" {
-            let (ticket, command) = challenge.split_once(' ')?;
-            let ticket = ticket.parse::<u32>().ok()?;
-            if command.len() > 1200 || !command.bytes().all(|b| b == b' ' || b.is_ascii_alphanumeric()) {
-                return None;
-            }
-            // A late response on the shared pipe cannot answer the next
-            // request, including an unrelated login challenge.
-            let response = self.social.game(&self.device, command, self.game)?;
-            if command.starts_with("change2 visible ") {
-                let visible = self.social.visible() && response.starts_with("ok ");
-                if let Some(update) = &self.visibility {
-                    update(visible);
-                }
-            }
-            return Some(format!("social {ticket} {response}"));
         }
         if role == "CONFLICT" && challenge == "GAME" {
             let peer = self.last_game.take()?;
@@ -144,7 +169,9 @@ impl GameSigner {
                         let mut line = String::new();
                         let mut reader = BufReader::new((&stream).take(1280));
                         if reader.read_line(&mut line).is_ok() && line.ends_with('\n') {
-                            let _ = writeln!(stream, "{}", self.answer(line.trim_end()));
+                            self.dispatch(line.trim_end(), move |answer| {
+                                let _ = writeln!(stream, "{answer}");
+                            });
                         }
                     }
                     Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
@@ -157,4 +184,12 @@ impl GameSigner {
         });
         Ok(path)
     }
+}
+
+fn social_request(line: &str) -> Option<(u32, &str)> {
+    let (ticket, command) = line.strip_prefix(REQUEST)?.strip_prefix("SOCIAL ")?.split_once(' ')?;
+    if command.len() > 1200 || !command.bytes().all(|b| b == b' ' || b.is_ascii_alphanumeric()) {
+        return None;
+    }
+    Some((ticket.parse().ok()?, command))
 }

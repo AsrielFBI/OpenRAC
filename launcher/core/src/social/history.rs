@@ -427,7 +427,7 @@ mod tests {
         };
         let mut asked = Default::default();
         crate::player::hub::with_peer(Box::new(peer), || {
-            find_names(&Hub { host: "hub", port: 1 }, &mut lists, &mut asked);
+            find_names(&Hub::new("hub", 1), &mut lists, &mut asked);
         });
         assert_eq!(listed(&lists), "Sam Tom Bob Nick Eve");
         assert_eq!(asked.len(), 1);

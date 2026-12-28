@@ -6,7 +6,11 @@ use crate::online::OnlineGame;
 
 pub(super) fn check(address: &str, d: &Device) -> Result<u64> {
     let (host, port) = endpoint(address)?;
-    let info = lookup(&Hub { host: &host, port }, &d.root)?;
+    time(&Hub::new(&host, port), d)
+}
+
+fn time(hub: &Hub<'_>, d: &Device) -> Result<u64> {
+    let info = lookup(hub, &d.root)?;
     if info.features & 2 == 0 || info.id == 0 {
         return Err("Choose a ranking hub that knows this player key.".into());
     }
@@ -35,8 +39,9 @@ pub(super) fn rank(address: &str, d: &Device, fields: &str, game: OnlineGame) ->
     let (host, port) = endpoint(address)?;
     // Hubs from before Deadlocked know one ladder and no name for it.
     let named = if game == OnlineGame::Rac3 { fields.into() } else { format!("{fields} {}", game.id()) };
-    let command = profile::command(d, "rank", check(address, d)?, &named)?;
-    let reply = Hub { host: &host, port }.ask(&format!("home:{command}"), "")?;
+    let hub = Hub::new(&host, port);
+    let command = profile::command(d, "rank", time(&hub, d)?, &named)?;
+    let reply = hub.ask(&format!("home:{command}"), "")?;
     let bytes = hex::decode(&reply).map_err(|_| INVALID)?;
     if !valid(&bytes, op, count as usize) {
         return Err(INVALID.into());
@@ -77,10 +82,10 @@ fn valid(mut data: &[u8], op: u32, limit: usize) -> bool {
 }
 
 pub(super) fn replay(address: &str, d: &Device) -> Result<String> {
-    let now = check(address, d)?;
-    let at = std::time::Instant::now();
     let (host, port) = endpoint(address)?;
-    let hub = Hub { host: &host, port };
+    let hub = Hub::new(&host, port);
+    let now = time(&hub, d)?;
+    let at = std::time::Instant::now();
     let (mut stored, mut duplicate, mut refused) = (0, 0, 0);
     for file in history::files() {
         let Some(bytes) = history::receipt(&file) else {

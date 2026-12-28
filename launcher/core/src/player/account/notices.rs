@@ -143,7 +143,7 @@ mod tests {
             let id = d.id();
             let mut player = Player::default();
             player.local(d);
-            let hub = Hub { host: "home", port: 1 };
+            let hub = Hub::new("home", 1);
             player.hub = "home:1".into();
             player.observe(&hub, &file, false);
             if locked {

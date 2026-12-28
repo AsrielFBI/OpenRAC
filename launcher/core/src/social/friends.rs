@@ -169,7 +169,7 @@ mod tests {
 
     #[test]
     fn an_invitation_names_the_game_only_when_it_is_not_the_first() {
-        let hub = Hub { host: "hub", port: 7177 };
+        let hub = Hub::new("hub", 7177);
         let root = "02".repeat(32);
         let place = |extra: &str| {
             let sent = payload(&hub, "join", &root, extra, 100)?;

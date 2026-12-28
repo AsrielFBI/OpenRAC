@@ -121,7 +121,7 @@ mod tests {
                     }
                 }),
                 || {
-                    let hub = Hub { host: "home", port: 1 };
+                    let hub = Hub::new("home", 1);
                     for _ in 0..2 {
                         player.refresh(&hub, &file).unwrap();
                         assert!(player.view.queued);

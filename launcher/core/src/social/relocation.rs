@@ -39,7 +39,7 @@ pub(crate) fn features(hub: &Hub<'_>) -> Result<(String, u64)> {
 
 fn publish(address: &str, d: &Device, record: &str) -> Result<()> {
     let (host, port) = endpoint(address)?;
-    let hub = Hub { host: &host, port };
+    let hub = Hub::new(&host, port);
     features(&hub)?;
     if hub.ask(&format!("home:publish:{}~{record}", d.start_record()), "")? != "ok" {
         return Err(INVALID.into());
@@ -141,10 +141,9 @@ struct Visit {
     activity: BTreeMap<String, details::Activity>,
 }
 
-fn visit(address: &str, d: &Device, keys: &[String], local: &mut Local, roster: &mut Roster) -> Result<()> {
-    let (host, port) = endpoint(address)?;
-    let hub = Hub { host: &host, port };
-    let (authority, time) = features(&hub)?;
+fn visit(hub: &Hub<'_>, d: &Device, keys: &[String], local: &mut Local, roster: &mut Roster) -> Result<()> {
+    let address = crate::multiplayer::address(hub.host, hub.port);
+    let (authority, time) = features(hub)?;
     if time > 999_999_999_999 {
         return Err(INVALID.into());
     }
@@ -189,14 +188,17 @@ pub(super) fn discover(
     }
     if !keys.is_empty() && info.features & 4 != 0 {
         if req.action == "discover" {
-            let address = normalize(&req.value)?;
+            let (host, port) = endpoint(&req.value)?;
+            let hub = Hub::new(&host, port);
             for group in keys.chunks(20) {
-                visit(&address, d, group, local, roster)?;
+                visit(&hub, d, group, local, roster)?;
             }
         } else if due {
             for address in local.homes.clone() {
+                let (host, port) = endpoint(&address)?;
+                let hub = Hub::new(&host, port);
                 for group in keys.chunks(20) {
-                    let _ = visit(&address, d, group, local, roster);
+                    let _ = visit(&hub, d, group, local, roster);
                 }
             }
         }
@@ -289,7 +291,7 @@ fn a_move_reissues_the_local_ciphertext_at_a_higher_version() {
         let mut req = Request::default();
         req.value = "old:1".into();
         req.password = words.to_string();
-        let hub = Hub { host: "new", port: 2 };
+        let hub = Hub::new("new", 2);
         assert!(transfer(&hub, &d, &file, "new:2", &req).is_err());
         req.extra = "extra".into();
         assert!(transfer(&hub, &d, &file, "new:2", &req).unwrap().contains("missed"));

@@ -26,7 +26,7 @@ use profile::INVALID;
 
 pub(crate) use backup::recover;
 pub(crate) use relocation::features;
-pub(crate) use shared::Shared;
+pub(crate) use shared::{local, Shared};
 
 pub(crate) fn account_id(hub: &Hub<'_>, root: &str) -> Result<u32> {
     Ok(lookup(hub, root)?.id)
@@ -183,6 +183,7 @@ struct Session {
 
 /// The game server the player asked for last. The game reads it, shows the server's rules and goes
 /// there.
+#[derive(Clone)]
 struct Target {
     /// One more at each opening, so the game follows each once, the same invitation twice too.
     serial: u64,
@@ -218,6 +219,7 @@ impl Session {
             roster: self.roster.clone(),
             address: self.address.clone(),
             last: self.last,
+            pending: self.pending.clone(),
             ..Self::default()
         }
     }
@@ -229,6 +231,7 @@ impl Session {
         self.view = renewed.view;
         self.roster = renewed.roster;
         self.last = renewed.last;
+        self.pending = renewed.pending;
     }
 
     /// The first serial is the time, so one a launcher gave before it was started again is not
@@ -238,17 +241,16 @@ impl Session {
         self.pending = Some(Target { serial, address, code, game, at: Instant::now() });
     }
 
-    fn run(&mut self, hub: &Hub<'_>, d: &Device, file: &Path, req: &Request) -> Result<View> {
+    fn select(&mut self, hub: &Hub<'_>, file: &Path) {
         let address = crate::multiplayer::address(hub.host, hub.port);
         if self.address != address {
-            *self = Self {
-                address: address.clone(),
-                pending: self.pending.take(),
-                playing: self.playing,
-                ..Self::default()
-            };
+            *self = Self { address, pending: self.pending.take(), playing: self.playing, ..Self::default() };
         }
         self.file = file.to_owned();
+    }
+
+    fn run(&mut self, hub: &Hub<'_>, d: &Device, file: &Path, req: &Request) -> Result<View> {
+        let address = self.address.clone();
         let moved =
             if req.action == "move" { relocation::transfer(hub, d, file, &address, req)? } else { String::new() };
         let info = lookup(hub, &d.root)?;
@@ -444,10 +446,17 @@ impl Session {
             return Err(INVALID.into());
         }
         let (host, port) = crate::multiplayer::endpoint(&self.address)?;
-        let hub = Hub { host: &host, port };
+        let hub = Hub::new(&host, port);
         let (op, value) = request.split_once(' ').unwrap_or((request, ""));
         if op == "index2" || op == "rank2" {
-            let address = &self.view.as_ref().ok_or(INVALID)?.indexer;
+            // The game chooses its ladder once, sometimes before the first poll has finished.
+            let saved;
+            let address = if let Some(view) = &self.view {
+                &view.indexer
+            } else {
+                saved = Local::load(&homes::path(&self.file, d, &self.address), d)?;
+                &saved.indexer
+            };
             if op == "index2" {
                 return Ok(format!("ok {}", u8::from(!address.is_empty())));
             }

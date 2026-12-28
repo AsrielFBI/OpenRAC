@@ -288,7 +288,7 @@ mod tests {
         crate::player::hub::with_peer(Box::new(peer), || {
             let dir = tempfile::tempdir().unwrap();
             let vault = dir.path().join("player.key");
-            let hub = Hub { host: "home", port: 1 };
+            let hub = Hub::new("home", 1);
             let mut request = Request::default();
             request.value = root.into();
             request.passphrase = "a private new device passphrase".into();

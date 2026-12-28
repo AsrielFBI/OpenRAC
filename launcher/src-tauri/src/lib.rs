@@ -43,6 +43,7 @@ pub(crate) struct AppState {
     config_file: Option<PathBuf>,
     jobs: Jobs,
     player: Arc<Mutex<openrac_launcher_core::player::Player>>,
+    signers: openrac_launcher_core::player::Signers,
     /// Discord's presence (core discord.rs), shared by the commands that change it.
     discord: openrac_launcher_core::discord::Presence,
     visible: AtomicBool,
@@ -533,7 +534,7 @@ async fn run_action(
     };
     let signer = if let Some(game) = online {
         let handle = app.clone();
-        state.player.lock().unwrap().signer(&config.multiplayer_key).map(|signer| {
+        state.signers.signer(&config.multiplayer_key).map(|signer| {
             signer.with_game(game).with_visibility(move |on| social_visibility(&handle.state::<AppState>(), on))
         })
     } else {
@@ -2420,35 +2421,38 @@ async fn multiplayer_server_test(host: String, port: u32) -> Result<(), String> 
 /// Private launcher dialog only. Do not log the request, reply or parsing details.
 #[tauri::command]
 async fn player_account(
+    app: AppHandle,
     state: State<'_, AppState>,
     request: openrac_launcher_core::player::Request,
 ) -> Result<openrac_launcher_core::player::View, String> {
     let file = state.config_file.as_deref().ok_or("No launcher folder.")?.with_file_name("player.key");
     let config = state.config.lock().unwrap().clone();
     let player = state.player.clone();
-    let (view, visibility) = tauri::async_runtime::spawn_blocking(move || {
-        let mut player = player.lock().map_err(|_| "Restart the launcher to unlock your player key.")?;
+    let (ready, mut view) = tauri::async_runtime::channel(1);
+    tauri::async_runtime::spawn_blocking(move || {
         let host = config.multiplayer_server_host.trim();
         let port = config.multiplayer_server_port;
-        let poll = request.refresh_social();
-        let view = player.run(&file, host, port, request)?;
-        let visibility = if !player.unlocked() {
-            Some(!file.exists())
-        } else if poll {
-            // Older or unavailable homes must not prevent a local unlock.
-            let result = player.social(&file, host, port, openrac_launcher_core::social::Request::poll());
-            Some(result.is_ok_and(|view| view.visible()))
-        } else {
-            None
+        let state = app.state::<AppState>();
+        let mut player = match player.try_lock() {
+            Ok(player) => player,
+            Err(std::sync::TryLockError::WouldBlock) => {
+                if let Some(view) = state.signers.cached_state(host, port, &request) {
+                    let _ = ready.try_send(Ok(view));
+                    return;
+                }
+                let Ok(player) = player.lock() else { return };
+                player
+            }
+            Err(_) => return,
         };
-        Ok::<_, String>((view, visibility))
-    })
-    .await
-    .map_err(|_| "Unable to open the player key.".to_owned())??;
-    if let Some(visible) = visibility {
-        social_visibility(&state, visible);
-    }
-    Ok(view)
+        let visibility = player.account(&file, host, port, request, |result| {
+            let _ = ready.try_send(result);
+        });
+        if let Some(visible) = visibility {
+            social_visibility(&state, visible);
+        }
+    });
+    view.recv().await.ok_or("Restart the launcher to unlock your player key.")?
 }
 
 fn social_visibility(state: &AppState, visible: bool) {
@@ -4150,11 +4154,13 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     tidy_set_ups(&config);
     let modset_link = Arc::new(Mutex::new(None));
     listen_for_links(app, &modset_link);
+    let player = openrac_launcher_core::player::Player::default();
     app.manage(AppState {
         config: Mutex::new(config),
         config_file,
         jobs: Jobs::default(),
-        player: Arc::default(),
+        signers: player.signers(),
+        player: Arc::new(Mutex::new(player)),
         visible: AtomicBool::new(visible),
         discord,
         bundled,

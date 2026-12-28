@@ -8,7 +8,7 @@ mod recovery_tests;
 mod website;
 
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, Weak};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
@@ -90,8 +90,49 @@ pub struct Player {
     active: Option<Arc<Device>>,
     vault: std::path::PathBuf,
     social: Arc<crate::social::Shared>,
+    signers: Signers,
     view: View,
     hub: String,
+}
+
+/// Starting a game must not queue behind an account command or a social refresh. This handle
+/// neither keeps a key unlocked nor holds its lock while a game is signing.
+#[derive(Clone, Default)]
+pub struct Signers(Arc<Mutex<Current>>);
+
+#[derive(Default)]
+struct Current {
+    device: Weak<Device>,
+    social: Weak<crate::social::Shared>,
+    vault: std::path::PathBuf,
+    hub: String,
+    view: View,
+}
+
+impl Signers {
+    /// Play Online asks for local state before starting a game. Only the active device on the
+    /// selected hub can answer from this copy while a launcher command is at the network.
+    pub fn cached_state(&self, host: &str, port: u16, request: &Request) -> Option<View> {
+        if request.action != "state" {
+            return None;
+        }
+        let current = self.0.lock().ok()?;
+        current.device.upgrade()?;
+        if current.hub != crate::multiplayer::address(host, port) {
+            return None;
+        }
+        Some(current.view.clone())
+    }
+
+    pub fn signer(&self, install: &str) -> Option<super::GameSigner> {
+        let mut current = self.0.lock().ok()?;
+        current.device.upgrade()?;
+        let social = current.social.upgrade()?;
+        let replace = std::mem::take(&mut current.view.replace);
+        let mut signer = super::GameSigner::new(current.device.clone(), install, replace, social);
+        signer.vault = current.vault.clone();
+        Some(signer)
+    }
 }
 
 fn name_hex(name: &str) -> Result<String> {
@@ -192,7 +233,6 @@ impl Player {
         if current.state == "active" {
             self.retry(hub, file, &mut current)?;
         }
-        current.replace = self.view.replace;
         self.view = current;
         if self.view.state == "revoked" {
             self.observe(hub, file, false);
@@ -201,13 +241,28 @@ impl Player {
         Ok(())
     }
 
+    pub fn signers(&self) -> Signers {
+        self.signers.clone()
+    }
+
+    fn publish(&mut self) {
+        if self.active.is_some() {
+            self.social.prepare(&self.hub, &self.vault);
+        }
+        let mut current = self.signers.0.lock().unwrap();
+        let device = self.active.as_ref().map(Arc::downgrade).unwrap_or_default();
+        self.view.replace = current.device.ptr_eq(&device) && current.view.replace;
+        current.device = device;
+        current.social = Arc::downgrade(&self.social);
+        current.vault.clone_from(&self.vault);
+        current.hub.clone_from(&self.hub);
+        current.view.clone_from(&self.view);
+    }
+
     /// A key is usable only after the word check, recovery, or an existing device's approval.
     pub fn signer(&mut self, install: &str) -> Option<super::GameSigner> {
-        let device = Arc::downgrade(self.active.as_ref()?);
-        let replace = std::mem::take(&mut self.view.replace);
-        let mut signer = super::GameSigner::new(device, install, replace, self.social.clone());
-        signer.vault = self.vault.clone();
-        Some(signer)
+        self.publish();
+        self.signers.signer(install)
     }
 
     /// Only the launcher can begin recovery or reveal a list key. The game has
@@ -219,18 +274,23 @@ impl Player {
         port: u16,
         request: crate::social::Request,
     ) -> Result<crate::social::View> {
-        let hub = Hub { host, port };
+        self.social_on(file, Hub::new(host, port), request)
+    }
+
+    fn social_on(&mut self, file: &Path, hub: Hub<'_>, request: crate::social::Request) -> Result<crate::social::View> {
         if matches!(request.action.as_str(), "password" | "prepare" | "submit" | "complete" | "discard") {
             let (result, replacement) = crate::social::recover(&hub, file, &request)?;
             if let Some(device) = replacement {
                 self.local(device);
-                self.hub = crate::multiplayer::address(host, port);
+                self.vault = file.to_owned();
+                self.hub = crate::multiplayer::address(hub.host, hub.port);
                 self.sync(&hub, file);
                 self.observe(&hub, file, false);
+                self.publish();
             }
             return Ok(result);
         }
-        if self.hub != crate::multiplayer::address(host, port) {
+        if self.hub != crate::multiplayer::address(hub.host, hub.port) {
             return Err("Refresh your player key on the selected hub first.".into());
         }
         let device = self.device()?;
@@ -242,6 +302,7 @@ impl Player {
         } else if request.action == "poll" {
             self.sync(&hub, file);
         }
+        self.publish();
         result
     }
 
@@ -249,11 +310,38 @@ impl Player {
         self.active.is_some()
     }
 
+    /// Deliver the account before doing social work. The same worker keeps the hub connection
+    /// and orders the poll with later changes of account, hub or visibility.
+    pub fn account(
+        &mut self,
+        file: &Path,
+        host: &str,
+        port: u16,
+        request: Request,
+        ready: impl FnOnce(Result<View>),
+    ) -> Option<bool> {
+        let hub = Hub::new(host, port);
+        let poll = request.refresh_social();
+        let result = self.run_on(file, hub.clone(), request);
+        let success = result.is_ok();
+        ready(result);
+        if !success {
+            return None;
+        }
+        if !self.unlocked() {
+            return Some(!file.exists());
+        }
+        poll.then(|| self.social_on(file, hub, crate::social::Request::poll()).is_ok_and(|v| v.visible()))
+    }
+
     /// All hub work is called on a blocking worker. Never include the request in diagnostics.
-    pub fn run(&mut self, file: &Path, host: &str, port: u16, mut request: Request) -> Result<View> {
+    pub fn run(&mut self, file: &Path, host: &str, port: u16, request: Request) -> Result<View> {
+        self.run_on(file, Hub::new(host, port), request)
+    }
+
+    fn run_on(&mut self, file: &Path, hub: Hub<'_>, mut request: Request) -> Result<View> {
         self.vault = file.to_owned();
-        let hub = Hub { host, port };
-        let address = crate::multiplayer::address(host, port);
+        let address = crate::multiplayer::address(hub.host, hub.port);
         let action = request.action.as_str();
         let value = request.value.as_str();
         if self.view.state.is_empty() {
@@ -390,7 +478,7 @@ impl Player {
                 self.activate(device, file, &request.passphrase)?;
                 self.view = current;
             }
-            "replace" if !cfg!(target_os = "android") => self.view.replace = value == "yes",
+            "replace" if !cfg!(target_os = "android") => self.signers.0.lock().unwrap().view.replace = value == "yes",
             "link" | "revoke" | "delete" | "claim" | "migrate" | "cancel" => {
                 if !request.device.is_empty() && request.device != self.device()?.id() {
                     return Err("Your player key changed. Open the link again.".into());
@@ -487,6 +575,7 @@ impl Player {
         }
         self.view.storage = super::system::label();
         self.view.remembered = super::system::saved(file);
+        self.publish();
         Ok(self.view.clone())
     }
 
@@ -531,6 +620,50 @@ mod tests {
             now()
         );
         format!("openrac-sign GAME {body}:{}", signed(server, &body))
+    }
+
+    #[test]
+    fn the_account_and_game_login_are_ready_while_the_home_is_still_answering() {
+        use std::cell::Cell;
+        use std::rc::Rc;
+        use std::sync::mpsc;
+        use std::time::Duration;
+
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("player.key");
+        let mut player = Player::default();
+        let device = Device::new("aa".repeat(32)).unwrap();
+        let status = format!("ok:1:4e69636b:{}:0:0:0", device.id());
+        player.local(device);
+        let signers = player.signers();
+        let shown = Rc::new(Cell::new(false));
+        let ready = shown.clone();
+        let (tx, rx) = mpsc::channel();
+        let peer = move |request: &str| {
+            if request.starts_with("status:") {
+                return Ok(status.clone());
+            }
+            assert!(request.starts_with("home:lookup:") && shown.get());
+            let state = serde_json::from_str(r#"{"action":"state"}"#).unwrap();
+            assert_eq!(signers.cached_state("hub", 7177, &state).unwrap().name, "Nick");
+            assert!(signers.cached_state("other", 7177, &state).is_none());
+            let mut signer = signers.signer(&"11".repeat(16)).unwrap();
+            // A remote command is waiting for the writer's turn. Its eventual refusal has a ticket.
+            let reply = tx.clone();
+            signer.dispatch("openrac-sign SOCIAL 7 change2 invalid", move |s| reply.send(s).unwrap());
+            let server = ed25519_dalek::SigningKey::from_bytes(&[3; 32]);
+            assert_eq!(signer.answer(&game_request(&server)).split(':').nth(3), Some("0"));
+            Err(OFFLINE.into())
+        };
+        super::super::hub::with_peer(Box::new(peer), || {
+            let request = serde_json::from_str(r#"{"action":"refresh"}"#).unwrap();
+            let visibility = player.account(&file, "hub", 7177, request, |view| {
+                assert_eq!(view.unwrap().name, "Nick");
+                ready.set(true);
+            });
+            assert_eq!(visibility, Some(false));
+            assert_eq!(rx.recv_timeout(Duration::from_secs(2)).unwrap(), "social 7 refused");
+        });
     }
 
     #[test]
