@@ -18,12 +18,14 @@
 #include <utility>
 #include <vector>
 
+#include "game/common/debug/online_settings.h"
 #include "mpui/front/chrome.h"
 #include "mpui/front/front.h"
 #include "mpui/front/keys.h"
 #include "mpui/front/look.h"
 #include "mpui/front/theme.h"
 #include "mpui/words.h"
+#include "openrac/mp_front_settings.h"
 #include "tests/check.h"
 
 namespace {
@@ -590,8 +592,11 @@ struct Session {
     }
 
     // Presses and lets go of the pointer at `place`.
-    void click(Point place) {
+    void click(Point place, Device device = Device::PLAYSTATION) {
         Input input;
+
+        input.device = device;
+        input.touch = device == Device::TOUCH;
 
         input.has_pointer = input.pointer_moved = true;
         input.pointer = place;
@@ -2471,13 +2476,16 @@ void test_the_selection_covers_nothing() {
                 session.press(press);
                 settle(session);
 
-                if (!clear_of_the_marks(session.canvas)) {
+                // In staging R1 opens Quick Chat above the room's names and icons.
+                const bool quick = session.front.popup_open() && session.canvas.shows("QUICK CHAT");
+                const auto title = quick ? "QUICK CHAT" : "";
+                if (!clear_of_the_marks(session.canvas, title)) {
                     std::printf(
                         "the selection covers something: screen %d, width %.0f\n", screen, width
                     );
                 }
 
-                CHECK(clear_of_the_marks(session.canvas));
+                CHECK(clear_of_the_marks(session.canvas, title));
             }
         }
     }
@@ -3403,8 +3411,264 @@ void test_the_coop_campaign() {
     CHECK(session.front.screen() == OPENRAC_FRONT_COOP);
 }
 
+// ---- Settings ----
+
+namespace menu = openrac::frontend::menu;
+namespace overlay = openrac::frontend::debug_overlay;
+
+// Supplies the catalog with a long choice and a slider whose range starts above zero.
+overlay::OnlineValue sample_value(menu::Id id, int part) {
+    const auto kind = menu::entry(id).kind;
+    overlay::OnlineValue value;
+
+    // Use the same disabled switch in both looks.
+    value.enabled = id != menu::Id::VSync;
+    value.value = "By label (Nintendo pads)";
+
+    // Each stick has three percentages followed by two switches.
+    if (kind == menu::Kind::Slider || (kind == menu::Kind::Panel && part < 3)) {
+        value.minimum = 80;
+        value.maximum = 120;
+        value.step = 5;
+        value.current = 100;
+    }
+
+    return value;
+}
+
+// The controller shortcut returns to its own room. The pause menu owns Back during a match.
+void test_settings_leave_the_room_alone() {
+    Session session;
+    auto& state = session.world.state;
+    state.stage = OPENRAC_FRONT_STAGE_ROOM;
+    settle(session);
+    session.press(PRESS_SQUARE);
+    CHECK(session.front.screen() == OPENRAC_FRONT_SETTINGS);
+    session.press(PRESS_BACK);
+    CHECK(session.front.screen() == OPENRAC_FRONT_STAGING);
+    CHECK(!session.front.popup_open());
+    CHECK(session.find(OPENRAC_FRONT_DO_LEAVE_GAME).kind == 0);
+    session.press(PRESS_R1);
+    CHECK(session.front.popup_open() && session.canvas.shows("QUICK CHAT"));
+    state.stage = OPENRAC_FRONT_STAGE_PAUSE;
+    settle(session);
+    CHECK(session.front.screen() == OPENRAC_FRONT_SETTINGS);
+    session.drop();
+    session.press(PRESS_BACK);
+    CHECK(session.front.screen() == OPENRAC_FRONT_CLOSED);
+    CHECK(session.find(OPENRAC_FRONT_DO_LEAVE_ONLINE).kind == 0);
+}
+
+// Reads the whole paragraph back from its wrapped lines. Every line has a shadow.
+bool shows_help(const Recorder& canvas, std::string_view help) {
+    // A tab name can also be the first word of the paragraph. Read from its end.
+    for (auto it = canvas.lines.rbegin(); it != canvas.lines.rend() && !help.empty(); ++it) {
+        // Labels and values have their own clip.
+        if (!it->clip && !it->text.empty() && help.ends_with(it->text)) {
+            help.remove_suffix(it->text.size());
+
+            // The space at a line break takes no room.
+            if (help.ends_with(' ')) {
+                help.remove_suffix(1);
+            }
+        }
+    }
+
+    return help.empty();
+}
+
+// Walks every catalog tab and row, including those normally hidden by a device or another option.
+void check_settings(float width) {
+    Session session(width);
+    auto& state = session.world.state;
+    overlay::OnlineSettings settings;
+    const int first = state.setting_page_count;
+    settings.fill(state, menu::kEverywhere, sample_value);
+    session.frame();
+    // F opens the page and E moves to the next tab.
+    session.press(key_press(0x09));
+    CHECK(session.front.screen() == OPENRAC_FRONT_SETTINGS);
+
+    for (int page = 0; page < first; ++page) {
+        session.press(key_press(0x08));
+    }
+
+    int page = first;
+
+    for (int i = 0; i < state.setting_count; ++i) {
+        const auto& row = state.settings[i];
+
+        // The list skips headings and starts each tab on its first setting.
+        if (row.page < first || row.kind == OPENRAC_FRONT_OPTION_HEADING) {
+            continue;
+        }
+
+        if (row.page != page) {
+            session.press(PRESS_R1);
+            page = row.page;
+        }
+
+        settle(session);
+        CHECK(session.canvas.shows(row.label));
+        CHECK(session.canvas.shows(row.value));
+        CHECK(lines_outside(session, OPENRAC_FRONT_SETTINGS) == 0);
+        CHECK(clear_of_the_marks(session.canvas));
+
+        if (!shows_help(session.canvas, row.help)) {
+            std::fprintf(stderr, "missing help at %.0f for %s\n", width, row.label);
+            CHECK(false);
+        }
+
+        // The contract must also hold the full translation, including restart instructions.
+        if (row.kind != OPENRAC_FRONT_OPTION_ACTION) {
+            const int index = (row.id - OPENRAC_FRONT_WINDOW_SETTING) / overlay::kStickRows;
+            const auto& entry = menu::entry(static_cast<menu::Id>(index));
+            CHECK(row.help == std::string_view(openrac_say(entry.help)));
+        }
+
+        // Disabled settings have help but must never send a command.
+        if (!row.enabled) {
+            CHECK(!settings.accepts(row.id));
+            session.press(PRESS_ACCEPT);
+            CHECK(session.find(OPENRAC_FRONT_DO_SETTING).kind == 0);
+        }
+
+        session.press(PRESS_DOWN);
+    }
+}
+
+// All translations of the window's options must fit above or beside the help.
+void test_settings_fit() {
+    for (int language = 1; language <= kLanguages; ++language) {
+        openrac_say_in(language);
+
+        for (const float width : {kNarrowWidth, kWideWidth, look().widest}) {
+            check_settings(width);
+        }
+    }
+
+    openrac_say_in(1);
+}
+
+// Each editor sends its catalog id, and the final action needs an explicit selection.
+void test_setting_commands() {
+    Session session;
+    overlay::OnlineSettings settings;
+    auto& state = session.world.state;
+    state.setting_count = state.setting_page_count = 0;
+    settings.fill(state, menu::kEverywhere, sample_value);
+    session.frame();
+    session.press(PRESS_SQUARE);
+    const int step = OPENRAC_FRONT_DO_SETTING;
+    int page = 0;
+
+    for (int i = 0; i < state.setting_count; ++i) {
+        const auto& row = state.settings[i];
+
+        if (row.page != page) {
+            session.press(PRESS_R1);
+            page = row.page;
+        }
+
+        if (row.kind == OPENRAC_FRONT_OPTION_HEADING) {
+            continue;
+        }
+
+        settle(session);
+        session.press(PRESS_RIGHT);
+        auto command = session.find(step);
+
+        if (row.kind == OPENRAC_FRONT_OPTION_ACTION) {
+            CHECK(command.kind == 0);
+            CHECK(i == state.setting_count - 1);
+            session.press(PRESS_ACCEPT);
+            command = session.find(step);
+        }
+
+        if (row.enabled) {
+            CHECK(command.kind == step && command.id == row.id && settings.accepts(row.id));
+
+            if (row.kind == OPENRAC_FRONT_OPTION_SLIDER) {
+                CHECK(command.share == row.share + row.step);
+                const auto sample = sample_value(menu::Id::GameplayFov, 0);
+                CHECK(
+                    overlay::online_percent(sample, command.share) == sample.current + sample.step
+                );
+            } else {
+                CHECK(command.value == 1);
+            }
+        } else {
+            CHECK(command.kind == 0);
+        }
+
+        session.press(PRESS_DOWN);
+    }
+}
+
+// Presses a visible word, starting with the prompts at the foot of the screen.
+void click_setting(Session& session, Device device, std::string_view word) {
+    for (auto it = session.canvas.lines.rbegin(); it != session.canvas.lines.rend(); ++it) {
+        // Some looks follow the row name with a colon.
+        if (it->text.starts_with(word)) {
+            session.click({it->at.x + it->wide * 0.5f, it->at.y + it->high * 0.5f}, device);
+            return;
+        }
+    }
+
+    CHECK(false);
+}
+
+// Both pointing devices can enter, operate each editor, change tabs and go back without a pad.
+void test_settings_pointer() {
+    for (const Device device : {Device::KEYBOARD, Device::TOUCH}) {
+        Session session;
+        overlay::OnlineSettings settings;
+        auto& state = session.world.state;
+        state.setting_count = state.setting_page_count = 0;
+        settings.fill(state, menu::kEverywhere, sample_value);
+        settle(session);
+        click_setting(session, device, "SETTINGS");
+        settle(session);
+        CHECK(session.front.screen() == OPENRAC_FRONT_SETTINGS);
+
+        // Clicking a switch and a choice both advance by one.
+        const int step = OPENRAC_FRONT_DO_SETTING;
+        for (const char* word : {"FULL SCREEN", "DISPLAY MODE"}) {
+            click_setting(session, device, word);
+            const auto command = session.find(step);
+            CHECK(command.kind == step && command.value == 1);
+        }
+
+        // The field of view track ends just before the percentage.
+        for (const auto& line : session.canvas.lines) {
+            if (line.text == "100%") {
+                const float before = 20.0f;
+                session.click({line.at.x - before, line.at.y + line.high * 0.5f}, device);
+                break;
+            }
+        }
+
+        openrac_front_command drag{};
+        openrac_front_command release{};
+        CHECK(session.front.take(drag) && drag.kind == step);
+        CHECK(drag.value == OPENRAC_FRONT_SLIDER_DRAG && drag.share > 0.5f);
+        CHECK(session.front.take(release) && release.kind == step);
+        CHECK(release.id == drag.id && release.value == OPENRAC_FRONT_SLIDER_RELEASE);
+        click_setting(session, device, "GAME");
+        settle(session);
+        CHECK(session.canvas.shows("LANGUAGE"));
+        click_setting(session, device, "BACK");
+        settle(session);
+        CHECK(session.front.screen() == OPENRAC_FRONT_ONLINE);
+    }
+}
+
 // Runs every test in the look there is now.
 void test_all() {
+    test_settings_leave_the_room_alone();
+    test_setting_commands();
+    test_settings_pointer();
+    test_settings_fit();
     test_the_screen_follows_the_stage();
     test_back();
     test_back_without_a_server();

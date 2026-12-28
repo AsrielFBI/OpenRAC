@@ -20,6 +20,7 @@
 
 #include <SDL3/SDL.h>
 
+#include "common/c_boundary.h"
 #include "common/log.h"
 #include "common/slow_cpu.h"
 #include "debug/menu_ui.h"
@@ -29,6 +30,8 @@
 #include "mods.h"
 #include "openrac/game_host.h"
 #include "openrac/match_room.h"
+#include "openrac/mp_front.h"
+#include "openrac/mp_front_settings.h"
 #include "openrac/sound_engine.h"
 #include "options_menu.h"
 #include "polaris/assets/textures/pcsx2_pack.h"
@@ -2110,6 +2113,119 @@ void game_page_step(Id id, int by) {
     }
 
     act(id, by);
+}
+
+// ---- Online settings ----
+
+namespace {
+
+// Reads the same item as the window, including device limits and overrides.
+OnlineValue online_value(Id id, int part) {
+    // A stick has several controls under one catalog entry.
+    if (id == Id::LeftStick || id == Id::RightStick) {
+        return online_stick(id, part);
+    }
+
+    const Item it = item(id, game_screen());
+    OnlineValue result;
+    result.shown = it.shown;
+    result.enabled = it.enabled;
+    result.value = it.value;
+    result.label = it.label;
+    result.on = it.on;
+
+    // Keep the slider's range and increments with the window's definition.
+    if (menu::entry(id).kind == menu::Kind::Slider) {
+        const Slider slider = slider_of(id);
+        result.current = *slider.value;
+        result.minimum = slider.minimum;
+        result.maximum = slider.maximum;
+        result.step = slider.step;
+    }
+
+    return result;
+}
+
+// Lends the window's catalog rows only to frames that will draw them.
+void fill_online(openrac_front_state* state) {
+    // The pause page starts directly in Settings, before the first frame has been drawn.
+    if (openrac_front_screen() == OPENRAC_FRONT_SETTINGS
+        || state->stage == OPENRAC_FRONT_STAGE_PAUSE) {
+        c_boundary::call("online settings", [&] {
+            s.online_settings.fill(*state, game_screen(), online_value);
+        });
+    }
+}
+
+// Applies a command to the entry it named, even if another row has appeared since the last frame.
+void change_online(const openrac_front_command& command) {
+    // Only a visible, enabled entry may reach the window's actions.
+    if (!s.online_settings.accepts(command.id) || !std::isfinite(command.share)) {
+        return;
+    }
+
+    const int index = command.id - OPENRAC_FRONT_WINDOW_SETTING;
+    const Id id = static_cast<Id>(index / kStickRows);
+
+    // The menu itself is the last row, past the catalog.
+    if (id == Id::Count) {
+        open_multiplayer_menu();
+        return;
+    }
+
+    const menu::Kind kind = menu::entry(id).kind;
+
+    // Only the window's sliders defer saving. The Controls store writes each change itself.
+    if (command.value == OPENRAC_FRONT_SLIDER_RELEASE) {
+        if (kind == menu::Kind::Slider) {
+            settings::save();
+        }
+
+        return;
+    }
+
+    const int part = index % kStickRows;
+    const OnlineValue now = online_value(id, part);
+
+    // A device, mod or another editor can have changed availability in the meantime.
+    if (!now.shown || !now.enabled || !menu::offered(menu::entry(id), game_screen())) {
+        return;
+    }
+
+    // Stick changes belong to the Controls store and its selected scope.
+    if (kind == menu::Kind::Panel) {
+        change_online_stick(id, part, command);
+    } else if (kind == menu::Kind::Slider) {
+        const int next = online_percent(now, command.share);
+
+        // A drag can stay on the same notch for several frames.
+        if (next != now.current) {
+            *slider_of(id).value = next;
+            s.settings_changed = true;
+
+            // Each key press is a complete edit.
+            if (command.value == OPENRAC_FRONT_SLIDER_STEP) {
+                settings::save();
+            }
+        }
+    } else if (kind == menu::Kind::Switch) {
+        // An absolute toggle must not undo an edit already applied.
+        if (now.on != (command.value != 0)) {
+            game_page_step(id, 1);
+        }
+    } else if (command.value != 0) {
+        // The game pages also check both ends of the choice before calling the action.
+        game_page_step(id, std::clamp(command.value, -1, 1));
+    }
+}
+
+}  // namespace
+
+void install_online_settings() {
+    // Both calls come from the game's C menu driver on the window thread.
+    openrac_front_settings_source(fill_online, [](const openrac_front_command* command) {
+        c_boundary::call("online settings", [&] { change_online(*command); });
+    });
 }
 
 void quit_game() {

@@ -584,6 +584,19 @@ static void update_rows(void) {
     describe_filters(&current, 1);
 }
 
+/* Optional on a headless host. Both callbacks run on the game thread. */
+static void (*window_rows)(openrac_front_state*);
+static void (*window_change)(const openrac_front_command*);
+
+_Static_assert(SETTING_COUNT < OPENRAC_FRONT_WINDOW_SETTING, "Setting ids must be distinct");
+
+void openrac_front_settings_source(
+    void (*fill)(openrac_front_state*), void (*change)(const openrac_front_command*)
+) {
+    window_rows = fill;
+    window_change = change;
+}
+
 void openrac_front_fill_settings(openrac_front_state* state) {
     static const char* names[COUNT(pages)];
 
@@ -596,6 +609,11 @@ void openrac_front_fill_settings(openrac_front_state* state) {
     state->setting_count = COUNT(rows);
     state->setting_pages = names;
     state->setting_page_count = COUNT(pages);
+
+    /* The window can add the same controls it offers in its own menu. */
+    if (window_rows) {
+        window_rows(state);
+    }
 }
 
 /* Do not overwrite the hidden end of a saved message if the player accepted its preview. */
@@ -681,6 +699,12 @@ int openrac_front_settings_command(const openrac_front_command* command) {
     }
 
     const int id = command->id;
+    /* Only the online rows accept typed text. */
+    if (!text && id >= OPENRAC_FRONT_WINDOW_SETTING && window_change) {
+        window_change(command);
+        return 1;
+    }
+
     if ((unsigned)id >= SETTING_COUNT) {
         return 1;
     }
@@ -702,7 +726,8 @@ int openrac_front_settings_command(const openrac_front_command* command) {
         } else {
             openrac_game_set_option(options[id].key, !!command->value);
         }
-    } else if (row->kind == OPENRAC_FRONT_OPTION_SLIDER && isfinite(command->share)) {
+    } else if (row->kind == OPENRAC_FRONT_OPTION_SLIDER
+               && command->value != OPENRAC_FRONT_SLIDER_RELEASE && isfinite(command->share)) {
         const preference* opt = &options[id];
         const float share = fminf(1, fmaxf(0, command->share));
         const int steps = (opt->high - opt->low) / opt->step;

@@ -12,6 +12,7 @@
 #include "mp_text.h"
 #include "mpui/words.h"
 #include "openrac/mp_front.h"
+#include "openrac/mp_front_settings.h"
 
 #define COUNT(list) ((int)(sizeof(list) / sizeof((list)[0])))
 #define LINES_MOST 48
@@ -369,6 +370,26 @@ static void start(const char* wanted) {
     }
 }
 
+/* Select a catalog tab on the first settings frame only, then let the player navigate. */
+static const char* settings_tab(const char* wanted) {
+    static const struct {
+        const char *screen, *tab;
+    } TABS[] = {
+        {"settings-graphics", "Graphics"},
+        {"settings-game", "Game"},
+        {"settings-controls", "Controls"},
+    };
+
+    /* The names follow the menu's language. */
+    for (int n = 0; n < COUNT(TABS); ++n) {
+        if (strcmp(wanted, TABS[n].screen) == 0) {
+            return openrac_say(TABS[n].tab);
+        }
+    }
+
+    return NULL;
+}
+
 int openrac_front_demo(
     const openrac_front_demo_game* game, const char* wanted, openrac_front_state* state
 ) {
@@ -388,7 +409,8 @@ int openrac_front_demo(
 
         if (started == 2) {
             g_shown_map = map_of(g->games[0].map);
-            start(wanted);
+            state->setting_start = settings_tab(wanted);
+            start(state->setting_start ? "settings" : wanted);
         }
     }
 
@@ -484,6 +506,7 @@ int openrac_front_demo(
     state->lines = g_lines;
     state->line_count = g_line_count;
     g->fill(state);
+    openrac_front_fill_settings(state);
     state->facts = g->facts;
     state->fact_count = g->fact_count;
     state->fact_pages = g->fact_pages;

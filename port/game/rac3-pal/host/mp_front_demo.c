@@ -4,7 +4,8 @@
  * TEST ONLY, off unless OPENRAC_RAC3_FRONT_DEMO=SCREEN is set: a made-up server for the online
  * front end, so every screen can be tried and photographed without one. SCREEN is the screen to
  * start on (online, servers, find, create, lobby, staging, results, friends, clan, stats,
- * settings and more: openrac/mp_front_demo.h, which does the work). This file is what the server has.
+ * settings, settings-graphics, settings-game, settings-controls and more: openrac/mp_front_demo.h).
+ * This file is what the server has.
  * The options of a new game, the filters and the settings are the real ones. */
 #include "openrac/mp_front_demo.h"
 
@@ -484,7 +485,6 @@ static int weapon_picture(int n) {
 static void fill(openrac_front_state* state) {
     rac3_front_fill_filters(state);
     rac3_front_fill_create(state);
-    openrac_front_fill_settings(state);
 }
 
 static void take(const openrac_front_command* command) {

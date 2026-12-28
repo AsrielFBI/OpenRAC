@@ -131,7 +131,7 @@ void draw_card(Front& front, const Area& area, bool hero) {
     if (me.clan[0] != 0 && words.h >= 14.0f) {
         paint.text(words.cut_top(16.5f), say("Clan {0}", me.clan), kSmallText, theme::kGold);
     }
-    if (card.chosen || ui.take(PRESS_SQUARE)) {
+    if (card.chosen || ui.take(PRESS_CIRCLE)) {
         front.show_person(me);
     }
 }
@@ -180,7 +180,7 @@ Frame draw_online_page(Front& front, std::string_view title) {
 
     front.ui().hints(
         {{PRESS_ACCEPT, say("SELECT")},
-         {PRESS_SQUARE, say("MY CARD")},
+         {PRESS_CIRCLE, say("MY CARD")},
          {PRESS_BACK, say("LOG OUT")}}
     );
 

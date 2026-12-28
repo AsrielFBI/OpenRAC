@@ -8,6 +8,7 @@
 #include <string>
 
 #include "mpui/front/common.h"
+#include "mpui/front/look.h"
 
 namespace openrac::mpui::front {
 
@@ -77,7 +78,7 @@ void draw_quick_popup(Front& front) {
         const Area line = area.cut_top(theme::kRow);
         const Item it = ui.item(make_id("quick", static_cast<std::uint64_t>(n)), line);
         paint.text(
-            line.inset(theme::kPad, 0.0f),
+            line.inset(theme::kPad + look().row_mark, 0.0f),
             state.quick[n],
             kBodyText,
             it.focused ? theme::kBright : theme::kGold

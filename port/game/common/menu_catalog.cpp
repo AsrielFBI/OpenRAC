@@ -223,12 +223,12 @@ constexpr Entry kEntries[] = {
      "button or a 2-button combo, remove one or go back to the default. A mark: another control "
      "has that button too, and both press."},
     {Id::LeftStick, Tab::Controls, "Left stick", kPanel, kA, "Left stick",
-     "Dead zone, outer edge, sensitivity and inversion. The picture shows the stick as the "
-     "controller gives it (grey) and as the game reads it (green). The game has its own dead "
-     "zone: the port adds none unless set here."},
+     "Dead zone, outer edge, sensitivity and inversion. The OpenRAC menu shows the left "
+     "stick as the controller gives it (grey) and as the game reads it (green). "
+     "The game has its own dead zone. The port adds none unless set here."},
     {Id::RightStick, Tab::Controls, "Right stick", kPanel, kA, "Right stick",
-     "Dead zone, outer edge, sensitivity and inversion. The picture shows the stick as the "
-     "controller gives it (grey) and as the game reads it (green)."},
+     "Dead zone, outer edge, sensitivity and inversion. The OpenRAC menu shows the right "
+     "stick as the controller gives it (grey) and as the game reads it (green)."},
     {Id::TriggerPoint, Tab::Controls, "Triggers and buttons", kChoice, kA, "Trigger press point",
      "How far a trigger is pulled before it presses."},
     {Id::FaceButtons, Tab::Controls, "Triggers and buttons", kChoice, kA, "Face buttons",

@@ -43,6 +43,7 @@ struct Memory {
     int friend_tab = 0;
     int stat_tab = 0;
     int setting_tab = 0;
+    int setting_drag = -1;  // Slider awaiting release, or -1 for none.
     int create_page = 0;
     std::uint64_t game = 0;        // The game selected on the list.
     std::uint64_t person = 0;      // The player the person popups are about.

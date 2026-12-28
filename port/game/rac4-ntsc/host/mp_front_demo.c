@@ -477,7 +477,6 @@ static void fill(openrac_front_state* state) {
 
     rac4_front_fill_filters(state);
     rac4_front_fill_create(state);
-    openrac_front_fill_settings(state);
 }
 
 static void take(const openrac_front_command* command) {

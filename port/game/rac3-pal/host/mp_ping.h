@@ -42,6 +42,12 @@ MpHud mp_hud_calls(const MpHud* hud);
  * player `local` has pressed it. mp_pause_waits returns 1 until mp_pause_draw has drawn the line
  * that names it, over the darkened view. */
 void mp_pause_pads(void);
+/* Takes the paused player's controller report before the game can act on the same press. */
+void mp_pause_report(int port, uint8_t* report, int analog);
+/* Draws the settings above the game's own pause screen, once per picture. */
+void mp_pause_settings(void);
+/* Releases the paused controller and any text field before a program change. */
+void mp_pause_reset(void);
 void mp_pause_view(int local, const MpHud* hud);
 int mp_pause_waits(void);
 void mp_pause_draw(void);

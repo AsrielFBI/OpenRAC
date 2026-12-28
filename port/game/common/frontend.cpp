@@ -770,6 +770,7 @@ void keep_display_settings(const settings::Settings& chosen) {
 void set_up_window() {
     platform::install_app_menus(env::flag(env::Var::Developer));
     set_window_icon(*g->window);
+    debug_overlay::install_online_settings();
     // The keys' names as the player's keyboard layout prints them (key_labels.h).
     platform::refresh_key_layout();
     keys::set_layout(&platform::key_layout_char);

@@ -39,6 +39,7 @@
 
 #include "common/png_text.h"
 #include "debug/object_viewer.h"
+#include "debug/online_settings.h"
 #include "debug_overlay.h"
 #include "frontend/shortcuts.h"
 #include "game/common/frontend/photo_output.h"
@@ -395,6 +396,7 @@ struct State {
     bool enhanced_settings = false;           // Independent Enhanced Settings window.
     bool meat_proxy_review = false;           // the Meat Proxy Review window is open
     bool enhanced_developer_session = false;  // the developer window used this level
+    OnlineSettings online_settings;           // The rows lent to the multiplayer front end.
     ControlsMenu controls;                    // the menu's Controls tab
     bool inspector = false;                   // the moby inspector window is open
     bool labels = false;                      // the mobys' classes written in the picture

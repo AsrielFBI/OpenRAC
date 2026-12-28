@@ -11,6 +11,15 @@
 extern "C" {
 #endif
 
+/* The window supplies its own options when present. Its row ids follow the online ones. */
+enum {
+    OPENRAC_FRONT_WINDOW_SETTING = 1000
+};
+
+void openrac_front_settings_source(
+    void (*fill)(openrac_front_state*), void (*change)(const openrac_front_command*)
+);
+
 /* Publishes the online settings shared with the in-game Multiplayer tab. */
 void openrac_front_fill_settings(openrac_front_state* state);
 

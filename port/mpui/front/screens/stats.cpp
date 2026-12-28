@@ -282,17 +282,50 @@ void draw_settings(Front& front, Area body) {
     const std::vector<std::string_view> tabs(
         state.setting_pages, state.setting_pages + state.setting_page_count
     );
-    memory.setting_tab = ui.tabs(top, tabs, memory.setting_tab);
+    // A demo can start on any installed tab, including one supplied by the window.
+    if (state.setting_start) {
+        const auto at = std::ranges::find(tabs, state.setting_start);
+
+        // A headless demo has only the online tabs.
+        if (at != tabs.end()) {
+            memory.setting_tab = static_cast<int>(at - tabs.begin());
+        }
+    }
+
+    // A device change can remove a whole tab.
+    memory.setting_tab =
+        std::clamp(memory.setting_tab, 0, std::max(0, state.setting_page_count - 1));
+    const int next = ui.tabs(top, tabs, memory.setting_tab);
+
+    // A new tab starts at its heading, even from the bottom of a long list.
+    if (next != memory.setting_tab) {
+        memory.setting_tab = next;
+        const auto name = tabs[static_cast<std::size_t>(next)];
+        ui.list_select(name, 0);
+
+        // Focus the first editor. A heading never takes input.
+        for (int i = 0; i < state.setting_count; ++i) {
+            const auto& option = state.settings[i];
+
+            if (option.page == next && option.kind != OPENRAC_FRONT_OPTION_HEADING) {
+                ui.focus(make_id(name, static_cast<std::uint64_t>(option.id) + 1));
+                break;
+            }
+        }
+    }
+
     Area help;
 
     // What an option does stands under the rows, or beside them under the page's picture.
-    if (look().side_art != nullptr) {
-        Area side = body.cut_right(front.wide() ? 256.0f : 176.0f);
+    if (look().side_art != nullptr && front.wide()) {
+        Area side = body.cut_right(256.0f);
         body.cut_right(theme::kGap);
-        look().side_art(front, side, OPENRAC_FRONT_SETTINGS, 100.0f);
+        // The longest catalog help needs room below the picture.
+        look().side_art(front, side, OPENRAC_FRONT_SETTINGS, 172.0f);
         help = draw_text_box(ui, side);
     } else {
-        help = draw_text_box(ui, body.cut_bottom(46.0f));
+        // Leave five lines for descriptions that include restart instructions.
+        help = draw_text_box(ui, body.cut_bottom(84.0f));
         body.cut_bottom(theme::kGap);
     }
 
@@ -310,7 +343,7 @@ void draw_settings(Front& front, Area body) {
     );
 
     if (result.selected != nullptr) {
-        front.paint().wrapped(help, result.selected->help, kBodyText, theme::kGold, 17.0f);
+        front.paint().wrapped(help, result.selected->help, kSmallText, theme::kGold, 14.0f);
     }
 
     ui.hints({{PRESS_ACCEPT, say("CHANGE")}, {PRESS_BACK, say("BACK")}});

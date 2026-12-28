@@ -25,6 +25,12 @@ enum {
     RAC3_FRONT_TEXTURE = 0x100, /* a texture of the lobby's level */
 };
 
+/* Installs the current multiplayer program's fonts and native drawing hooks. */
+void rac3_front_install(void);
+
+/* Plays one menu sound in the lobby or on a map. */
+void rac3_front_play_sounds(uint32_t sounds);
+
 /* Returns 1 while the front end is drawn in place of the lobby's screens. */
 int rac3_front_shown(void);
 

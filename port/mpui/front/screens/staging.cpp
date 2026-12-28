@@ -407,10 +407,6 @@ void take_room_presses(Front& front, const openrac_front_person* selected, bool 
         }
     }
 
-    if (ui.take(PRESS_SQUARE)) {
-        front.show(Popup::QUICK);
-    }
-
     if (ui.take(PRESS_CHAT)) {
         if (chat_here) {
             ui.focus(make_id("room entry"));
@@ -431,7 +427,7 @@ void take_room_presses(Front& front, const openrac_front_person* selected, bool 
          {PRESS_CIRCLE,
           say(ready && match.can_ready != 0 ? unready : "READY"),
           match.can_ready != 0},
-         {PRESS_SQUARE, say("QUICK CHAT")},
+         {PRESS_R1, say(front.wide() ? "QUICK CHAT" : "CHAT")},
          {PRESS_BACK, say("LEAVE")}}
     );
 }

@@ -20,6 +20,7 @@
 #include "mp_front_live.h"
 #include "mp_front_local.h"
 #include "mp_front_parts.h"
+#include "mp_hud_panel.h"
 #include "mp_menus.h"
 #include "mpui/edit.h"
 #include "openrac/frame.h"
@@ -29,6 +30,9 @@
 #include "openrac/mp_front_input.h"
 #include "ui2d.h"
 #include "ui_adapter.h"
+
+/* The program with the multiplayer menus. */
+#define LOBBY_OVERLAY 39
 
 /* ---- The game's fonts ---- */
 
@@ -76,6 +80,11 @@ static unsigned game_code(uint32_t code) {
 
     if (code < 0xA1 || code > 0xFF) {
         return 0;
+    }
+
+    /* A map has its own text table. The lobby's keyboard code is no longer loaded there. */
+    if (openrac_game_loaded_overlay() != LOBBY_OVERLAY) {
+        return openrac_online.hud.glyphs[code];
     }
 
     return rac3_front_letters()[code];
@@ -192,7 +201,6 @@ static const uint32_t EVENT_PRESSES[17] = {
     0,
 };
 
-#define LOBBY_OVERLAY 39
 /* A pad record's held buttons (host/pad.c), and L2 among them. */
 #define PAD_HELD 0x1A0u
 #define PAD_L2 1u
@@ -222,7 +230,7 @@ static int read_pad(openrac_front_pad* out) {
 /* ---- The frame ---- */
 
 /* Plays the menu sounds the front end asks for (level_sound_play_now, func_L39_00688340). */
-static void play_sounds(uint32_t sounds) {
+void rac3_front_play_sounds(uint32_t sounds) {
     static const struct {
         uint32_t bit;
         int sound;
@@ -236,10 +244,23 @@ static void play_sounds(uint32_t sounds) {
     /* One a frame, the one that says most. */
     for (unsigned n = 0; n < sizeof SOUNDS / sizeof SOUNDS[0]; n++) {
         if (sounds & SOUNDS[n].bit) {
-            mp_func_L39_00688340(SOUNDS[n].sound, 0, 0);
+            /* The lobby's sound routine is not loaded on a map. */
+            if (openrac_game_loaded_overlay() == LOBBY_OVERLAY) {
+                mp_func_L39_00688340(SOUNDS[n].sound, 0, 0);
+            } else {
+                mp_panel_sound(SOUNDS[n].sound);
+            }
+
             return;
         }
     }
+}
+
+void rac3_front_install(void) {
+    /* A program change replaces the fonts and invalidates the previous measurements. */
+    rac3_ui_adapter_install();
+    openrac_front_install(&FRONT_HOST);
+    openrac_front_program_changed();
 }
 
 int rac3_front_shown(void) {
@@ -321,9 +342,7 @@ int rac3_front_draw(void) {
     }
 
     if (!g_shown) {
-        rac3_ui_adapter_install();
-        openrac_front_install(&FRONT_HOST);
-        openrac_front_program_changed();
+        rac3_front_install();
         rac3_front_pictures_reset();
         rac3_front_shapes_reset();
     }
@@ -339,7 +358,7 @@ int rac3_front_draw(void) {
     const uint32_t sounds = openrac_front_frame(&g_state, &input);
 
     openrac_frame_anchor(0);
-    play_sounds(sounds);
+    rac3_front_play_sounds(sounds);
 
     for (openrac_front_command command; openrac_front_take(&command);) {
         if (demo) {

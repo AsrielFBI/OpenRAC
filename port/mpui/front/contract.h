@@ -51,7 +51,8 @@ enum openrac_front_stage {
     OPENRAC_FRONT_STAGE_ROOM, /* in a game's staging room */
     OPENRAC_FRONT_STAGE_RESULTS,
     OPENRAC_FRONT_STAGE_LOADING, /* the match starts: its map loads */
-    OPENRAC_FRONT_STAGE_SERVERS  /* choosing or entering a server, with no lobby to return to */
+    OPENRAC_FRONT_STAGE_SERVERS, /* choosing or entering a server, with no lobby to return to */
+    OPENRAC_FRONT_STAGE_PAUSE    /* the settings over a paused match */
 };
 
 /* The look of the menus, a game's own (mpui/front/look.h). */
@@ -245,6 +246,14 @@ typedef struct openrac_front_line {
     char text[192];
 } openrac_front_line;
 
+/* A setting slider applies its share on a step or while dragging. An editor that defers saving
+ * gets one final command without a share on release, even outside the original row. */
+enum {
+    OPENRAC_FRONT_SLIDER_STEP,
+    OPENRAC_FRONT_SLIDER_DRAG,
+    OPENRAC_FRONT_SLIDER_RELEASE
+};
+
 /* What an option is. */
 enum {
     OPENRAC_FRONT_OPTION_CHOICE, /* steps through values */
@@ -252,7 +261,8 @@ enum {
     OPENRAC_FRONT_OPTION_SLIDER,
     OPENRAC_FRONT_OPTION_TEXT,
     OPENRAC_FRONT_OPTION_SECRET, /* text shown as dots */
-    OPENRAC_FRONT_OPTION_HEADING /* names the options under it */
+    OPENRAC_FRONT_OPTION_HEADING, /* names the options under it */
+    OPENRAC_FRONT_OPTION_ACTION   /* opens another menu */
 };
 
 /* One option of a list the game describes (a new game's rules, the settings). */
@@ -267,7 +277,7 @@ typedef struct openrac_front_option {
     int most; /* a text's longest, in characters */
     char label[64];
     char value[64];
-    char help[256]; /* one sentence, shown while it is selected */
+    char help[384]; /* Includes the longer help from the window menu. */
 } openrac_front_option;
 
 /* One line of a player's record: a heading when `value` is empty. */
@@ -527,6 +537,7 @@ typedef struct openrac_front_state {
     int setting_count;
     const char* const* setting_pages;
     int setting_page_count;
+    const char* setting_start; /* Optional tab name for the first frame of a demo. */
     const openrac_front_fact* facts;
     int fact_count;
     const char* const* fact_pages;

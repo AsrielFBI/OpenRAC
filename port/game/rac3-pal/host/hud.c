@@ -391,6 +391,12 @@ static int draw_screens(int view, int (*game)(int)) {
         openrac_ui_place_begin(match_side());
         result = game(view);
         openrac_ui_place_end();
+
+        /* A split screen draws the shared menu after both views. */
+        if (!rac3_split_view()) {
+            mp_pause_settings();
+        }
+
         return result;
     }
 
@@ -407,6 +413,7 @@ static int draw_screens(int view, int (*game)(int)) {
     }
 
     rac3_split_over_view(-1);
+    mp_pause_settings();
     return result;
 }
 

@@ -86,7 +86,7 @@ std::string help_text(const openrac_front_state& state, int command) {
         case 7:
             return say("Choose another server. You are on {0}.", link.server);
         default:
-            return say("Voice, chat, privacy and how games on this computer are shared.");
+            return say("Picture, sound, controls, voice, chat and online preferences.");
     }
 }
 
@@ -121,7 +121,7 @@ void draw_me(Front& front, const Area& area) {
 
     front.paint().text(inside, own_facts(me), kSmallText, theme::kGold);
 
-    if (card.chosen || ui.take(PRESS_SQUARE)) {
+    if (card.chosen || ui.take(PRESS_CIRCLE)) {
         front.show_person(me);
     }
 }
@@ -473,7 +473,7 @@ void draw_online(Front& front, Area body) {
 
     ui.hints(
         {{PRESS_ACCEPT, say("SELECT")},
-         {PRESS_SQUARE, say("MY CARD")},
+         {PRESS_CIRCLE, say("MY CARD")},
          {PRESS_BACK, say("LOG OUT")}}
     );
 }

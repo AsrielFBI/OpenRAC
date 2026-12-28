@@ -611,6 +611,17 @@ OptionsResult draw_options(
                 );
                 paint.rule(row.area);
                 break;
+            // The last settings row opens the window's specialised editors.
+            case OPENRAC_FRONT_OPTION_ACTION:
+                paint.text(row.area, option.label, kHeadingText, theme::kGold, Align::CENTRE);
+                paint.rule(row.area);
+
+                // An arrow should never take the player out of the menu.
+                if (item.chosen && item.enabled) {
+                    send(option, 1, 0.0f);
+                }
+
+                break;
             case OPENRAC_FRONT_OPTION_TOGGLE: {
                 bool on = option.on != 0;
 
@@ -623,7 +634,13 @@ OptionsResult draw_options(
                 float share = option.share;
 
                 if (ui.slider(item, row.area, option.label, share, option.step, option.value)) {
-                    send(option, 0, share);
+                    // The window applies a drag live and writes the file on release.
+                    if (step == OPENRAC_FRONT_DO_SETTING && item.held) {
+                        front.memory().setting_drag = option.id;
+                        send(option, OPENRAC_FRONT_SLIDER_DRAG, share);
+                    } else {
+                        send(option, OPENRAC_FRONT_SLIDER_STEP, share);
+                    }
                 }
                 break;
             }

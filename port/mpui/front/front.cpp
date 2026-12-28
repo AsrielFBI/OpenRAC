@@ -38,7 +38,7 @@ std::string_view screen_title(int screen) {
         case OPENRAC_FRONT_STATS:
             return say("STATS");
         case OPENRAC_FRONT_SETTINGS:
-            return say("ONLINE SETTINGS");
+            return say("SETTINGS");
         case OPENRAC_FRONT_MAP_LOADS:
             return say("LOADING");
         case OPENRAC_FRONT_COOP:
@@ -166,6 +166,12 @@ void Front::frame(Canvas& canvas, const openrac_front_state& state, const Input&
         }
     }
 
+    // Finish a drag even if a map started or Back closed the page under the pointer.
+    if (m_memory.setting_drag >= 0 && (!input.pointer_down || screen() != OPENRAC_FRONT_SETTINGS)) {
+        send(OPENRAC_FRONT_DO_SETTING, m_memory.setting_drag, OPENRAC_FRONT_SLIDER_RELEASE);
+        m_memory.setting_drag = -1;
+    }
+
     m_ui.end();
     m_pages.run(input.seconds, m_commands);
     m_state = nullptr;
@@ -184,10 +190,19 @@ void Front::follow_stage() {
     }
 
     const int before = std::exchange(m_stage, stage);
+    // A room can start or close while its settings are still open.
+    if (before == OPENRAC_FRONT_STAGE_ROOM && screen() == OPENRAC_FRONT_SETTINGS) {
+        m_screens.pop_back();
+    }
+
     // What was open belonged to where the player was.
     m_popups.clear();
 
     switch (stage) {
+        // Back from a paused match must never send a request to leave it.
+        case OPENRAC_FRONT_STAGE_PAUSE:
+            m_screens = {OPENRAC_FRONT_SETTINGS};
+            break;
         // Back must leave online play until a server admits the player.
         case OPENRAC_FRONT_STAGE_SERVERS:
             m_screens = {OPENRAC_FRONT_SERVERS};
@@ -272,6 +287,11 @@ void Front::draw_screen() {
         page >= 0 ? "server page " + m_pages.page(page)->id : std::string(title), false
     );
 
+    // Take quick chat before a long player list can use the shoulder button for paging.
+    if (is_staging(screen()) && !m_state->local && m_ui.take(PRESS_R1)) {
+        show(Popup::QUICK);
+    }
+
     // The results are named by who won, once that is known.
     if (screen() == OPENRAC_FRONT_RESULTS && m_state->result_title[0] != 0) {
         result = capitals(m_state->result_title);
@@ -332,6 +352,23 @@ void Front::draw_screen() {
             return;
         default:
             break;
+    }
+
+    // The other pages keep their own Square actions, including filters, cards and favourites.
+    const int here = screen();
+    const bool settings = here == OPENRAC_FRONT_ONLINE || is_staging(here)
+                          || here == OPENRAC_FRONT_CREATE || here == OPENRAC_FRONT_COOP_HOST
+                          || here == OPENRAC_FRONT_STATS || here == OPENRAC_FRONT_CLAN;
+
+    // Local staging has its own controls and no online settings.
+    if (settings && !m_state->local && m_state->setting_page_count > 0) {
+        m_ui.add_hint({PRESS_SQUARE, say("SETTINGS")});
+
+        // A click on the hint comes back as the same press.
+        if (m_ui.take(PRESS_SQUARE)) {
+            m_ui.sound(SOUND_SELECT);
+            open(OPENRAC_FRONT_SETTINGS);
+        }
     }
 
     // No screen has a use for Select itself.
@@ -811,12 +848,22 @@ void Front::push_screen(int screen) {
         m_screens.push_back(screen);
     }
 
-    m_memory.create_page = 0;
+    // Changing preferences while creating a room must keep the current page.
+    if (screen != OPENRAC_FRONT_SETTINGS) {
+        m_memory.create_page = 0;
+    }
+
     send(OPENRAC_FRONT_DO_OPENED, this->screen());
 }
 
 void Front::back() {
     const int here = screen();
+
+    // The game owns the pause menu under this page.
+    if (m_stage == OPENRAC_FRONT_STAGE_PAUSE) {
+        m_screens.clear();
+        return;
+    }
 
     if (here == OPENRAC_FRONT_ONLINE || m_screens.size() < 2) {
         send(OPENRAC_FRONT_DO_LEAVE_ONLINE);

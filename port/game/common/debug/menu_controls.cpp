@@ -694,72 +694,56 @@ void stick_picture(platform::Input& input, int stick, const platform::Bindings& 
     draw->AddCircleFilled(spot(x, y), dp(4.0f), kLit);
 }
 
-// Draws the three tuning rows of the stick whose tuning is `t` and whose keys name `side`, with
-// the help of menu entry `id`.
-void stick_tunings(
-    controls::Store& store, const platform::StickTuning& t, const char* side, Id id
-) {
-    // Percents: dead zone 0 to 50, outer edge 50 to 100, sensitivity 25 to 300 in fives.
-    tuning_choice(
-        store,
-        {.label = "Dead zone",
-         .key = key_for(std::format("pad_{}_deadzone", side)),
-         .value = t.deadzone,
-         .low = 0,
-         .high = 50,
-         .step = 1,
-         .id = id}
-    );
-    tuning_choice(
-        store,
-        {.label = "Outer edge",
-         .key = key_for(std::format("pad_{}_outer", side)),
-         .value = t.outer,
-         .low = 50,
-         .high = 100,
-         .step = 1,
-         .id = id}
-    );
-    tuning_choice(
-        store,
-        {.label = "Sensitivity",
-         .key = key_for(std::format("pad_{}_sensitivity", side)),
-         .value = t.sensitivity,
-         .low = 25,
-         .high = 300,
-         .step = 5,
-         .id = id}
-    );
+// Returns both menus' rows for a stick, including the keys of the chosen player.
+std::array<Tuning, kStickRows> stick_tunings(const controls::Store& store, Id id) {
+    const bool left = id == Id::LeftStick;
+    const char* side = left ? "left" : "right";
+    const auto& sticks = store.bindings(s.controls.player).tuning.sticks;
+    const platform::StickTuning& t = sticks[left ? 0 : 1];
+
+    // Both sticks use the same controls file fields.
+    const auto key = [side](const char* field) {
+        return key_for(std::format("pad_{}_{}", side, field));
+    };
+
+    // Percentages in the file, then two switches stored as zero or one.
+    return {{
+        {"Dead zone", key("deadzone"), t.deadzone, 0, 50, 1, id},
+        {"Outer edge", key("outer"), t.outer, 50, 100, 1, id},
+        {"Sensitivity", key("sensitivity"), t.sensitivity, 25, 300, 5, id},
+        {"Invert horizontal", key("invert_x"), t.invert_x, 0, 1, 1, id},
+        {"Invert vertical", key("invert_y"), t.invert_y, 0, 1, 1, id},
+    }};
 }
 
-// A stick's dead zone, outer edge, sensitivity and inversion, drawn as it reads now.
+// Draws the stick's five controls above its live picture.
 void stick_panel(controls::Store& store, platform::Input& input, int stick) {
     // Stick 0 is the left one, 1 the right.
     const Id id = stick == 0 ? Id::LeftStick : Id::RightStick;
-    const char* side = stick == 0 ? "left" : "right";
-
-    const platform::StickTuning& t =
-        store.bindings(s.controls.player).tuning.sticks[static_cast<std::size_t>(stick)];
+    const auto rows = stick_tunings(store, id);
     ImGui::PushID(stick);
-    stick_tunings(store, t, side, id);
-    // A switch for one axis's inversion, written as 0 or 1.
-    const auto invert = [&](const char* label, const char* name, bool on) {
-        // A flip is written as the other value.
-        if (menu_switch(label, on) && writable(store)) {
-            store.set(scope(), key_for(std::format("pad_{}_{}", side, name)), on ? "0" : "1");
-        }
 
-        note_hover(static_cast<int>(id));
-    };
-    invert("Invert horizontal", "invert_x", t.invert_x);
-    invert("Invert vertical", "invert_y", t.invert_y);
+    // Only the axis switches have a range of one.
+    for (const Tuning& row : rows) {
+        if (row.high > 1) {
+            tuning_choice(store, row);
+        } else {
+            // The store owns both the override and its application.
+            if (menu_switch(row.label, row.value != 0) && writable(store)) {
+                store.set(scope(), row.key, row.value ? "0" : "1");
+            }
+
+            note_hover(static_cast<int>(id));
+        }
+    }
+
     stick_picture(input, stick, store.bindings(s.controls.player));
 
     // Erasing the stick's keys brings back the layer below.
     if (menu_row("Reset this stick") && writable(store)) {
         // Each of the stick's five settings.
-        for (const char* name : {"deadzone", "outer", "sensitivity", "invert_x", "invert_y"}) {
-            store.erase(scope(), key_for(std::format("pad_{}_{}", side, name)));
+        for (const Tuning& row : rows) {
+            store.erase(scope(), row.key);
         }
     }
 
@@ -1376,6 +1360,49 @@ void rumble_act(controls::Store& store, const platform::PadTuning& tuning, Id id
 }
 
 }  // namespace
+
+OnlineValue online_stick(Id id, int part) {
+    const controls::Store* store = controls_store();
+    OnlineValue value;
+    value.shown = store != nullptr && frontend::input() != nullptr;
+
+    // Startup frames may have no bindings yet.
+    if (!value.shown) {
+        return value;
+    }
+
+    const auto rows = stick_tunings(*store, id);
+    const Tuning& row = rows[static_cast<std::size_t>(part)];
+    value.enabled = writable(*store);
+    value.label = row.label;
+    value.on = row.value != 0;
+    value.current = row.value;
+    value.minimum = row.low;
+    value.maximum = row.high;
+    // Inversion is a switch, with no slider step.
+    value.step = row.high > 1 ? row.step : 0;
+
+    return value;
+}
+
+void change_online_stick(Id id, int part, const openrac_front_command& command) {
+    controls::Store* store = controls_store();
+
+    // A read-only file and a capture both prevent changes.
+    if (!store || !writable(*store)) {
+        return;
+    }
+
+    const OnlineValue value = online_stick(id, part);
+    // Switches send their next value, sliders a fraction of their range.
+    const int next = value.step ? online_percent(value, command.share) : int{command.value != 0};
+
+    // Save only when a drag has reached another notch.
+    if (next != value.current) {
+        const auto rows = stick_tunings(*store, id);
+        store->set(scope(), rows[static_cast<std::size_t>(part)].key, std::to_string(next));
+    }
+}
 
 ControlsRow controls_row(Id id) {
     ControlsRow r;

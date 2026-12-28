@@ -264,7 +264,8 @@ target_link_libraries(openrac_mpui PUBLIC openrac_common openrac_words PRIVATE o
 openrac_warnings(openrac_mpui)
 openrac_add_test(mpui_words LIBS openrac_words)
 openrac_add_test(mpui_description LIBS openrac_mpui)
-openrac_add_test(mpui_front LIBS openrac_mpui)
+openrac_add_test(mpui_front SOURCES tests/mpui_front_test.cpp game/common/menu_catalog.cpp
+  game/common/debug/online_settings.cpp INCLUDES game/common/include LIBS openrac_mpui)
 # Deadlocked's online screens drawn to picture files, without the game (tools/mpui_shots).
 add_executable(mpui_shots EXCLUDE_FROM_ALL tools/mpui_shots/main.cpp
   game/common/lib/mp_front.cpp game/common/lib/mp_front_demo.c game/common/lib/mp_front_settings.c

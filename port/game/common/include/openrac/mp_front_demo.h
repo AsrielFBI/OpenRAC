@@ -54,16 +54,17 @@ typedef struct openrac_front_demo_game {
     int (*map_picture)(int map);
     int (*map_plan)(int map);
     int (*weapon_picture)(int n);
-    /* The real options, filters and settings: they fill the state and take the commands about it. */
+    /* The game's own options and filters. Commands also go to the shared settings. */
     void (*fill)(openrac_front_state* state);
     void (*command)(const openrac_front_command* command);
 } openrac_front_demo_game;
 
 /* Prepares `state` for a frame of `game`'s made-up server, started on the screen `wanted`: online,
  * servers, find, create, lobby, staging, staging-map, loading, results, friends, clan, stats,
- * settings or page, or rules, rules-long, rules-changed, rules-failed and rules-first for what a
- * server shows on the way in. staging-full, loading-full and results-full have 24 players, those with
- * -alone at the end instead no teams, and those with -teams all ten. coop, coop-host,
+ * settings, settings-graphics, settings-game, settings-controls or page, or rules, rules-long,
+ * rules-changed, rules-failed and rules-first for what a server shows on the way in. staging-full,
+ * loading-full and results-full have 24 players, those with -alone at the end instead no teams,
+ * and those with -teams all ten. coop, coop-host,
  * coop-staging and coop-waits are the co-op campaign, of a game that has one. Returns 0 without a
  * screen. */
 int openrac_front_demo(

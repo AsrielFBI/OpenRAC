@@ -2,7 +2,7 @@
  * Copyright (c) 2026 the OpenRAC contributors
  *
  * The way from a match's pause menu to the multiplayer settings, in local play and online: a line at
- * the foot of the paused player's view names the button, which opens the port's menu there. The game
+ * the foot of the paused player's view names the button, which opens the native settings. The game
  * darkens a paused view after its HUD, so the line is drawn after that (ui2d.c). The pause menu
  * itself has no use for Square (seen in game code: func_L39_005E4150). */
 #include <math.h>
@@ -10,11 +10,17 @@
 #include <string.h>
 
 #include "../../common/lib/mp_text.h"
+#include "game/common/lib/pad_report.h"
+#include "mp_front.h"
 #include "mp_hud_panel.h"
 #include "mp_ping.h"
 #include "mpui/words.h"
+#include "openrac/frame.h"
 #include "openrac/game_host.h"
 #include "openrac/guest.h"
+#include "openrac/mp_front_input.h"
+#include "openrac/mp_front_settings.h"
+#include "openrac/mp_ui.h"
 
 /* The font the map prints with (mp_chat_hud.c). */
 #define HUD_FONT RAC3_MADDR(0x00241470u)
@@ -38,7 +44,101 @@ static struct {
  * one update for a picture, so a press seen only while drawing would be lost. */
 static unsigned g_pressed;
 
+/* The settings own one paused player and leave the other player's controller alone. */
+static int g_owner = -1;
+static openrac_front_pad g_pad;
+static int g_release = -1;
+
+void mp_pause_reset(void) {
+    /* A map can end with the chat editor or the settings open. */
+    if (g_owner >= 0) {
+        openrac_game_text_input(0);
+        openrac_mp_ui_blur();
+        openrac_front_reset();
+    }
+
+    g_owner = -1;
+    g_release = -1;
+    g_pad = (openrac_front_pad){0};
+    g_pressed = 0;
+    g_line.waits = 0;
+}
+
+void mp_pause_report(int port, uint8_t* report, int analog) {
+    /* The host has one port per local player. Keep Back from closing the underlying pause. */
+    if (port != g_owner && port != g_release) {
+        return;
+    }
+
+    /* The game's menu bits are the active-low report bytes inverted and swapped (pad_report.h). */
+    uint32_t held = ((uint32_t)report[0] << 8 | report[1]) ^ 0xFFFFu;
+
+    /* Digital mode has no axes. The middle half of an analog axis is at rest. */
+    if (analog) {
+        held |= report[4] < 64 ? 0x8000u : 0;
+        held |= report[4] > 192 ? 0x2000u : 0;
+        held |= report[5] < 64 ? 0x1000u : 0;
+        held |= report[5] > 192 ? 0x4000u : 0;
+    }
+
+    /* Accumulate presses until a picture is drawn. */
+    if (port == g_owner) {
+        g_pad.pressed |= held & ~g_pad.held;
+        g_pad.held = held;
+    } else if ((held & 0x10u) == 0) { /* Triangle, the menu's Back button. */
+        g_release = -1;
+    }
+
+    /* No buttons, centred sticks and released pressure sensors (pad_report.h). */
+    memset(report, 0xFF, 2);
+    memset(report + 2, analog ? 0x80 : 0, 4);
+    memset(report + 6, 0, OPENRAC_PAD_REPORT - 6);
+}
+
+/* Gives the shared input reader just the presses since its last poll. */
+static int pause_pad(openrac_front_pad* out) {
+    *out = g_pad;
+    g_pad.pressed = 0;
+    return 1;
+}
+
+void mp_pause_settings(void) {
+    /* Neither the lobby's data nor its commands are valid on a map. */
+    if (g_owner < 0) {
+        return;
+    }
+
+    openrac_front_state state = {.stage = OPENRAC_FRONT_STAGE_PAUSE, .local = 1};
+    openrac_front_fill_settings(&state);
+    const openrac_front_input input =
+        openrac_front_read_input(openrac_game_loaded_overlay(), pause_pad, 0);
+
+    rac3_front_shapes_kept(1);
+    const uint32_t sounds = openrac_front_frame(&state, &input);
+    rac3_front_shapes_kept(0);
+    openrac_frame_anchor(0);
+
+    /* Only preference edits are accepted while paused. */
+    for (openrac_front_command command; openrac_front_take(&command);) {
+        openrac_front_settings_command(&command);
+    }
+
+    /* A closed page returns to the same player's pause, without leaving the match. */
+    if (openrac_front_screen() == OPENRAC_FRONT_CLOSED) {
+        const int owner = g_owner;
+        mp_pause_reset();
+        g_release = owner;
+    }
+
+    rac3_front_play_sounds(sounds);
+}
+
 void mp_pause_pads(void) {
+    /* Losing the pause also releases its input, even when no HUD is drawn. */
+    if (g_owner >= 0 && !rac3_mp_paused_pad(g_owner)) {
+        mp_pause_reset();
+    }
+
     for (int local = 0; local < 2; local++) {
         const gaddr pad = rac3_mp_paused_pad(local);
 
@@ -61,9 +161,16 @@ void mp_pause_view(int local, const MpHud* hud) {
 
     g_line.hud = *hud;
 
-    if (pressed) {
-        mp_panel_sound(4);
-        openrac_game_multiplayer_menu();
+    /* Only the player who opened the page can operate it. */
+    if (pressed && g_owner < 0) {
+        g_owner = local;
+        rac3_front_install();
+        rac3_front_play_sounds(OPENRAC_FRONT_SOUND_SELECT);
+    }
+
+    /* The settings have their own prompts. */
+    if (g_owner >= 0) {
+        g_line.waits = 0;
     }
 }
 

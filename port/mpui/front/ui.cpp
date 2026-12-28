@@ -595,7 +595,8 @@ bool Ui::toggle(const Item& it, const Area& area, std::string_view label, bool& 
     if (stepped) {
         sound(SOUND_MOVE);
     }
-    if (stepped || it.chosen) {
+    // A list keeps disabled rows selectable for their help.
+    if (stepped || (enabled && it.chosen)) {
         on = !on;
         return true;
     }
@@ -695,6 +696,10 @@ int Ui::tabs(const Area& area, std::span<const std::string_view> labels, int cur
     const float cue = 13.0f;
     Area line = area;
     int next = current;
+    const auto clicked = [this](const Area& button) {
+        return m_reading && m_input.pointer_released && !m_dragged
+               && button.contains(m_input.pointer) && button.contains(m_pressed_at);
+    };
 
     // The shoulder buttons' prompts stand at both ends of the row of tabs.
     line.cut_left(prompt({line.x, line.middle_y() - cue * 0.5f}, cue, PRESS_L1) + 8.0f);
@@ -709,7 +714,7 @@ int Ui::tabs(const Area& area, std::span<const std::string_view> labels, int cur
     float room = line.w - prompt_width(cue, PRESS_R1) - 4.0f;
     auto [first, last] = tabs_shown(wants, current, room / kNarrowestTab);
     // An arrow at an end says that more tabs follow there.
-    const bool arrows = look().row_mark > 0.0f && last - first < count;
+    const bool arrows = last - first < count;
 
     if (arrows) {
         room -= 2.0f * kTabArrow;
@@ -718,6 +723,11 @@ int Ui::tabs(const Area& area, std::span<const std::string_view> labels, int cur
 
         if (first > 0) {
             m_painter->icon(Icon::LEFT, before, 16.0f, theme::kBright);
+
+            // A pointer must reach the hidden tabs without a shoulder button.
+            if (clicked(before)) {
+                next = first - 1;
+            }
         }
     }
 
@@ -754,6 +764,11 @@ int Ui::tabs(const Area& area, std::span<const std::string_view> labels, int cur
 
         if (last < count) {
             m_painter->icon(Icon::RIGHT, after, 16.0f, theme::kBright);
+
+            // Advance by the visible group.
+            if (clicked(after)) {
+                next = last;
+            }
         }
     }
 

@@ -50,7 +50,7 @@ The screens, all in `port/mpui/front/screens/`:
 | LOBBY, the server's chat rooms | `lobby.cpp` | the menu |
 | FRIENDS, and inviting them | `friends.cpp` | the menu |
 | CLAN | `clan.cpp` | the menu |
-| STATS and ONLINE SETTINGS | `stats.cpp` | the menu |
+| STATS and SETTINGS | `stats.cpp` | the menu |
 | SERVERS | `servers.cpp` | the menu |
 | STAGING, a game's room, and the team and skin picker | `staging.cpp` | joining or creating a game |
 | GAME OVER, the results | `results.cpp` | the end of a match |
@@ -215,7 +215,7 @@ The screen needs no change: it draws whatever is listed. Rules that depend on th
 Both are rows of one table in `common/lib/mp_filter_rows.c`, for both games: `mp_filter_name()`,
 `mp_filter_value()` and `mp_filter_choice()` (with its default) with `host` 0 for the filters of
 FIND GAME and 1 for the host's rules. A row shows up at once in the filters, in CREATE GAME
-(PLAYERS), in ONLINE SETTINGS and in the port's Multiplayer tab, and is saved.
+(PLAYERS), in SETTINGS and in the port's Multiplayer tab, and is saved.
 
 Rows are saved by their number (`game_list_filter_N`): **add new rows at the end**, or players'
 saved choices move to other rows. When the default is not 0, name the row in `filter_default()` in
@@ -225,6 +225,15 @@ MAP, WITH FRIENDS ONLY and HIDE STARTED GAMES are not in the table: `mp_front_st
 for the session only.
 
 ### A new online setting
+
+The window adds Graphics, Enhanced, Game and Controls to the online tabs.
+`debug/online_settings.cpp` takes the rows from `menu_catalog.cpp`. The window supplies current
+values and applies the commands through `debug/menu_items.cpp` and `debug/menu_controls.cpp`.
+Keep each option's bounds, choices, availability and save action there. Add translations for its
+label, values and help to `mpui/words_table.cpp`. MORE SETTINGS opens the window for bindings,
+files and other editors. The window's own shortcut still works.
+
+For settings specific to multiplayer, follow the steps below.
 
 In `mp_front_settings.c`: a number in `enum setting_id`, before the headings, and a row in
 `options[]` with `SWITCH`, `CHOICE` or `SLIDER`:
@@ -425,13 +434,15 @@ Every device moves the same selection. The prompts follow the device used last.
 
 | Screen | Circle | Square | Start | Other |
 | --- | --- | --- | --- | --- |
-| ONLINE PLAY | | your card | | R1 joins the invitation |
+| ONLINE PLAY | your card | settings | | R1 joins the invitation |
 | FIND GAME | refresh | filters | | |
-| CREATE GAME | create | | create | |
+| CREATE GAME | create | settings | create | |
 | SERVERS | refresh | favourite | its rules, or remove one you added | |
 | LOBBY | quick chat | the player's card | | L1, R1 the chat room |
 | FRIENDS | | add by name | | |
-| STAGING | ready | quick chat | start, for the host | |
+| STAGING, CO-OP STAGING | ready | settings | start, for the host | R1 opens quick chat |
+| CLAN, STATS, CO-OP HOST | | settings | | |
+| Up Your Arsenal match pause | | settings | | Triangle returns to pause |
 | GAME OVER | play again | chat | play again | |
 
 On a keyboard: the arrows, Enter, Escape, Tab, Page Up and Page Down, Home and End; T opens the
@@ -590,10 +601,13 @@ a text leaves the picture. Add a test when a screen sends a command that matters
 
 ```sh
 OPENRAC_RAC3_FRONT_DEMO=staging <the game>
+OPENRAC_RAC3_FRONT_DEMO=settings-graphics <the game>
 ```
 
 The names are `online`, `servers`, `find`, `create`, `lobby`, `staging`, `results`, `friends`,
 `clan`, `stats`, `settings` and `page`, the first page of the description `OPENRAC_RAC3_MP_UI` names.
+With a game window, `settings-graphics`, `settings-game` and `settings-controls` open the matching
+tab. The demo reads and saves the same preferences as the game.
 Everything can be pressed; nothing reaches a server. `game_language = 2` in the settings
 file starts in French, 3 in Spanish, 4 in German, 5 in Italian.
 
