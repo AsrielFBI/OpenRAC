@@ -218,6 +218,13 @@ class OwnName(unittest.TestCase):
                 "void camera_look_up_decay(s32 player) {\n}\n")
         self.assertEqual(prep.by_its_own_name(text), "void func_L03_003DA0E0(s32 i);\nvoid func_L03_003DA0E0(s32 player) {\n}\n")
 
+    def test_a_second_view_of_a_named_function_keeps_its_label(self):
+        text = ('extern void lerp_vec_r(V *, V, V) __asm__("func_L00_0025C710");\n'
+                "void lerp_vec_r(V *out, V a, V b) {\n}\n")
+        self.assertEqual(prep.by_its_own_name(text, {"func_L00_0025C710": ["lerp_vec"]}), text)
+        named = text.replace("lerp_vec_r", "lerp_vec_0025C710")
+        self.assertIn("void func_L00_0025C710(V *out", prep.by_its_own_name(named, {"func_L00_0025C710": ["lerp_vec"]}))
+
     def test_another_functions_label_stays(self):
         for text in ('void func_L03_003DA0E0_probe(s32 i) __asm__("func_L03_003DA148");\n',
                      'extern f32 vec_length(s32) __asm__("func_0038CEA8");\nvoid f(s32 a) {\n'

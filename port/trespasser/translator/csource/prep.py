@@ -1222,13 +1222,20 @@ def pass_left_out(text: str, table: dict) -> str:
     return text
 
 
-def by_its_own_name(text: str) -> str:
+def by_its_own_name(text: str, readable: dict[str, list[str]] | None = None) -> str:
     """TEXT with a function the decompilation defines by another name (NAME_probe, or a readable one), labelled with the
-    assembler name NAME, defined as NAME: what reads a file by the functions it defines finds it."""
+    assembler name NAME, defined as NAME: what reads a file by the functions it defines finds it.
+
+    A function with a readable name of its own (READABLE, see readable_names) keeps a label on any other name, but for
+    that name with the address after it: rac1-decomp's interpolate_vector_r takes its vectors by value, where the
+    header's interpolate_vector takes pointers, so it can't be defined by the header's name."""
     label = re.compile(r'^([^\n;{}"]*\b)(\w+)(\s*\([^;{}"]*\))\s*__asm__\s*\("(func_(?:L\d\d_)?[0-9A-F]{8})"\)\s*;', re.M)
     # Only one the file defines: a name for a function of another file keeps its label (and its own types).
     names = {m.group(2): m.group(4) for m in label.finditer(text)
              if re.search(rf"^\w[^\n;{{}}\"=()]*\b{m.group(2)}\s*\([^;{{}}\"()]*\)\s*\{{", text, re.M)}
+    known = {name: {n for n in (readable or {}).get(name, ()) if not n.startswith("func_")} for name in names.values()}
+    names = {own: name for own, name in names.items()
+             if own.startswith("func_") or not known[name] or own in known[name] | {f"{n}_{name[-8:]}" for n in known[name]}}
     text = label.sub(lambda m: f"{m.group(1)}{m.group(2)}{m.group(3)};" if m.group(2) in names else m.group(0), text)
     for alias, name in names.items():
         text = re.sub(rf"\b{alias}\b", name, text)
@@ -1446,11 +1453,20 @@ def apply_decomp_workarounds(rel: str, text: str) -> str:
     return text
 
 
+_READABLE: dict = {}  # readable_names of the aliases asked for last, without a release
+
+
 def readable_names(aliases: dict[str, str], release) -> dict[str, list[str]]:
     """The primary release's address name -> the readable names that stand for it (ALIASES' values
-    are the release's names; RELEASE names the primary's)."""
+    are the release's names; RELEASE, when there is one, names the primary's)."""
     if not aliases:
         return {}
+    if release is None:
+        if _READABLE.get("of") is not aliases:
+            _READABLE.update({"of": aliases, "names": {}})
+            for readable, address in aliases.items():
+                _READABLE["names"].setdefault(address, []).append(readable)
+        return _READABLE["names"]
     if getattr(release, "_readable", None) is None or release._readable[0] is not aliases:
         by_new: dict[str, list[str]] = {}
         for readable, address in aliases.items():
@@ -1582,7 +1598,7 @@ def _prepare_file(path: Path) -> tuple[set[str], set[str]]:
         text = release.splice(text, rel, readable_names(aliases or {}, release))
     if o["set_aside"] is not None and rel not in o["set_aside"].get("except", ()):
         text = read_set_aside(text)
-    text = without_linkage(by_its_own_name(text))
+    text = without_linkage(by_its_own_name(text, readable_names(aliases or {}, release)))
     if long_long_128 and rel in long_long_128:
         text = widen_long_long(text, long_long_128[rel])
     if release is not None:
