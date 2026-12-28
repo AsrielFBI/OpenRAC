@@ -114,8 +114,8 @@ below 110, two below 180 and one at 180 or more. An empty scale means no
 sample. See [TIME](../../port/game/rac3-pal/docs/MP_PROTOCOL.md#room-policy-and-moderation)
 for the optional reply fields.
 
-In team games the port places the same team shape beside visible radar directions
-and matching player name tags. The map supplies the visible widgets and printed
+In team games the port places the same team shape beside other players' visible
+radar arrows and matching name tags. The map supplies the visible widgets and printed
 names. The port never projects other players into view for this purpose.
 
 ## Maintaining the marks

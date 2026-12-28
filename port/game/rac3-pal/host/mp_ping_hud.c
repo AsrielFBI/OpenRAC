@@ -159,6 +159,9 @@ void mp_hud_radar(int local, const MpHud* hud) {
     /* The radar goes out to the right with the rest of the HUD (hud.c). */
     const float side = mp_hud_side(w);
 
+    /* The first frame model gives this view's radar centre (seen in game code: mp_radar_start). */
+    gaddr centre = mp_hud_element(page, 0x30001u);
+
     /* RADAR_LABEL in mp_wide.c advances once for each visible direction, not for every slot. */
     for (unsigned id = 0x30004u; id <= 0x3000Bu; ++id) {
         const gaddr item = mp_hud_element(page, id);
@@ -166,13 +169,29 @@ void mp_hud_radar(int local, const MpHud* hud) {
         if (!item) {
             continue;
         }
+
+        /* The position in view fractions and first corner colour (seen in game code:
+         * gui_element_set_position_front, image_widget_set_colors). */
+        const float widget_x = GREF(float, item + 0x10u);
+        const float widget_y = GREF(float, item + 0x14u);
+        const uint32_t sprite = GREF(uint32_t, item + 0x38u);
+
+        /* The viewer's arrow has zero offset and alpha 128. A player directly above or below
+         * also projects to the centre but fades with distance (seen in game code: mp_radar_update,
+         * mp_radar_update_us). Skip at most one badge when players overlap. */
+        if (centre && (sprite >> 24) == 128 && widget_x == GREF(float, centre + 0x10u)
+            && widget_y == GREF(float, centre + 0x14u)) {
+            centre = 0;
+            continue;
+        }
+
         /* func_003EDB68 uses fractions of the local view. Keep the arrow tip clear. */
-        const float x = GREF(float, item + 0x10u) * w;
-        float y = GREF(float, item + 0x14u) * h;
+        const float x = widget_x * w;
+        float y = widget_y * h;
 
         /* In a split screen the HUD is as high as the game's own view, at the view's bottom. */
         if (views == 2) {
-            y = h - (1 - GREF(float, item + 0x14u)) * SPLIT_HUD_HEIGHT;
+            y = h - (1 - widget_y) * SPLIT_HUD_HEIGHT;
         }
 
         if (!(x >= 0 && x <= w && y >= 0 && y <= h)) {
@@ -187,8 +206,8 @@ void mp_hud_radar(int local, const MpHud* hud) {
 
             ready = 1;
         }
-        /* The first sprite corner (func_003EF288) or the model tint (func_003EFF18). */
-        const uint32_t sprite = GREF(uint32_t, item + 0x38u);
+
+        /* Keep the fallback for widgets whose first corner has no team colour. */
         const uint32_t model = GREF(uint32_t, item + 0x50u);
 
         for (int team = 0; team < 8; ++team) {
