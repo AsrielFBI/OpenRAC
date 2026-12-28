@@ -9,7 +9,6 @@
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
-#include <time.h>
 
 #include "../../common/lib/mp_match_draw.h"
 #include "../../common/lib/mp_text.h"
@@ -22,6 +21,7 @@
 #include "openrac/game_host.h"
 #include "openrac/guest.h"
 #include "openrac/host_env.h"
+#include "openrac/net_frame.h"
 
 #define HUD_STEEL 0x80959595u
 #define HUD_GLASS 0x40000000u
@@ -59,11 +59,7 @@ typedef struct {
 } Page;
 
 static double now(void) {
-    struct timespec at;
-
-    timespec_get(&at, TIME_UTC);
-
-    return (double)at.tv_sec + (double)at.tv_nsec * 1e-9;
+    return (double)openrac_net_ms() * 1e-3;
 }
 
 /* ---- Shapes ---- */
