@@ -5,12 +5,15 @@
 // rac3's offsets where its blocks moved from Going Commando's (the eye, the view block, the fog,
 // the cap), and a moby record at Going Commando's offsets, which MobyProc shows are rac3's too.
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <optional>
+#include <utility>
 #include <vector>
 
 #include "game/common/profile.h"
+#include "polaris/features/scene/game_scenery.h"
 #include "tests/check.h"
 
 namespace {
@@ -494,6 +497,92 @@ void draws_multiplayer_heroes_in_their_skin_and_team() {
     CHECK(clear.mobys.size() == 3u && clear.mobys[1].palette == 0);
 }
 
+// Gives class slot one a colour list with a padding word between two packets.
+void put_node_class(std::vector<std::uint8_t>& ram, std::uint32_t table) {
+    // Two synthetic packets of three vertices, each padded to four in the console cache.
+    constexpr std::uint32_t kHeader = 0x1000;
+    constexpr std::uint32_t kPackets = 0x1100;
+    constexpr std::uint32_t kData = 0x1200;
+    constexpr std::uint32_t kList = 0x20;
+
+    // Full-detail packet descriptors, lighting data and colour list (seen in game code:
+    // tie_class_prepare_mp and tie_set_colour).
+    put_word(ram, table + 4, kHeader);
+    put_word(ram, kHeader, kPackets);
+    ram[kHeader + 0xC] = 2;
+    ram[kPackets + 10] = 3;
+    ram[kPackets + 16 + 10] = 3;
+    put_word(ram, kHeader + 0x34, kData);
+    put_word(ram, kHeader + 0x78, kList);
+
+    // Four offsets in bytes, out of order. The word at 12 is padding and 9 is unaligned.
+    constexpr std::array<std::uint16_t, 5> kOffsets{4, 16, 12, 4, 9};
+
+    std::memcpy(ram.data() + kData + kList, kOffsets.data(), sizeof(kOffsets));
+}
+
+// Checks that a stationary tie changes only the listed vertices even without a console cache slot.
+void test_node_colours() {
+    // Two records for the same class, each with a 32-byte sphere and lighting record on map 40
+    // (seen in game code: tie_follow_moby_mp). Start with six grey vertices.
+    constexpr std::uint32_t kGrey = 0x80404040u;
+    constexpr std::size_t kRecordBytes = 0x20;
+    constexpr std::size_t kTies = 2;
+
+    g_overlay = 40;
+
+    // Relocate each disc's level 39 class table (seen in game code: tie_class_prepare_mp).
+    for (const auto& [game, table] :
+         {std::pair{"rac3-pal", 0x002BA440u}, std::pair{"rac3-ntsc", 0x002BA540u}}) {
+        const host::GameProfile& profile = host::game_profile(game);
+        auto ram = memory(kMultiplayerMenu);
+        std::array<std::uint8_t, kTies * kRecordBytes> records{};
+        const std::uint32_t classes = openrac_relocate_level_data(kMultiplayerMenu.level, table);
+
+        put_node_class(ram, classes);
+
+        // Class slot one with no colour cache entry or current detail level. Without flag 2,
+        // the bits in the sphere centre are coordinates alone (seen in game code: tie_set_colour).
+        records[0x1D] = 1;
+        records[kRecordBytes + 0x1D] = 1;
+        records[0x14] = 0xFF;
+        records[0x15] = 0xFF;
+        records[0x1F] = 0xFF;
+        records[8] = 0xFF;
+        CHECK(profile.tie_colours(ram, records).ties.empty());
+
+        // Flag 2 makes the low six bits of each sphere word RGB, expanded by two bits with
+        // alpha 0x80. Blue 63 becomes 252, then red 63 and green 16 become 252 and 64.
+        records[0x1E] = 2;
+        const scene::TieColours blue = profile.tie_colours(ram, records);
+
+        records[0] = 0xFF;
+        records[4] = 0xD0;
+        records[8] = 0xC0;
+        const scene::TieColours red = profile.tie_colours(ram, records);
+
+        CHECK(blue.ties.size() == kTies && red.ties.size() == kTies);
+        CHECK(blue.colour(0) == 0x80FC0000u);
+        CHECK(red.colour(0) == 0x800040FCu);
+        CHECK(red.colour(1) == 0);
+
+        // The second packet starts at vertex three in the export. The other tie stays grey.
+        std::array<std::uint32_t, 6> colours{};
+
+        colours.fill(kGrey);
+        red.apply(1, colours);
+        CHECK(colours[1] == kGrey);
+        red.apply(0, colours);
+        CHECK((colours == std::array{kGrey, red.colour(0), kGrey, red.colour(0), kGrey, kGrey}));
+
+        // A truncated class header must leave the export alone.
+        put_word(ram, classes + 4, static_cast<std::uint32_t>(ram.size() - 1));
+        CHECK(profile.tie_colours(ram, records).ties.empty());
+    }
+
+    g_overlay = 0;
+}
+
 // Checks each disc's table of sounds: the single-player's is the same on both, the multiplayer's is not.
 void has_each_programs_sounds() {
     for (const auto& [game, multiplayer] :
@@ -524,6 +613,7 @@ int main() {
     lights_from_each_programs_bank();
     draws_inferno_mode_as_infernox();
     draws_multiplayer_heroes_in_their_skin_and_team();
+    test_node_colours();
 
     return openrac::test::result();
 }

@@ -267,8 +267,8 @@ void test_level_words_and_tie_cap_offset() {
     CHECK(captured.scenery.matrices[0].size() == kCounts[0]);
 }
 
-// An edited list keeps what the game says of the disc's own instances, wherever they are in it, and
-// one the game does not hold stands as loaded: not moved, hidden, lit or swayed.
+// Checks that edits keep each original instance's lighting, colour, movement and visibility,
+// leaving added instances as loaded.
 void test_edited_list_follows_its_own_records() {
     constexpr std::uint16_t kLights = 0xFF21;  // Two point lights.
     constexpr std::array<float, 2> kLean{0.5f, 0.25f};
@@ -287,6 +287,11 @@ void test_edited_list_follows_its_own_records() {
     loaded[1].matrix = {1, 2, 3, 0, 4, 5, 6, 0, 7, 8, 9, 0, 10, 11, 12, 1};
     auto scenery = fixture.capture().scenery;
 
+    // The second tie has a red vertex which must move with its record.
+    constexpr std::uint32_t kRed = 0x80000080u;
+
+    scenery.tie_colours.vertices = {{0}};
+    scenery.tie_colours.ties = {{}, {kRed, 0}, {}};
     scenery.sway[0] = {kLean, {}, kLean};
     openrac::frontend::order_as_loaded(scenery, 0, kRecords, loaded);
     CHECK(scenery.matrices[0].size() == loaded.size());
@@ -297,6 +302,8 @@ void test_edited_list_follows_its_own_records() {
     CHECK(scenery.matrices[0][1] == added);
     CHECK(scenery.tie_hidden == std::vector<std::uint8_t>({1, 0, 1}));
     CHECK(scenery.tie_lights == std::vector<std::uint16_t>({kLights, 0xFFFF, kLights}));
+    CHECK(scenery.tie_colours.colour(0) == kRed);
+    CHECK(scenery.tie_colours.colour(1) == 0);
     const std::vector<std::array<float, 2>> leans{{}, {}, kLean};
 
     CHECK(scenery.sway[0] == leans);

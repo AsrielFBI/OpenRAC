@@ -911,10 +911,11 @@ private:
     // flush.
     std::vector<std::uint32_t> m_light_texels;
     std::vector<std::pair<std::size_t, std::size_t>> m_light_dirty;
-    // Lights tie `i` again by `matrix` and `points` (nullptr: its colours as loaded) into the
-    // light texture.
+    // Lights tie `i` by `matrix` and `points` (null matrix for loaded colours), then applies
+    // the game's `overrides` to the selected vertices.
     void relight_moved_tie(
         std::size_t i,
+        const TieColours& overrides,
         const Mat4* matrix,
         std::span<const TiePointLight> points = {},
         const std::array<float, 4>& sphere = {}
@@ -950,8 +951,8 @@ private:
     // Finds the ties whose back faces the game leaves out for a camera at `eye` with matrix `view`
     // (m_tie_front_only); returns whether they changed.
     bool choose_near_ties(const renderer::Vec3& eye, const renderer::Mat4& view);
-    // The first time scenery layer `k` is moved: checks the game's matrices `now` are its loaded
-    // instances' (nine in ten), and sizes its moved state.
+    // Checks that nine in ten matrices in `now` match layer `k` at load and sizes its movement
+    // and lighting caches on first use.
     void check_scenery_order(std::size_t k, const std::vector<std::array<float, 12>>& now);
     // Returns how the game holds an instance loaded with matrix `m` now that its matrix is `g`:
     // as loaded (0), moved (1, `w` set to `g` made 4 by 4), or zeroed or `gone` (2).
@@ -966,8 +967,7 @@ private:
     void relight_scenery_shrub(
         std::size_t k, std::size_t i, bool moved_now, const Mat4& where, const GameScenery& game
     );
-    // Lights tie `i` of layer `k` again at `where` (`moved_now`: the game moved it) when it or the
-    // point lights reaching it changed.
+    // Lights tie `i` again at `where` when its matrix, point lights or scripted colour change.
     void relight_scenery_tie(
         std::size_t k, std::size_t i, bool moved_now, const Mat4& where, const GameScenery& game
     );

@@ -28,6 +28,7 @@
 #include "assets/geometry/moby_animation.h"
 #include "polaris/core/math.h"
 #include "polaris/core/settings/cloud_shadow_settings.h"
+#include "polaris/features/scene/game_scenery.h"
 #include "polaris/features/scene/moby_shadow.h"
 #include "polaris/features/scene/point_light_rules.h"
 #include "polaris/features/scene/shrub_draw.h"
@@ -555,6 +556,13 @@ public:
     // which TieProc tests in the occlusion mask, and the classes the distances within which it
     // leaves out a tie's back faces. 0: every tie is drawn, both sides (the others, not looked at).
     [[nodiscard]] virtual std::uint32_t tie_class_table() const { return 0; }
+
+    // Returns the colours the game wrote to its tie `records`, in record order, or empty for none.
+    [[nodiscard]] virtual scene::TieColours tie_colours(
+        std::span<const std::uint8_t> /*ram*/, std::span<const std::uint8_t> /*records*/
+    ) const {
+        return {};
+    }
 
     // The terrain the port hides from afar though the game's occlusion mask shows it: pieces of
     // rooms that hang in the sky of another place. None for a game without such pieces.

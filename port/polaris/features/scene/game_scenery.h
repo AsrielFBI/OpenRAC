@@ -6,10 +6,46 @@
 #pragma once
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
+#include <span>
 #include <vector>
 
 namespace openrac::scene {
+
+// The colours the game writes over part of a tie's lighting. Ties of one class share a vertex list.
+struct TieColours {
+    // One tie's colour and the list it applies to.
+    struct Entry {
+        std::uint32_t rgba = 0;  // Zero keeps the ordinary lighting.
+        std::uint8_t slot = 0;   // Class slot in vertices.
+    };
+
+    std::vector<Entry> ties;                           // In placement order, empty for none.
+    std::vector<std::vector<std::uint16_t>> vertices;  // Indices in the exported colour runs.
+
+    // Returns the colour of tie `index`, or zero when it keeps its lighting.
+    [[nodiscard]] std::uint32_t colour(std::size_t index) const {
+        // A frame without scripted colours has no entries.
+        return index < ties.size() ? ties[index].rgba : 0;
+    }
+
+    // Applies tie `index`'s colour after lighting, leaving the rest of the model alone.
+    void apply(std::size_t index, std::span<std::uint32_t> colours) const {
+        // An uncoloured tie may share its class with a coloured one.
+        if (colour(index) == 0 || ties[index].slot >= vertices.size()) {
+            return;
+        }
+
+        // A replacement mesh can have a shorter run than the game's.
+        for (const std::uint16_t vertex : vertices[ties[index].slot]) {
+            // Keep each write within this instance.
+            if (vertex < colours.size()) {
+                colours[vertex] = ties[index].rgba;
+            }
+        }
+    }
+};
 
 // The ties and shrubs as the game holds them this tick (GameProfile::scenery_matrices), one per
 // instance as loaded in each layer's order: the matrices' first three columns and translation; and
@@ -20,6 +56,8 @@ struct GameScenery {
     std::array<std::vector<std::array<float, 12>>, 2> matrices;
     std::vector<std::array<float, 4>> tie_spheres;
     std::vector<std::uint16_t> tie_lights;
+    // The game's changes to the lit vertex colours.
+    TieColours tie_colours;
     // The same of the shrubs (their records' +0 and +0x1E).
     std::vector<std::array<float, 4>> shrub_spheres;
     std::vector<std::uint16_t> shrub_lights;

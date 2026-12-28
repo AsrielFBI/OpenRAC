@@ -550,6 +550,11 @@ void LevelScene::check_scenery_order(std::size_t k, const std::vector<std::array
     moved.lit.assign(count, renderer::identity());
     moved.lit_set.assign(count, 0xFF);
     moved.lit_points.assign(count, {});
+
+    // The light texture starts with the exported colours for each new level.
+    if (kSceneryLayers[k] == Layer::Ties) {
+        moved.lit_colour.assign(count, 0);
+    }
 }
 
 std::uint8_t LevelScene::moved_state(
@@ -724,25 +729,28 @@ void LevelScene::relight_scenery_tie(
     }
 
     const std::uint8_t set = moved_now || lights > 0 ? m_tie_relight[i].light_set : 0xFF;
+    const std::uint32_t colour = game.tie_colours.colour(i);
 
-    // The same set, matrix and lights as last time: its colours are already right.
-    if (moved.lit_set[i] == set
+    // The game can change the colour of a stationary tie without changing any light.
+    if (moved.lit_colour[i] == colour && moved.lit_set[i] == set
         && (set == 0xFF || (moved.lit[i] == where && moved.lit_points[i] == key))) {
         return;
     }
 
     // Neither moved nor reached: the colours as loaded.
     if (set == 0xFF) {
-        relight_moved_tie(i, nullptr);
+        relight_moved_tie(i, game.tie_colours, nullptr);
     } else {
         relight_moved_tie(
             i,
+            game.tie_colours,
             &where,
             std::span<const TiePointLight>(points.data(), lights),
             listed ? game.tie_spheres[i] : std::array<float, 4>{}
         );
     }
 
+    moved.lit_colour[i] = colour;
     moved.lit[i] = where;
     moved.lit_set[i] = set;
     moved.lit_points[i] = key;
@@ -750,6 +758,7 @@ void LevelScene::relight_scenery_tie(
 
 void LevelScene::relight_moved_tie(
     std::size_t i,
+    const TieColours& overrides,
     const Mat4* matrix,
     std::span<const TiePointLight> points,
     const std::array<float, 4>& sphere
@@ -792,6 +801,7 @@ void LevelScene::relight_moved_tie(
         colours.assign(m_light_colours.begin() + first, m_light_colours.begin() + first + count);
     }
 
+    overrides.apply(i, colours);
     upload_light_colours(first, colours);
 }
 

@@ -167,15 +167,24 @@ struct Capture {
         }
     }
 
-    // Reads tie lighting and persistent hiding; camera visibility never removes a caster.
+    // Reads tie lighting, scripted colours and persistent hiding. Camera visibility keeps casters.
     void read_ties() {
         // A tie record is 0x20 bytes: the sphere at 0, the light at +0x1A, the distance at +0x1C,
         // the hidden bit 4 of +0x1E (assumed).
+        constexpr std::size_t kRecordBytes = 0x20;
+
         // A missing record table leaves ties as exported.
-        if (const gaddr at = table(words[2], counts[0], 0x20); at != 0) {
+        if (const gaddr at = table(words[2], counts[0], kRecordBytes); at != 0) {
             output.scenery.tie_spheres.resize(counts[0]);
             output.scenery.tie_lights.resize(counts[0]);
             output.scenery.tie_hidden.resize(counts[0]);
+
+            // Scripted colours belong to individual ties even when their matrices stay still.
+            if (layout.profile) {
+                output.scenery.tie_colours =
+                    layout.profile->tie_colours(ram, ram.subspan(at, counts[0] * kRecordBytes));
+            }
+
             // The cap, in 16-unit steps (lw s1; srl 4): a tie's own distance is its record's byte at
             // +0x1C in the same steps, and the cull takes the smaller, shifted back (pminw; dsll32 4).
             // No records' word has no cap to read.
@@ -195,7 +204,7 @@ struct Capture {
 
             // Persistent hiding and far distance apply to both visible geometry and shadow casters.
             for (std::size_t i = 0; i < counts[0]; ++i) {
-                const std::uint8_t* r = ram.data() + at + i * 0x20;
+                const std::uint8_t* r = ram.data() + at + i * kRecordBytes;
 
                 std::memcpy(output.scenery.tie_spheres[i].data(), r, 16);
                 std::memcpy(&output.scenery.tie_lights[i], r + 0x1A, 2);
@@ -380,6 +389,12 @@ void order_as_loaded(
 
     reorder(k == 0 ? scenery.tie_spheres : scenery.shrub_spheres, records, {});
     reorder(k == 0 ? scenery.tie_lights : scenery.shrub_lights, records, kNoLights);
+
+    // Only the ties carry scripted vertex colours.
+    if (k == 0) {
+        reorder(scenery.tie_colours.ties, records, {});
+    }
+
     reorder(k == 0 ? scenery.tie_hidden : scenery.shrub_hidden, records, std::uint8_t{0});
     reorder(scenery.sway[k], records, {});
 }

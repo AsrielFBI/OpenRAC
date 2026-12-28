@@ -36,6 +36,8 @@ struct SceneryLayout {
     // The table of the ties' classes (GameProfile::tie_class_table); 0: neither the ties'
     // occlusion words nor their near faces are read.
     std::uint32_t tie_classes = 0;
+    // The caller's profile decodes any colours in the tie records during capture.
+    const host::GameProfile* profile = nullptr;
 };
 
 // Reads records on the capture thread; `words` names matrix and record-pointer globals from

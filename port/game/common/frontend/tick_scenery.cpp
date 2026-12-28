@@ -202,7 +202,8 @@ std::optional<scene::GameScenery> scenery_matrices(
         g->render.profile->scenery_matrices_level(),
         {g->render.profile->tie_cap_after_records(),
          g->render.profile->terrain_before_tie_records(),
-         g->render.profile->tie_class_table()},
+         g->render.profile->tie_class_table(),
+         g->render.profile},
         {g->render.level.tie_classes, g->render.profile->game_distance_ties()}
     );
 

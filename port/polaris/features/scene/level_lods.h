@@ -32,11 +32,13 @@ struct Scenery {
 struct MovedScenery {
     std::vector<std::uint8_t> state;
     std::vector<Mat4> matrix;
-    // A tie's matrix, light set and point lights when it was last lit again
-    // (relight_moved_tie); lit_set 0xFF: its colours as loaded.
+    // A tie's matrix, light set and point lights when it was last lit again.
+    // Light set 0xFF uses the loaded colours before applying the game's changes.
     std::vector<Mat4> lit;
     std::vector<std::uint8_t> lit_set;
     std::vector<std::array<float, 32>> lit_points;
+    // The last scripted colour uploaded for each tie, zero when it keeps its lighting.
+    std::vector<std::uint32_t> lit_colour;
     int checked = -1;
 };
 
