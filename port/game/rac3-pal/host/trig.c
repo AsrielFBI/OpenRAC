@@ -224,6 +224,13 @@ static void store_rows(gaddr address, const float rows[3][4]) {
     }
 }
 
+/* A rotation has no translation. Its fourth row is VU0's (0, 0, 0, 1) at byte 48. */
+static void store_fourth_row(gaddr out) {
+    static const float kW[4] = {0, 0, 0, 1};
+
+    store_quad(out + 0x30u, kW);
+}
+
 /* ---- The routines that start the program ---- */
 
 /* func_0038D478, func_0038D490: the angle in, its cosine or sine out. */
@@ -246,9 +253,16 @@ static void euler_routine(gaddr out, gaddr angles) {
     store_rows(out, rows);
 }
 
+/* The multiplayer maps' matrix_from_angles stores vf23 too. The Hovership sets only x, y and z
+ * of its push, so a stale fourth row lets its w add speed even with the stick centred
+ * (seen in game code: matrix_from_angles, hover_vehicle_fly and vec4_transform). */
+static void euler_matrix_routine(gaddr out, gaddr angles) {
+    euler_routine(out, angles);
+    store_fourth_row(out);
+}
+
 /* func_0038DBF0: the quaternion at `q`, three rows to `out`; func_0038DC10 adds (0, 0, 0, 1). */
 static void quaternion_routine(gaddr q, gaddr out, int fourth_row) {
-    static const float kW[4] = {0, 0, 0, 1};
     float in[4];
 
     float rows[3][4];
@@ -258,7 +272,7 @@ static void quaternion_routine(gaddr q, gaddr out, int fourth_row) {
 
     /* func_0038DC10 ends the matrix with the row (0, 0, 0, 1). */
     if (fourth_row) {
-        store_quad(out + 0x30u, kW);
+        store_fourth_row(out);
     }
 }
 
@@ -957,7 +971,7 @@ static void arc_multiplayer(gaddr arc) {
 }
 
 /* One map's copies, by the names of its functions (mp_func_L<map>_<place>). The
- * arguments are the places of the cosine, the sine, the two Euler rows, the quaternion rows and
+ * arguments are the places of the cosine, the sine, the Euler rows and matrix, quaternion rows and
  * matrix, the turn about an axis, the moby matrix and its kept form, the ring, the outline about
  * two circles, and the grid's relink the moby matrix ends in. */
 #define MP_VU0_COPIES(p, c_at, s_at, e_at, e2_at, q_at, q4_at, t_at, m_at, k_at, r_at, a_at, g_at) \
@@ -971,7 +985,7 @@ static void arc_multiplayer(gaddr arc) {
         euler_routine(out, angles);                                                                \
     }                                                                                              \
     void p##e2_at(gaddr out, gaddr angles) {                                                       \
-        euler_routine(out, angles);                                                                \
+        euler_matrix_routine(out, angles);                                                         \
     }                                                                                              \
     void p##q_at(gaddr q, gaddr out) {                                                             \
         quaternion_routine(q, out, 0);                                                             \
@@ -1015,9 +1029,9 @@ void mp_func_L39_00590CD8(gaddr out, gaddr angles) {
     euler_routine(out, angles);
 }
 
-/* Writes the rows of the Euler angles at `angles` to `out`: level 39's second copy. */
+/* Writes the 4x4 rotation from `angles` to `out` in level 39. */
 void mp_func_L39_00590CF8(gaddr out, gaddr angles) {
-    euler_routine(out, angles);
+    euler_matrix_routine(out, angles);
 }
 
 /* Writes the rows of the quaternion at `q` to `out`: level 39's copy. */

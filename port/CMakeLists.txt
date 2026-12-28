@@ -1172,10 +1172,11 @@ openrac_add_test_run(rac3_mp_wide_ntsc_24 rac3_mp_wide_ntsc 24)
 # The names over 24 players' heads are kept apart, and what moves for them is put back.
 openrac_add_c_test(rac3_mp_names NO_STRICT_ALIASING MATH
   INCLUDES . game/common/include runtime/include game/rac3-pal/host)
-# The Hovership's steering step: the numbers it reads and never sets start at 0, in C or from the disc.
-openrac_add_c_test(rac3_hovership NO_STRICT_ALIASING
-  SOURCES tests/rac3_hovership_test.c game/rac3-pal/host/hovership.c
-  INCLUDES tests/rac3_host runtime/include)
+# The Hovership's steering step on a used stack in single player and multiplayer.
+openrac_add_c_test(rac3_hovership NO_STRICT_ALIASING NO_FP_CONTRACT MATH
+  SOURCES tests/rac3_hovership_test.c game/rac3-pal/host/hovership.c game/common/lib/vu0_sine.c
+  INCLUDES . tests/rac3_host runtime/include game/rac3-pal/host
+  LIBS openrac_ps2float)
 # The pieces of a broken moby: the places of those its mask leaves out read 0 when some are set on fire.
 openrac_add_c_test(rac3_crate_debris NO_STRICT_ALIASING
   SOURCES tests/rac3_crate_debris_test.c game/rac3-pal/host/crate_debris.c
