@@ -31,6 +31,26 @@ Every function of the game is C: the decompilation's, or the port's own (below).
 has the same C of the game as one with it, and `checks/assembly_allow.tsv` keeps it so: a function without C that the game
 reaches stops the build.
 
+## What is next
+
+In this order. The third is open: it is only worth it if the second shows it, or if Enhanced lighting is wanted for this
+game.
+
+1. **Play it through by hand,** from the title to the end and into the second round, and fix what is found. It needs a
+   disc and a player, no code.
+2. **Measure the speed** in full scenes (a big fight, a flight, a match with two views), on a modest computer too: how
+   much of a picture's time the processor spends on the meshes ([PROFILING.md](../../../docs/port/PROFILING.md)). No
+   careful measurement is written down yet; the numbers belong in [DRAWING.md](docs/DRAWING.md).
+3. **A renderer of its own,** if the numbers ask for it: a bucket of the renderer that keeps the meshes on the graphics
+   card and does the work of [rac5_shading.h](../../assets/geometry/rac5_shading.h) in a shader. Today the port keeps each
+   mesh as long as its bytes stay the same, and the processor lights and places it for every frame
+   (`host/mesh_strips.cpp`). The comparisons in DRAWING.md ("Checked") have to hold with it.
+
+Unlike the first four games, this one needs no levels read from the disc before the first play, and would not with that
+renderer either. It has an engine and a level format of its own, which the other games' level export does not fit, and its
+meshes come from the running game. A reader for its levels would be a piece of work of its own, for the baked light of
+Enhanced lighting and for editing them.
+
 ## Files
 
 | File | |

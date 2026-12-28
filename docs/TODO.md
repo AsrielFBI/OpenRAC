@@ -7,6 +7,8 @@ and remove the section when it lands.
 
 Known bugs that are guarded but not properly fixed are in
 [port/KNOWN_ISSUES.md](port/KNOWN_ISSUES.md).
+What comes next for Size Matters, up to a renderer of its own, is in
+[its port's README](../port/game/rac5-ntsc/README.md#what-is-next).
 
 ## 1. The rest of the bigger moby pool for Ratchet & Clank (port)
 

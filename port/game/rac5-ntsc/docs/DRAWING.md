@@ -174,3 +174,5 @@ The game keeps its pictures in the order of the chip's memory, which
 **A renderer of its own**, perhaps: a bucket that keeps the meshes on the graphics card and does the work of
 `rac5_shading.h` in a shader. Better for speed and for Enhanced lighting; it needs a place in the renderer's
 interface.
+
+What comes before it, and when it is worth it: [the README](../README.md#what-is-next).
