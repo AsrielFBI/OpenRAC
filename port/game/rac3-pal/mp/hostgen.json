@@ -7,9 +7,9 @@
   "prefix": "mp_",
   "protos_include": "mp_protected.h",
   "gref_members": [
-    "f19E6",
-    "b19E6",
-    "unk1A41",
+    "GatlingCheckedHero.unk_19E6",
+    "NodeTurretCheckedHero.unk_19E6",
+    "struct MpHero.unk_1A41",
     "ScrambledValueKeyMp.key"
   ],
   "frame_rate": 60,

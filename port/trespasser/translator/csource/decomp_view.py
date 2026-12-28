@@ -32,7 +32,7 @@ from openrac_common import files  # noqa: E402
 
 sys.path.insert(0, str(next(p for p in Path(__file__).resolve().parents if p.name == "trespasser")))
 from translator import reuse  # noqa: E402
-from translator.csource import rac4_view  # noqa: E402
+from translator.csource import prep, rac4_view  # noqa: E402
 
 # The games whose decompilation names its files.
 GAMES = ("rac2", "rac3", "rac4")
@@ -95,6 +95,25 @@ def _export_names(source: Path, folder: Path) -> None:
                        check=True, stdout=subprocess.DEVNULL)
 
 
+def _macro_names(source: Path, exported: Path, units: dict[Path, bytes]) -> None:
+    """Restores address names in #define bodies the exporter leaves alone, using each file's own headers."""
+    headers = {}
+    for rel, data in units.items():
+        path = exported / rel
+        if not path.is_file():
+            continue
+        aliases = {}
+        for name in re.findall(rb'^#include "(names/[\w/]+\.h)"', data, re.M):
+            if name not in headers:
+                header = source / "include" / name.decode()
+                headers[name] = prep.read_aliases(prep.read_alias_header(header)) if header.is_file() else {}
+            aliases.update(headers[name])
+        text = path.read_text(encoding="utf-8", errors="surrogateescape")
+        fixed = prep.unalias(text, aliases, macros_only=True)
+        if fixed != text:
+            path.write_text(fixed, encoding="utf-8", errors="surrogateescape", newline="\n")
+
+
 KEPT = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "openrac/exported-names"
 
 
@@ -108,8 +127,11 @@ def _exported_names(source: Path, folder: Path) -> Path:
         return folder
     paths = sorted(str(p) for top in source.iterdir() if not top.name.startswith(".") and top.name not in LINKED
                    for p in ([top] if top.is_file() else top.rglob("*")) if "__pycache__" not in p.parts and p.is_file())
-    state = hashlib.sha256()
+    state = hashlib.sha256(Path(__file__).read_bytes() + Path(prep.__file__).read_bytes())
+    macros = {}
     for path, data in reuse.read_all(paths).items():
+        if path.endswith(".c") and b'"names/' in data and b"define" in data:
+            macros[Path(path).relative_to(source)] = data
         state.update(f"{os.path.relpath(path, source)}\0{len(data)}\0".encode("utf-8", "surrogateescape") + data)
     out = KEPT / state.hexdigest()[:24]
     if not out.is_dir():
@@ -119,6 +141,7 @@ def _exported_names(source: Path, folder: Path) -> Path:
                 shutil.rmtree(old, ignore_errors=True)
         with tempfile.TemporaryDirectory(prefix="new-", dir=KEPT) as directory:
             _export_names(source, Path(directory) / "exported")
+            _macro_names(source, Path(directory) / "exported", macros)
             try:
                 (Path(directory) / "exported").rename(out)
             except OSError:  # another translation wrote the same one meanwhile

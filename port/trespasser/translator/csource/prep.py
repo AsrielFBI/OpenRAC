@@ -36,8 +36,8 @@ where it was:
   its file (use_overrides).
 - With aliases (hostgen.json "aliases"), a readable name the decompilation
   defines as a macro for an address name (`#define DrawFlare func_0022F258`)
-  is written as that address name, outside comments, strings and `#define`
-  lines (unalias): the same code for Clang, and the passes here, which know
+  is written as that address name, in code and macro bodies, outside comments
+  and literals (unalias): the same code for Clang, and the passes here, which know
   game symbols by their address names, see every definition and call.
 
 Not run on its own: hostgen.py prepares each C file with it before Clang reads it.
@@ -646,8 +646,9 @@ def name_wide_casts(text: str) -> str:
     return _WIDE_CAST.sub(lambda m: "openrac_uti" if m.group(1) == "unsigned" else "openrac_ti", text)
 
 
-# GCC's cast as an lvalue, written at a statement's start: "((u8 *)q->p[9]) = 0;".
-_LVALUE_CAST = re.compile(r"^(\s*)\(\(([\w ]+\*+)\)(.+)\) = (.*;)\s*$", re.M)
+# GCC's cast as an lvalue, written at a statement's start: "((u8 *)q->p[9]) = 0;", "((s8)p->spin) = v;".
+_LVALUE_CAST = re.compile(r"^([ \t]*)\(\(([\w ]+\*+|[su](?:8|16|32)|f32)\)[ \t]*(.+)\) = ([^;]*);", re.M)
+_COMPOUND_CAST = re.compile(r"^([ \t]*)\(u16\)(\w+(?:(?:->|\.)\w+)+) ([+^])= ([^;\n]+);", re.M)
 
 
 # The same stepped on: "*((unsigned char *)bundle.cursor)++".
@@ -655,8 +656,8 @@ _LVALUE_CAST_STEP = re.compile(r"\(\(([\w ]+\*+)\)\s*([A-Za-z_]\w*(?:(?:\.|->)\w
 
 
 def name_lvalue_casts(text: str) -> str:
-    """Clang refuses GCC's lvalue cast. It stores in the operand as the cast's type, which C says
-    with a pointer to that type."""
+    """Writes GCC lvalue casts as stores Clang accepts. A pointer cast names the storage.
+    A numeric cast converts the value before storing it in the original, possibly wider, operand."""
     text = _LVALUE_CAST_STEP.sub(r"(*(\1 *)&\2)\3", text)
 
     def write(m: re.Match) -> str:
@@ -665,7 +666,15 @@ def name_lvalue_casts(text: str) -> str:
             depth += (c == "(") - (c == ")")
             if depth < 0:
                 return m.group(0)  # the closing parenthesis was not the cast's
-        return f"{m.group(1)}*({m.group(2)} *)&({operand}) = {m.group(4)}"
+        if depth:
+            return m.group(0)
+        # A pointer's cast right inside names the same place: "((void *)(void *)p->target) = 0;".
+        operand = re.sub(r"^(?:\([\w ]+\*+\)\s*)+(?=[A-Za-z_])", "", operand)
+        if "*" not in m.group(2):
+            return f"{m.group(1)}{operand} = ({m.group(2)})({m.group(4)});"
+        return f"{m.group(1)}*({m.group(2)} *)&({operand}) = {m.group(4)};"
+    # A compound store converts both the old value and the result. Only repeat a plain field access.
+    text = _COMPOUND_CAST.sub(r"\1\2 = (u16)((u16)\2 \3 (\4));", text)
     return _LVALUE_CAST.sub(write, text)
 
 
@@ -731,7 +740,7 @@ def given_va_list(text: str) -> str:
     return _VA_ARG.sub(r"(*(\2 *)((\1 += 8) - 8))", _BUILTIN_VA_LIST.sub(r"\1char *\2", text))
 
 
-# What unalias leaves alone: comments, literals and preprocessor definitions; and the words it reads.
+# Read a definition as a whole so its parameters and operators apply across continued lines.
 _ALIAS_TOKEN = re.compile(
     r'"(?:\\.|[^"\\\n])*"'
     r"|'(?:\\.|[^'\\\n])*'"
@@ -775,29 +784,50 @@ def read_carried_aliases(text: str) -> dict[str, str]:
     return out
 
 
-def unalias(text: str, aliases: dict[str, str]) -> str:
-    """TEXT with each readable name of ALIASES written as its address name (see the top)."""
+_MACRO_HEAD = re.compile(r"([ \t]*#[ \t]*define[ \t]+)(\w+)(\([^)]*\))?")
+_BODY_TOKEN = re.compile(_SKIP.pattern + r"|\\\n|##|\w+|\S", re.S)
+
+
+def unalias(text: str, aliases: dict[str, str], *, macros_only: bool = False) -> str:
+    """Writes readable names as address names in C and in macro bodies (see the top).
+    MACROS_ONLY leaves code already handled by the source exporter alone."""
     if not aliases:
         return text
-    undone = {name for name in re.findall(r"^[ \t]*#[ \t]*undef[ \t]+(\w+)", text, re.M) if name in aliases}
+    undone = set(re.findall(r"^[ \t]*#[ \t]*undef[ \t]+(\w+)", text, re.M))
+    defined = set(re.findall(r"^[ \t]*#[ \t]*define[ \t]+(\w+)", text, re.M))
+    if not macros_only:
+        defined -= undone
+
+    def in_body(body: str, params: str) -> str:
+        """Leaves parameters, local macros and operands of stringizing and pasting as written."""
+        keep = defined | set(re.findall(r"\w+", params))
+        tokens = [t for t in _BODY_TOKEN.finditer(body) if not t[0].startswith(("/*", "//", "\\\n"))]
+        parts, start = [], 0
+        for i, token in enumerate(tokens):
+            name = token[0]
+            if name not in aliases or name in keep:
+                continue
+            if i and tokens[i - 1][0] in ("#", "##"):
+                continue
+            if i + 1 < len(tokens) and tokens[i + 1][0] == "##":
+                continue
+            parts.extend((body[start:token.start()], aliases[name]))
+            start = token.end()
+        return "".join([*parts, body[start:]])
 
     def one(m: re.Match) -> str:
         word = m.group(0)
         if word.lstrip().startswith("#"):
-            # A carried name keeps its meaning inside a macro's body too (a `#define SIFCMD`
-            # over `r1_D_00158300`); readable names stay as they are there.
-            word = _CARRIED.sub(lambda c: aliases.get(c.group(0), c.group(0)), word)
-            # A readable name the file defines again as an expression (rac1's loaders.c,
-            # `#undef compressed_class_resources` then `#define compressed_class_resources
-            # ((int *)((char *)class_resource_ids + 0x60))`) is defined under its address name,
-            # as its #undef and its uses are written. Only after an #undef: a readable name the
-            # file defines over its own address (`#define is_point_inside_clip_volume ((int
-            # (*)(void *, int))func_00215570)`, a cast for the calls) stays a macro of that name.
-            own = re.match(r"([ \t]*#[ \t]*define[ \t]+)([A-Za-z_]\w*)(?=[ \t(])(.*)", word, re.S)
-            if own and own.group(2) in undone:
-                word = own.group(1) + aliases[own.group(2)] + own.group(3)
-            return word
-        return aliases.get(word, word)
+            own = _MACRO_HEAD.match(word)
+            if not own:
+                return word
+            prefix, name, params = own.groups("")
+            # A file that undefines a readable name defines it again under the address name
+            # used by its #undef and its calls. A local macro over its own address keeps its name.
+            if name in undone and not macros_only:
+                name = aliases.get(name, name)
+            return prefix + name + params + in_body(word[own.end():], params)
+        return word if macros_only else aliases.get(word, word)
     return _ALIAS_TOKEN.sub(one, text)
 
 
@@ -1188,13 +1218,15 @@ def pass_left_out(text: str, table: dict) -> str:
 
 
 def by_its_own_name(text: str) -> str:
-    """TEXT with a function the decompilation defines as NAME_probe, labelled with the assembler name NAME, defined as
-    NAME: what reads a file by the functions it defines finds it."""
-    label = re.compile(r'^([^\n;{}"]*\b(func_(?:L\d\d_)?[0-9A-F]{8})_probe\s*\([^;{}"]*\))\s*__asm__\s*\("\2"\)\s*;', re.M)
-    names = [m.group(2) for m in label.finditer(text)]
-    text = label.sub(r"\1;", text)
-    for name in names:
-        text = re.sub(rf"\b{name}_probe\b", name, text)
+    """TEXT with a function the decompilation defines by another name (NAME_probe, or a readable one), labelled with the
+    assembler name NAME, defined as NAME: what reads a file by the functions it defines finds it."""
+    label = re.compile(r'^([^\n;{}"]*\b)(\w+)(\s*\([^;{}"]*\))\s*__asm__\s*\("(func_(?:L\d\d_)?[0-9A-F]{8})"\)\s*;', re.M)
+    # Only one the file defines: a name for a function of another file keeps its label (and its own types).
+    names = {m.group(2): m.group(4) for m in label.finditer(text)
+             if re.search(rf"^\w[^\n;{{}}\"=()]*\b{m.group(2)}\s*\([^;{{}}\"()]*\)\s*\{{", text, re.M)}
+    text = label.sub(lambda m: f"{m.group(1)}{m.group(2)}{m.group(3)};" if m.group(2) in names else m.group(0), text)
+    for alias, name in names.items():
+        text = re.sub(rf"\b{alias}\b", name, text)
     return text
 
 

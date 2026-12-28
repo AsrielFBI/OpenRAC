@@ -20,7 +20,7 @@
     "arguments_left_out": {
       "func_L03_003951E8": {
         "func_L01_004435E8": [
-          "s->fB4"
+          "(struct Moby *)s->walker.contact_moby"
         ]
       }
     },
@@ -2650,6 +2650,18 @@
     "L53:00474020": {
       "is": "004724B8",
       "why": "the start of the same code: func_00399D68 (NTSC-U func_00394F78)"
+    },
+    "L01:001E0FD0": {
+      "is": "001E1050",
+      "why": "the same instruction of the same code: func_L01_004BB4E0 (NTSC-U func_L01_004B7948) +0x80, 13 of 13 places agree"
+    },
+    "L01:001E11A4": {
+      "is": "001E1224",
+      "why": "the same instruction of the same code: func_00395478 (NTSC-U func_00390C18) +0x138, 35 of 35 places agree"
+    },
+    "L01:001E11A8": {
+      "is": "001E1228",
+      "why": "the same instruction of the same code: func_003AB398 (NTSC-U func_003A5DF0) +0x58, 1 of 1 places agree"
     }
   },
   "level_values": {
@@ -3331,7 +3343,7 @@
         ["value HUD_GROUPS", "arr @ func_L39_005DCF68(arr, scratch)"],
         ["value HUD_MEMBERS", "scratch @ func_L39_005DCF68(arr, scratch)"],
         ["value HUD_COUNT", "func_L39_005DCF68(arr, scratch)"],
-        ["value HUD_HEADERS", "D_L39_002417C0[0x19D]"],
+        ["value HUD_HEADERS", "D_L39_002417C0->options.team_play"],
         ["ea HUD_ROW", "arr[i]"]]},
       "func_L39_005E16D8": {"why": "its C is NTSC-U's own, with other names", "rows": [
         ["value TEAM_RGB", "D_L39_00246428.v"],
@@ -3341,16 +3353,16 @@
         ["store RADAR_LABEL", "label++"],
         ["store RADAR_NEXT", "i++ #2"]]},
       "func_L39_00627EF8": {"why": "its C is NTSC-U's own, with other names", "rows": [
-        ["value PUSH_SLOT", "object[0x2544]"]]},
+        ["value PUSH_SLOT", "object->unk_2544"]]},
       "func_L39_00635270": {"why": "its C is NTSC-U's own, with other names", "rows": [
         ["value VISIBILITY", "D_L39_0024D018_00632A28"],
         ["index VISIBILITY_ROW", "D_L39_0024D018_00632A28[D_L39_00241298]"]]},
       "func_L39_0063C840": {"why": "its C is NTSC-U's own, with other names", "rows": [
-        ["value SLOT_PHASE", "*(o + 0x2544) @ ((D_L39_002412AC + 4) & 7) == *(o + 0x2544)"]]},
+        ["value SLOT_PHASE", "o->player_index @ ((D_L39_002412AC + 4) & 7) == o->player_index"]]},
       "func_L39_0065F4B8": {"why": "its C is NTSC-U's own, with other names", "rows": [
-        ["value SLOT_PHASE", "s->s2544 @ s->s2544 == (D_L39_002412AC & 7)"]]},
+        ["value SLOT_PHASE", "s->player_index @ s->player_index == (D_L39_002412AC & 7)"]]},
       "func_L39_006618D8": {"why": "its C is NTSC-U's own, with other names", "rows": [
-        ["value PUSH_SLOT", "object[0x2544]"]]},
+        ["value PUSH_SLOT", "object->unk_2544"]]},
       "func_L39_00661988": {"why": "its C is NTSC-U's own, with other names", "rows": [
         ["rowptr", "&D_001A5A50[selection]"],
         ["rowptr", "&D_001A5AB0[selection]"],
@@ -3363,13 +3375,13 @@
       "func_L39_0066C4D8": {"why": "its C is NTSC-U's own, with other names", "rows": [
         ["value OWNER_NEXT", "selection + 1"]]},
       "func_L39_00670D90": {"why": "its C is NTSC-U's own, with other names", "rows": [
-        ["ea TEAM_RETAIL", "D_L39_001FD968.teams[D_L39_0024CF20[i]->f2548].cnt"],
-        ["ea TEAM_RETAIL", "D_L39_001FD968.teams[D_L39_0024CF20[i]->f2548].a[n]"],
-        ["ea TEAM_RETAIL", "D_L39_001FD968.teams[D_L39_0024CF20[i]->f2548].b[n]"],
-        ["ea TEAM_RETAIL", "D_L39_001FD968.teams[D_L39_0024CF20[i]->f2548].idx[n]"]]},
+        ["ea TEAM_RETAIL", "D_L39_001FD968.teams[D_L39_0024CF20[i]->team].count"],
+        ["ea TEAM_RETAIL", "D_L39_001FD968.teams[D_L39_0024CF20[i]->team].ratings[n]"],
+        ["ea TEAM_RETAIL", "D_L39_001FD968.teams[D_L39_0024CF20[i]->team].deviations[n]"],
+        ["ea TEAM_RETAIL", "D_L39_001FD968.teams[D_L39_0024CF20[i]->team].ids[n]"]]},
       "func_L39_00672248": {"why": "its C is NTSC-U's own, with other names", "rows": [
         ["value PRESENCE_START", "seen @ func_0011D534(seen, 0, 8)"],
-        ["ea PRESENCE", "seen[D_L39_0024CF20[i]->w2548]"]]},
+        ["ea PRESENCE", "seen[D_L39_0024CF20[i]->team]"]]},
       "func_L39_006A0540": {"why": "its C is NTSC-U's own, with other names", "rows": [
         ["ea RELEASE_TARGET", "*p #1"],
         ["value RELEASE_REPLY", "&s"]]},
@@ -3377,14 +3389,14 @@
         ["ea RELEASE_TARGET", "*p #1"],
         ["value RELEASE_REPLY", "&s"]]},
       "func_L39_006A74F8": {"why": "its C is NTSC-U's own, with other names", "rows": [
-        ["ea REMATCH", "D_L39_002417C0->f150[i]"]]},
+        ["ea REMATCH", "D_L39_002417C0->account_ids[i]"]]},
       "func_L39_006A83B8": {"why": "its C is NTSC-U's own, with other names", "rows": [
-        ["value WINNER_NAME", "p->names[D_L39_001FD968.f1A8] @ func_001206F4(tmp, p->names[D_L39_001FD968.f1A8])"],
+        ["value WINNER_NAME", "p->names[D_L39_001FD968.unk_1A8] @ func_001206F4(tmp, p->names[D_L39_001FD968.unk_1A8])"],
         ["not bound", "i < 8"]]},
       "func_L39_006C1730": {"why": "its C is NTSC-U's own, with other names", "rows": [
         ["not bound", "w < 8"]]},
       "func_L39_006C20B0": {"why": "its C is NTSC-U's own, with other names", "rows": [
-        ["value TALKING_READ", "D_L39_002417C0->b19E"],
+        ["value TALKING_READ", "D_L39_002417C0->talking"],
         ["not bound", "i < 8"],
         ["not bound", "n >= 8"],
         ["not bound", "n < 8"]]},
@@ -3393,18 +3405,18 @@
         ["value RELEASE_REPLY", "&s"],
         ["not bound", "k < 8"]]},
       "func_L39_006C3670": {"why": "its C is NTSC-U's own, with other names", "rows": [
-        ["not bound", "func_L39_006C9748(3, *(d + 0x5F4)) >= 8"]]},
+        ["not bound", "func_L39_006C9748(3, d->unk_5F4) >= 8"]]},
       "func_L39_006C4448": {"why": "its C is NTSC-U's own, with other names", "rows": [
         ["not bound", "k = 7"]]},
       "func_L39_006CC018": {"why": "its C is NTSC-U's own, with other names", "rows": [
-        ["ea RELEASE_TARGET", "D_001A5E50.slot[i] #1"],
+        ["ea RELEASE_TARGET", "&D_001A5E50.request_clients[1][i] #1"],
         ["value RELEASE_REPLY", "&st"]]},
       "func_L40_003EEE80": {"why": "its C is NTSC-U's own, with other names", "rows": [
-        ["value UID_SEEN", "*(v + 0x29C) @ *(v + 0x29C) >> 28"],
-        ["value UID_CREATOR", "*(v + 0x29C) >> 28"]]},
+        ["value UID_SEEN", "v->unk_29C @ v->unk_29C >> 28"],
+        ["value UID_CREATOR", "v->unk_29C >> 28"]]},
       "func_L40_0040B1D0": {"why": "its C is NTSC-U's own, with other names", "rows": [
-        ["value UID_SEEN", "*(v + 0x2AC) @ *(v + 0x2AC) >> 28"],
-        ["value UID_CREATOR", "*(v + 0x2AC) >> 28"]]},
+        ["value UID_SEEN", "v->player_uid @ v->player_uid >> 28"],
+        ["value UID_CREATOR", "v->player_uid >> 28"]]},
       "func_L40_0040BCF0": {"why": "its C is NTSC-U's own, with other names", "rows": [
         ["value UID_SEEN", "w @ w >> 28"],
         ["value UID_CREATOR", "w >> 28"]]},
@@ -3414,35 +3426,33 @@
         ["also PUSH_INDEX", "i * 4 before D_L40_002494B0[i]"],
         ["value PUSH_BANK", "v @ v->owner[i]"],
         ["value PUSH_BANK", "v @ v->push[i]"],
-        ["value PUSH_BANK", "v @ v->push + (i * 16)"],
         ["value PUSH_BANK", "v @ v->spot[i]"],
         ["value PUSH_BANK", "v @ v->len[i]"],
-        ["value PUSH_BANK", "v @ v->a150[i]"],
-        ["value PUSH_BANK", "v @ v->a170[i]"],
+        ["value PUSH_BANK", "v @ v->camera_volume_active[i]"],
+        ["value PUSH_BANK", "v @ v->camera_volume[i]"],
         ["value PUSH_BANK", "v @ v->step[i]"],
         ["value SLOT_PHASE", "i @ v->owner[i]"],
         ["value SLOT_PHASE", "i @ v->push[i]"],
-        ["value SLOT_PHASE", "i @ v->push + (i * 16)"],
         ["value SLOT_PHASE", "i @ v->spot[i]"],
         ["value SLOT_PHASE", "i @ v->len[i]"],
-        ["value SLOT_PHASE", "i @ v->a150[i]"],
-        ["value SLOT_PHASE", "i @ v->a170[i]"],
+        ["value SLOT_PHASE", "i @ v->camera_volume_active[i]"],
+        ["value SLOT_PHASE", "i @ v->camera_volume[i]"],
         ["value SLOT_PHASE", "i @ v->step[i]"],
         ["not bound", "j < 8"]]},
       "func_L40_00423E90": {"why": "its C is NTSC-U's own, with other names", "rows": [
-        ["value UID_SEEN", "*r @ *r >> 28"],
-        ["value UID_CREATOR", "*r >> 28"]]},
+        ["value UID_SEEN", "r->collector_uid @ r->collector_uid >> 28"],
+        ["value UID_CREATOR", "r->collector_uid >> 28"]]},
       "func_L40_00425BF0": {"why": "its C is NTSC-U's own, with other names", "rows": [
-        ["value TEAM_RGB", "D_L40_00246448.v"],
-        ["value TEAM_RGB", "D_L40_00246449.v"],
-        ["value TEAM_RGB", "D_L40_0024644A.v"]]},
+        ["value TEAM_RGB", "D_L40_00246448.unk_00"],
+        ["value TEAM_RGB", "D_L40_00246449.unk_00"],
+        ["value TEAM_RGB", "D_L40_0024644A.unk_00"]]},
       "func_L40_00431568": {"why": "its C is NTSC-U's own, with other names", "rows": [
         ["value DAMAGE_APPLY", "packet @ func_L39_00660240(packet, bytes, 8)"]]},
       "func_L40_00434270": {"why": "its C is NTSC-U's own, with other names", "rows": [
-        ["value SYNC_CLEAR", "*(a0 + 0x68)"],
-        ["ea SYNC_ENTRIES", "p->f58[i]"]]},
+        ["value SYNC_CLEAR", "a0->pvar"],
+        ["ea SYNC_ENTRIES", "p->unk_58[i]"]]},
       "func_L40_00434418": {"why": "its C is NTSC-U's own, with other names", "rows": [
-        ["value SYNC_VARS", "*(m + 0x68)"],
+        ["value SYNC_VARS", "m->pvar"],
         ["store EVENT_CLIENT", "index &= 7"],
         ["ea SYNC_ENTRIES", "p->entries[index]"],
         ["index EVENT_CLIENT_WORD", "p->values[(msg[0] >> 10) & 7]"],
@@ -3456,13 +3466,13 @@
         ["bound", "q = 7"]]},
       "func_L40_00434AB8": {"why": "its C is NTSC-U's own, with other names", "rows": [
         ["value PRESENCE_START", "mask @ func_0011D534(mask, 0, 8)"],
-        ["ea PRESENCE", "mask[*o->p2558]"],
+        ["ea PRESENCE", "mask[*o->unk_2558]"],
         ["ea PRESENCE", "mask[i]"],
-        ["value SYNC_VARS", "*(ctx + 0x68)"],
+        ["value SYNC_VARS", "ctx->pvar"],
         ["ea SYNC_ENTRIES", "rec->slot[idx]"],
         ["ea SYNC_ENTRIES", "rec->slot[i]"],
-        ["ea SYNC_FLAGS", "rec->b50[i]"],
-        ["ea SYNC_VALUES", "rec->w30[i]"]]},
+        ["ea SYNC_FLAGS", "rec->unk_50[i]"],
+        ["ea SYNC_VALUES", "rec->unk_30[i]"]]},
       "func_L40_00434CD0": {"why": "its C is NTSC-U's own, with other names", "rows": [
         ["also SYNC_START", "p before func_L39_00669F20(a0, -1, 1)"]]}
     }
@@ -3562,12 +3572,12 @@
       "why": "the same: level 39's copy (0x00518768) calls func_L39_00519860, which reads an IP address and returns whether it is one"
     },
     "func_003BF568": {
-      "c": "void func_003BF568(StreakParticleUs *p) { f32 w = p->v30.w; if (w < p->v10.z || p->v10.x < 0.0f || p->v10.y < 0.0f || 1024.0f < p->v10.x || 1024.0f < p->v10.y) { func_003CD4A0((s32)p); return; } p->v20.x += p->v30.x; p->v20.y += p->v30.y; p->v20.z += p->v30.z; p->v20.w = 0.0f; p->v10.x += p->v30.x; p->v10.y += p->v30.y; p->v10.z += p->v30.z; p->v30.z -= 0.0027222224f; }",
+      "c": "void func_003BF568(StreakParticleUs *p) { f32 w = p->unk_30.w; if (w < p->unk_10.z || p->unk_10.x < 0.0f || p->unk_10.y < 0.0f || 1024.0f < p->unk_10.x || 1024.0f < p->unk_10.y) { func_003CD4A0((s32)p); return; } p->unk_20.x += p->unk_30.x; p->unk_20.y += p->unk_30.y; p->unk_20.z += p->unk_30.z; p->unk_20.w = 0.0f; p->unk_10.x += p->unk_30.x; p->unk_10.y += p->unk_30.y; p->unk_10.z += p->unk_30.z; p->unk_30.z -= 0.0027222224f; }",
       "in": "src/us/boot_elf",
       "why": "the executable's own copy of the front end's func_003B9DA8, below"
     },
     "func_003B9DA8": {
-      "c": "void func_003B9DA8(StreakParticleMotionUs *p) { f32 w = p->v30.w; if (w < p->v10.z || p->v10.x < 0.0f || p->v10.y < 0.0f || 1024.0f < p->v10.x || 1024.0f < p->v10.y) { func_003C7CE0((s32)p); return; } p->v20.x += p->v30.x; p->v20.y += p->v30.y; p->v20.z += p->v30.z; p->v20.w = 0.0f; p->v10.x += p->v30.x; p->v10.y += p->v30.y; p->v10.z += p->v30.z; p->v30.z -= 0.00272222236f; }",
+      "c": "void func_003B9DA8(StreakParticleMotionUs *p) { f32 w = p->velocity.w; if (w < p->unk_10.z || p->unk_10.x < 0.0f || p->unk_10.y < 0.0f || 1024.0f < p->unk_10.x || 1024.0f < p->unk_10.y) { func_003C7CE0((s32)p); return; } p->unk_20.x += p->velocity.x; p->unk_20.y += p->velocity.y; p->unk_20.z += p->velocity.z; p->unk_20.w = 0.0f; p->unk_10.x += p->velocity.x; p->unk_10.y += p->velocity.y; p->unk_10.z += p->velocity.z; p->velocity.z -= 0.00272222236f; }",
       "in": "src/us/frontbin",
       "why": "rac3-pal's hand/frontbin_3BF2A0.c with NTSC-U's number: a drifting screen particle's trail takes the w of the speed, 0, as the disc's VU0 registers have it. The decompilation's inline assembly does not say which register the sum is in, and hostgen kept the trail's own w"
     }

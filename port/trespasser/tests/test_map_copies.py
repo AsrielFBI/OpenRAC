@@ -213,9 +213,16 @@ class OwnName(unittest.TestCase):
         self.assertEqual(prep.by_its_own_name(text), "extern f32 D_L03_001DF0B4;\nvoid func_L03_003DA0E0(s32 i);\n"
                          "void func_L03_003DA0E0(s32 i) {\n}\n")
 
+    def test_a_readable_name_with_a_label_goes_by_its_label(self):
+        text = ('void camera_look_up_decay(s32 i) __asm__("func_L03_003DA0E0");\n'
+                "void camera_look_up_decay(s32 player) {\n}\n")
+        self.assertEqual(prep.by_its_own_name(text), "void func_L03_003DA0E0(s32 i);\nvoid func_L03_003DA0E0(s32 player) {\n}\n")
+
     def test_another_functions_label_stays(self):
-        text = 'void func_L03_003DA0E0_probe(s32 i) __asm__("func_L03_003DA148");\n'
-        self.assertEqual(prep.by_its_own_name(text), text)
+        for text in ('void func_L03_003DA0E0_probe(s32 i) __asm__("func_L03_003DA148");\n',
+                     'extern f32 vec_length(s32) __asm__("func_0038CEA8");\nvoid f(s32 a) {\n'
+                     "    if (vec_length((s32)a) < 1.0f) {\n    }\n}\n"):
+            self.assertEqual(prep.by_its_own_name(text), text)
 
 
 if __name__ == "__main__":

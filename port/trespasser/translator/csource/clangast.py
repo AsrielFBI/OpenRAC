@@ -114,7 +114,45 @@ def run(clang: str, path: Path, cwd: Path, flags: list[str], json_out: bool) -> 
     return subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, errors="replace", env=env)
 
 
-_DIAG = re.compile(r"^(?P<file>[^:\n]+):(?P<line>\d+):(?P<col>\d+): (?P<kind>error|note): (?P<msg>.*)$", re.M)
+_DIAG = re.compile(r"^(?P<file>(?:[A-Za-z]:)?[^:\n]+):(?P<line>\d+):(?P<col>\d+): (?P<kind>error|note): (?P<msg>.*)$", re.M)
+
+
+def _move_arrays(lines: list[str], code_lines: set[int], at: int, tag: str, included: int) -> bool:
+    """Drops a temporary body when a later header supplies the record and moves its extern arrays with it."""
+    body = re.compile(rf"(?:struct|union) {tag} \{{ char openrac_incomplete_{tag}; \}}; ")
+    if not body.search(lines[at]):
+        return False
+    # Later includes can be interleaved with functions that already use the array. Clang's
+    # include stack gives the line that brought in the definition, even through another header.
+    last = max((n for n in code_lines if n <= included and re.match(r"\s*#\s*include\b", lines[n])), default=-1)
+    if last <= at:
+        return False
+    # Keep the next directive (and any continuation lines) at the start of its line.
+    after = last + 1
+    while after < len(lines) and (lines[after].lstrip().startswith("#") or lines[after - 1].endswith("\\")):
+        after += 1
+    # Clang points at the bracket. The declaration can start on another line, share a line
+    # with a typedef, or name several arrays. Only the extern declarations move.
+    before = body.sub("", "\n".join(lines[:last]))
+    names = [tag, *re.findall(rf"\btypedef\s+(?:struct|union)\s+{tag}\s+(\w+)\s*;", before)]
+    arrays = re.compile(rf"(?:^|(?<=;))[ \t]*extern\s+(?:const\s+)?(?:(?:struct|union)\s+)?"
+                        rf"(?:{'|'.join(names)})\s+(?:const\s+)?\w+\s*\[[^;{{}}#]*;", re.M)
+    moved = []
+
+    def take(m: re.Match) -> str:
+        if before.count("\n", 0, m.start()) not in code_lines:
+            return m[0]
+        moved.append(m[0].strip().replace("\n", " "))
+        return "\n" * m[0].count("\n")
+
+    before = arrays.sub(take, before)
+    if not moved:
+        return False
+    lines[:last] = before.split("\n")
+    if after == len(lines):
+        lines.append("")
+    lines[after] = " ".join([*moved, lines[after]])
+    return True
 
 
 def fix_from_diagnostics(text: str, stderr: str, rel: str) -> tuple[str, list[str]]:
@@ -148,7 +186,8 @@ def fix_from_diagnostics(text: str, stderr: str, rel: str) -> tuple[str, list[st
       openrac_hostgen_unset(): 0, or with hostgen.json "unpassed_registers" the
       caller's own arguments in those registers, as on the console (lower.py).
 
-    Both edits stay on their line, so line numbers do not move.
+    An array of an incomplete record gets a temporary body. If a later header defines
+    that record, the declaration moves below the includes. Line counts stay the same.
     """
     lines = text.split("\n")
     code_lines = _lines_outside_comments(text)
@@ -168,6 +207,7 @@ def fix_from_diagnostics(text: str, stderr: str, rel: str) -> tuple[str, list[st
         if note is not None and note["kind"] == "note":
             where.add(int(note["line"]) - 1)
     inserts: dict[int, list[str]] = {}
+    incomplete = set()
     for k, d in enumerate(diags):
         note = diags[k + 1] if k + 1 < len(diags) else None
         if (d["kind"] == "error" and d["msg"].startswith("conflicting asm label")
@@ -186,6 +226,16 @@ def fix_from_diagnostics(text: str, stderr: str, rel: str) -> tuple[str, list[st
                     lines[j] = re.sub(rf"\b{name}\b", alias, lines[j])
                 fixes.append(f"line {at + 1}: {name}, labelled {lm.group(2)} here and otherwise in a header, kept apart")
             continue
+        m = re.match(r"redefinition of '(\w+)'", d["msg"])
+        if (m and d["kind"] == "error" and note is not None and note["kind"] == "note"
+                and note["file"].replace("\\", "/").endswith(rel)):
+            at = int(note["line"]) - 1
+            stack = re.findall(r"^In file included from (.+):(\d+):$", stderr[:d.start()], re.M)
+            included = next((int(n) - 1 for path, n in reversed(stack) if path.replace("\\", "/").endswith(rel)),
+                            len(lines))
+            if _move_arrays(lines, code_lines, at, m.group(1), included):
+                fixes.append(f"line {at + 1}: an array of {m.group(1)} declared after the header that completes it")
+                continue
         if d["kind"] != "error" or not d["file"].replace("\\", "/").endswith(rel):
             continue
         msg = d["msg"]
@@ -350,19 +400,30 @@ def fix_from_diagnostics(text: str, stderr: str, rel: str) -> tuple[str, list[st
             if replaced:
                 fixes.append(f"line {line + 1}: inline assembly Clang cannot read, made a stub")
             continue
-        m = re.search(r"array has incomplete element type '[^']*'(?: \(aka '(?:struct|union) (\w+)'\))?", msg)
+        m = re.match(r"array has incomplete element type (?:'[^']*' \(aka )?'(?:const )?(struct|union) (\w+)'", msg)
         if m:
             # `typedef struct L05Glyph L05Glyph; extern L05Glyph D_L05_002A2DB0[];` (rac2-decomp's
             # L05_003008C0.c): GCC 2.95 took an array of a record it never completes, which the
             # unit only passes by address. Clang wants the record complete: it gets a body of its
             # own on that line. Nothing in the unit can index it or take its size, or GCC would
             # have refused too, so the body changes no code.
-            tag = m.group(1) or re.match(r"array has incomplete element type '(?:struct|union) (\w+)'", msg)
-            tag = tag if isinstance(tag, str) else (tag.group(1) if tag else None)
-            if tag and f"openrac_incomplete_{tag}" not in lines[line]:
-                kind = "union" if f"'union {tag}'" in msg else "struct"
-                lines[line] = f"{kind} {tag} {{ char openrac_incomplete_{tag}; }}; " + lines[line]
+            kind, tag = m.groups()
+            if tag not in incomplete and f"openrac_incomplete_{tag}" not in text:
+                incomplete.add(tag)
+                # Start before the whole declaration, even if this line ends one and begins another.
+                while line and lines[line - 1].strip() and not re.search(r"^\s*#|[;{}]\s*$|\*/\s*$", lines[line - 1]):
+                    line -= 1
+                inserts.setdefault(line, []).append(f"{kind} {tag} {{ char openrac_incomplete_{tag}; }};")
                 fixes.append(f"line {line + 1}: an array of {kind} {tag}, never completed, given a body")
+            continue
+        m = re.match(r"use of '(\w+)' with tag type that does not match previous declaration", msg)
+        if m and note is not None and note["kind"] == "note":
+            # GCC 2.95 went by the tag even when a cast used the other record kind.
+            found = re.match(rf"(struct|union)\s+{m.group(1)}\b", lines[line][col:])
+            if found:
+                kind = "union" if found.group(1) == "struct" else "struct"
+                lines[line] = lines[line][:col] + kind + lines[line][col + len(found.group(1)):]
+                fixes.append(f"line {line + 1}: {m.group(1)} read as the {kind} it is")
             continue
         m = re.match(r"too few arguments to function call, expected (\d+), have (\d+)", msg)
         if m:

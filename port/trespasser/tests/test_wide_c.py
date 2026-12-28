@@ -9,6 +9,7 @@ The small games here have tables of eight; the port's C beside them (HOST) keeps
 import contextlib
 import io
 import json
+import re
 import sys
 import tempfile
 import unittest
@@ -72,34 +73,45 @@ class Table(unittest.TestCase):
         """Direct hero fields must reach mp_protected.h just like a dereferenced handle."""
         class Hero(lower.Unit):
             def object_of(self, base, arrow):
-                return lower.LV("", "player", "Hero")
+                return lower.LV("", "player", base["record"])
 
         games = Path(__file__).resolve().parents[2] / "game"
+        protected = {"GatlingCheckedHero.unk_19E6", "NodeTurretCheckedHero.unk_19E6",
+                     "struct MpHero.unk_1A41", "ScrambledValueKeyMp.key"}
         for folder in (games / "rac3-pal", games / "rac3-ntsc"):
             cfg = json.loads((folder / "mp/hostgen.json").read_text())
             game = program.Program()
             game.gref_members = set(cfg.get("gref_members", []))
+            self.assertEqual(game.gref_members, protected)
             unit = Hero(game, "hero.c", {}, lower.UnitReport("hero.c"))
-            for name in ("f19E6", "b19E6", "unk1A41", "other", "key"):
-                with self.subTest(game=cfg["id"], member=name):
-                    field = {"inner": [{}], "name": name, "type": {"qualType": "unsigned char"}}
+            for member in protected | {"Other.unk_19E6", "Other.unk_1A41", "Other.key", "struct MpHero.state_type"}:
+                with self.subTest(game=cfg["id"], member=member):
+                    record, name = member.split(".")
+                    ty = "const unsigned char" if name == "key" else "unsigned char"
+                    field = {"inner": [{"record": record}], "name": name, "type": {"qualType": ty}}
                     lv = unit.lv_member(field)
-                    self.assertIn(f"offsetof(Hero, {name})", lv.addr)
-                    if name in ("other", "key"):
-                        self.assertIn(f"->{name}", lv.text)
+                    self.assertIn(f"offsetof({record}, {name})", lv.addr)
+                    if member in protected:
+                        self.assertEqual(lv.text, f"GREF({ty}, {lv.addr})")
                     else:
-                        self.assertEqual(lv.text, f"GREF(unsigned char, {lv.addr})")
+                        self.assertIn(f"->{name}", lv.text)
 
-            # The PAL quick-select helper reads its handle directly. Other
-            # records also have a 'key', including some non-byte fields.
-            class QuickSelect(lower.Unit):
-                def object_of(self, base, arrow):
-                    return lower.LV("", "number", "ScrambledValueKeyMp")
-
-            unit = QuickSelect(game, "quick.c", {}, lower.UnitReport("quick.c"))
-            field = {"inner": [{}], "name": "key", "type": {"qualType": "const unsigned char"}}
-            lv = unit.lv_member(field)
-            self.assertEqual(lv.text, f"GREF(const unsigned char, {lv.addr})")
+    def test_protected_members_are_still_bytes_in_the_source(self):
+        """A record rename or a change to an array must not silently bypass the bank selection."""
+        root = Path(__file__).resolve().parents[3]
+        source = root / "games/rac3/decomp"
+        if not (source / "config/file_names.tsv").is_file():
+            self.skipTest("rac3-decomp is not checked out")
+        files = {"GatlingCheckedHero": "src/levels/shared/gameplay/gatling_choose_target.c",
+                 "NodeTurretCheckedHero": "src/levels/shared/gameplay/navigation/node_turret_choose_target.c",
+                 "struct MpHero": "include/structs/mp_hero.h", "ScrambledValueKeyMp": "include/structs/ui_types.h"}
+        cfg = json.loads((root / "port/game/rac3-pal/mp/hostgen.json").read_text())
+        for member in cfg["gref_members"]:
+            with self.subTest(member=member):
+                record, name = member.split(".")
+                text = (source / files[record]).read_text(encoding="utf-8")
+                head, tail = (record, "") if record.startswith("struct ") else ("typedef struct", record)
+                self.assertRegex(text, rf"{head}\s*{{[^{{}}]*\bu8\s+{name}\s*;[^{{}}]*}}\s*{tail};")
 
     def read(self, *rows: str) -> dict:
         with tempfile.TemporaryDirectory() as tmp:

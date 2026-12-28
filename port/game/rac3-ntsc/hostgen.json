@@ -72,12 +72,12 @@
   "arguments_left_out": {
     "func_L02_0032E540": {
       "func_L01_00421FE0": [
-        "pvars->f4"
+        "pvars->light_slot"
       ]
     },
     "func_L03_003951E8": {
       "func_L01_004435E8": [
-        "s->fB4"
+        "(struct Moby *)s->walker.contact_moby"
       ]
     },
     "func_L07_003C6FA0": {

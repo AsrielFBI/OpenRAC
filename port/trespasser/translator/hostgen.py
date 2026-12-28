@@ -4060,7 +4060,9 @@ def translate(args: argparse.Namespace, cfg: dict, source: Path, address_view: b
                                                "title": cfg.get("title", cfg.get("name", ""))})
     if args.links_out:
         return extract.write(program, cfg["asm"], source, args.links_out)
-    if program.links is not None and (old := extract.out_of_date(
+    # Not in the run that writes the 60 Hz table again: it reads every patched function from its code, and
+    # so finds other links than the build does. The interface run after it checks them.
+    if program.links is not None and not args.patched_c_out and (old := extract.out_of_date(
             program, cfg.get("asm") or {}, source, facts.file_of(args.game))):
         print(f"hostgen: error: the links file is not what the disc says. Write it again with the disc: "
               f"translate.py --links-out {facts.file_of(args.game)}\n  " + "\n  ".join(old), file=sys.stderr)

@@ -6100,6 +6100,52 @@ class Preparation(unittest.TestCase):
         for name, head in (("func_L07_003BDB38", '#include "common.h"\n'), ("func_L07_003BDB39", "")):
             self.assertEqual(prep.apply_decomp_workarounds(f"src/us/levels/{name}.c", text), head + text)
 
+    def test_incomplete_arrays_move_together_after_their_header(self):
+        """A later header supplies the real record, including for arrays on shared or continued lines."""
+        src = ('typedef struct Row Alias; extern Alias\n    a[], b[2]; extern union Cell c[];\n'
+               'extern const struct Row\n    d[],\n    e[3];\n'
+               'extern Alias f[1]; int keep;\n'
+               '#include "types.h"\n#define CHECK 1\n'
+               'int value(void) { return a->x + b->x + c->y + d->x + e->x + f->x; }\n'
+               '#include "later.h"\n')
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "later.h").write_text("")
+            (root / "types.h").write_text("struct Row { int x; }; union Cell { int y; };\n")
+            path = root / "sample.c"
+            path.write_text(src)
+            unit, errors = clangast.parse_unit(clangast.clang_binary(), root, path.name, ["-fsyntax-only"])
+            self.assertIsNotNone(unit, errors)
+            fixed = path.read_text()
+            self.assertEqual(fixed.count("\n"), src.count("\n"))
+            self.assertNotIn("openrac_incomplete", fixed)
+            self.assertIn("int keep;", fixed.split("#include")[0])
+            self.assertEqual(fixed.split("#include")[1].count("extern "), 4)
+
+    def test_tag_in_a_cast_matches_the_header(self):
+        """A cast uses the tag kind declared by the header."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "types.h").write_text("union View { int x; };\n")
+            path = root / "sample.c"
+            path.write_text('#include "types.h"\nint f(void *p) { return ((struct View **)p)[0]->x; }\n')
+            unit, errors = clangast.parse_unit(clangast.clang_binary(), root, path.name, ["-fsyntax-only"])
+            self.assertIsNotNone(unit, errors)
+            self.assertRegex(path.read_text(), r"union\s+View \*\*")
+
+    def test_aliases_in_continued_macro_bodies(self):
+        """Only expanded names in the replacement list take their address names."""
+        aliases = {"base": "D_1234", "index": "D_5678", "local": "D_9012", "part": "D_3456"}
+        src = ('#define local 4\n'
+               '#define AT(index) (#index, "base", base ## part, \\\n'
+               '    part ## base, /* base */ local + base[index])\n'
+               '#undef part\n#define part (base + 1)\n#define NEXT (part + 1)\n')
+        self.assertEqual(prep.unalias(src, aliases),
+                         '#define local 4\n'
+                         '#define AT(index) (#index, "base", base ## part, \\\n'
+                         '    part ## base, /* base */ local + D_1234[index])\n'
+                         '#undef D_3456\n#define D_3456 (D_1234 + 1)\n#define NEXT (D_3456 + 1)\n')
+
     def test_readable_names_are_written_as_their_address_names(self):
         # rac1/pal's names.h: a definition under its readable name is still the matched C of
         # func_0022F4C8, so the port's own copy of that function steps aside.
@@ -6130,7 +6176,7 @@ class Preparation(unittest.TestCase):
                '#define is_point_inside_clip_volume ((int (*)(void *, int))func_00215570)\n')
         out = prep.unalias(src, aliases)
         self.assertIn('#undef D_001CBEA0\n'
-                      '#define D_001CBEA0 ((int *)((char *)class_resource_ids + 0x60))\n'
+                      '#define D_001CBEA0 ((int *)((char *)D_001CBE40 + 0x60))\n'
                       'int f(int i) { return D_001CBEA0[i]; }\n'
                       '#define is_point_inside_clip_volume ((int (*)(void *, int))func_00215570)\n', out)
 
@@ -6428,6 +6474,23 @@ class Preparation(unittest.TestCase):
         src = "    ((u8 *)((V *)(s))->p[9]) = NULL;\n    ((V *)x)->y = 1;\n"
         self.assertEqual(prep.name_lvalue_casts(src),
                          "    *(u8 * *)&(((V *)(s))->p[9]) = NULL;\n    ((V *)x)->y = 1;\n")
+
+    def test_double_pointer_cast_stores_in_the_field(self):
+        """The address is the field's, even under two pointer casts."""
+        src = "    ((void *)(void *)p->target) = x;\n"
+        self.assertEqual(prep.name_lvalue_casts(src), "    *(void * *)&(p->target) = x;\n")
+
+    def test_compound_cast_converts_the_field_and_the_result(self):
+        """A cast on a compound store applies before and after the arithmetic."""
+        src = "    (u16)o.frames += 3;\n    (u16)p->flag ^= 1;\n"
+        self.assertEqual(prep.name_lvalue_casts(src),
+                         "    o.frames = (u16)((u16)o.frames + (3));\n    p->flag = (u16)((u16)p->flag ^ (1));\n")
+
+    def test_lvalue_cast_of_a_number_converts_the_value(self):
+        # The operand may be wider than the cast: all of it is stored.
+        src = "    ((s8)p->spin) = (s8) (s32) ((d->phase) * 255.0f);\n    if ((s8)p->spin == 1) f((s8)x);\n"
+        self.assertEqual(prep.name_lvalue_casts(src),
+                         "    p->spin = (s8)((s8) (s32) ((d->phase) * 255.0f));\n    if ((s8)p->spin == 1) f((s8)x);\n")
 
     def test_lvalue_cast_steps_through_a_pointer(self):
         src = "#define NEXT(b) (*((unsigned char *)b.at)++)\nint x = *((char *)p->q)--; y = ((int)z)++;\n"

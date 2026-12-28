@@ -2,9 +2,9 @@
  * Copyright (c) 2026 the OpenRAC contributors
  *
  * Further banks of Up Your Arsenal's protected values (mp_protected.c). The multiplayer's generated
- * C includes this (hostgen.json "protos_include"). Handles read as struct members
- * instead of through a pointer need "gref_members" as well: the vehicle's f19E6,
- * the turrets' b19E6, the item colours' unk1A41 and quick select's ScrambledValueKeyMp.key. */
+ * C includes this (hostgen.json "protos_include"). The turrets' unk_19E6, MpHero's
+ * unk_1A41 and quick select's ScrambledValueKeyMp.key need "gref_members" for direct reads.
+ * The vehicle reads state_type[0], which already goes through GREF as an array access. */
 #ifndef OPENRAC_RAC3_MP_PROTECTED_H
 #define OPENRAC_RAC3_MP_PROTECTED_H
 

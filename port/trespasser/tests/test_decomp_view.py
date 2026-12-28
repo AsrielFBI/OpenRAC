@@ -75,6 +75,22 @@ class AddressView(unittest.TestCase):
         self.assertEqual(hostgen.units_of(self.source, cfg),
                          ["src/levels/shared/L39_00500000.c", "src/levels/shared/hero/hero_types.c"])
 
+    def test_macros_use_the_names_headers_of_their_own_unit(self):
+        """The exporter removes the includes but leaves replacement lists as written."""
+        for part, address in (("main", "D_00112233"), ("us/main", "D_00112244")):
+            self.write(f"include/names/{part}.h", f"#define slots {address}\n")
+            self.write(f'src/{part}.c', f'#include "names/{part}.h"\n#define GET(i) slots[i]\n')
+        self.exporter.write_text("""import sys
+from pathlib import Path
+for part in ("main", "us/main"):
+    out = Path(sys.argv[2], f"src/{part}.c")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text("#define GET(i) slots[i]\\n")
+""")
+        with decomp_view.address_view(self.source, "rac3") as view:
+            self.assertEqual((view / "src/main.c").read_text(), "#define GET(i) D_00112233[i]\n")
+            self.assertEqual((view / "src/us/main.c").read_text(), "#define GET(i) D_00112244[i]\n")
+
     def test_the_view_has_the_exported_names_at_the_addresses_paths(self):
         self.name_files()
         self.write("baserom/disc.bin", "disc")
