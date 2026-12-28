@@ -6077,9 +6077,12 @@ class TypeStrings(unittest.TestCase):
             "float *[3][2]": "gaddr x[3][2]",
             "struct (unnamed struct at src/a.c:3:9)": "struct openrac_anon_src_a_c_3_9 x",
             "union S::(anonymous at a.c:1:25)": "union openrac_anon_a_c_1_25 x",
+            "struct S::(anonymous union)::(anonymous at a.c:1:33)": "struct openrac_anon_a_c_1_33 x",
+            "S::(anonymous union)::(anonymous struct at a.c:1:33)": "struct openrac_anon_a_c_1_33 x",
             "enum (unnamed enum at src/a.c:5:2)": "int x",
             "void (int) __attribute__((noreturn))": "void x(int)",
             "struct Moby *[count]": "gaddr x[count]",
+            "const char * _Nonnull _Nonnull": "gaddr x",
         }
         for text, want in cases.items():
             with self.subTest(text):
