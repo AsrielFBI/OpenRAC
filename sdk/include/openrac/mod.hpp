@@ -401,6 +401,14 @@ struct MenuView {
     std::vector<openrac_menu_row> rows;
 };
 
+// An item of the pause menu's "Mods" list (Mod::pause_list_items, since 1.43): its place in the
+// list, its label, and the loaded mod it belongs to, as Mod::mods counts them.
+struct PauseListItem {
+    int index = 0;
+    int mod = -1;
+    std::string label;
+};
+
 class Mod;
 
 // ----------------------------------------------------------------------------------------------
@@ -2649,6 +2657,42 @@ public:
                     : "ui_pause_item: refused (no label, not the mod's page, or too many)"
             );
         }
+    }
+
+    // Since 1.43: whether the port lets a mod show the pause menu's list of the mods' items
+    // (take_pause_list(), pause_list_items(), open_pause_item()).
+    bool has_pause_list() const {
+        return has_pause_items() && m_api->api_minor >= 43
+               && m_api->size >= offsetof(openrac_api, ui_pause_item_open) + sizeof(void*);
+    }
+
+    // Since 1.43: Going Commando: this mod's `page` is shown in place of OpenRAC's own list of the
+    // mods' pause items. False when another mod has it, after load, in another game, or for a port
+    // without the call.
+    bool take_pause_list(const UiPage& page) const {
+        return has_pause_list() && m_api->ui_pause_list_take(m_handle, page.id()) == OPENRAC_OK;
+    }
+
+    // Since 1.43: the items of that list, in order, complete once every mod has loaded; none in
+    // another game, or for a port without the call.
+    std::vector<PauseListItem> pause_list_items() const {
+        std::vector<PauseListItem> out;
+        openrac_ui_pause_item_info info{};
+        info.size = sizeof info;
+
+        for (int i = 0; has_pause_list()
+                        && m_api->ui_pause_item_info(m_handle, i, &info) == OPENRAC_OK;
+             ++i) {
+            out.push_back({i, info.mod, info.label});
+        }
+
+        return out;
+    }
+
+    // Since 1.43: from the page that shows the list (or one it opened): opens item `index`'s page,
+    // which goes back to this mod's. False when refused, or for a port without the call.
+    bool open_pause_item(int index) const {
+        return has_pause_list() && m_api->ui_pause_item_open(m_handle, index) == OPENRAC_OK;
     }
 
     // Since 1.43: whether the port offers items of the pause menu's Specials page

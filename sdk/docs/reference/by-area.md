@@ -119,6 +119,9 @@ The members of `openrac_api` ([c-api.md](c-api.md)) grouped by what they do. The
 | `menu_rows_take` | 1.43 | experimental | yes | yes | yes | yes |
 | `vendor_paint_color_set` | 1.43 | experimental | no | yes | no | no |
 | `vendor_row_add` | 1.43 | experimental | no | yes | no | no |
+| `ui_pause_list_take` | 1.43 | experimental | yes | yes | yes | yes |
+| `ui_pause_item_info` | 1.43 | experimental | yes | yes | yes | yes |
+| `ui_pause_item_open` | 1.43 | experimental | yes | yes | yes | yes |
 
 ## saves
 

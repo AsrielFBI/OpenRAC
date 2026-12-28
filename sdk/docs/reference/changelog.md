@@ -20,11 +20,13 @@ The game's texts from a mod, by their id, their line or their level, wherever th
 
 Mod-owned visual definitions (moby_visual_register): native model copies with caller-supplied colour ramps, texture overlays and preview framing; no game-specific assets or calibration values in the implementation.
 
+More than one mod gets a place in Going Commando's pause menu Options: those that do not fit share a "Mods" row that lists them (ui_pause_item, up to OPENRAC_UI_PAUSE_LIST_ITEMS_MAX), and a mod can show that list on its own page and open the other mods' pages from it (ui_pause_list_take, ui_pause_item_info, ui_pause_item_open). The limit of OPENRAC_UI_PAGES_MAX pages is now for each mod.
+
 Going Commando's Ship Shack list for mods: the icon colour of a ship paint (vendor_paint_color_set) and rows of their own after the game's, in a list that scrolls through them all (vendor_row_add).
 
 The pause menu's Specials page gets the mods' items (ui_specials_item, up to OPENRAC_UI_SPECIALS_ITEMS_MAX; several share one row that lists them), and a page can be a long list to read, its rows a label and a value (OPENRAC_UI_LIST, OPENRAC_UI_LIST_ITEMS_MAX).
 
-Members: `play_card`, `text_table`, `ui_specials_item`, `moby_visual_register`, `guest_block`, `mod_setting_info`, `mod_setting_choice`, `mod_setting_set`, `mod_settings_lock`, `on_mod_settings`, `menu_view`, `menu_row`, `menu_rows_take`, `sound_play_at`, `sound_move`, `sound_effect_set`, `savestate_format`, `vendor_paint_color_set`, `vendor_row_add`.
+Members: `play_card`, `text_table`, `ui_specials_item`, `moby_visual_register`, `guest_block`, `mod_setting_info`, `mod_setting_choice`, `mod_setting_set`, `mod_settings_lock`, `on_mod_settings`, `menu_view`, `menu_row`, `menu_rows_take`, `sound_play_at`, `sound_move`, `sound_effect_set`, `savestate_format`, `vendor_paint_color_set`, `vendor_row_add`, `ui_pause_list_take`, `ui_pause_item_info`, `ui_pause_item_open`.
 
 ## 1.42
 

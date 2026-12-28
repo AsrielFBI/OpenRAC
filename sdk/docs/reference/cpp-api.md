@@ -127,6 +127,10 @@ What a setting of a loaded mod takes (openrac_mod_setting_info; Mod::mod_setting
 
 What a menu whose rows OpenRAC draws shows now (Mod::menu, since 1.43): openrac_menu_view with its rows. Its texts stay valid until the overlay callback it was read in returns.
 
+## `openrac::PauseListItem`
+
+An item of the pause menu's "Mods" list (Mod::pause_list_items, since 1.43): its place in the list, its label, and the loaded mod it belongs to, as Mod::mods counts them.
+
 ## `openrac::UiItem`
 
 ---------------------------------------------------------------------------------------------- Pages of the game's own menus (since 1.7) ---------------------------------------------------------------------------------------------- One item of a page (openrac_ui_item), as the mod puts it in a UiContent. Since 1.7.
@@ -398,6 +402,10 @@ One of the mod's pages of the game's own menus (Mod::ui_page): set what it shows
 | `bool vendor_row_add( std::uint32_t mask, std::uint32_t value, int price, int skill_points, const std::string& name ) const` | Since 1.43, Going Commando: a row of the Ship Shack's list after the game's own: the ship word's bits `mask` set to `value` (a paint: 0x1F0000 and paint << 16), `price` in raritanium, shown from `skill_points`, named `name`. False for a port or game without it, a bad row or a full list. |
 | `bool has_pause_items() const` | Since 1.9: whether the port offers items of the pause menu's Options page (ui_pause_item()). |
 | `void ui_pause_item(const char* label, const UiPage& page)` | Since 1.9: adds an item named `label` to the Options page of the pause menu in a level, opening `page`. Throws openrac::Error when refused. Only during load. |
+| `bool has_pause_list() const` | Since 1.43: whether the port lets a mod show the pause menu's list of the mods' items (take_pause_list(), pause_list_items(), open_pause_item()). |
+| `bool take_pause_list(const UiPage& page) const` | Since 1.43: Going Commando: this mod's `page` is shown in place of OpenRAC's own list of the mods' pause items. False when another mod has it, after load, in another game, or for a port without the call. |
+| `std::vector<PauseListItem> pause_list_items() const` | Since 1.43: the items of that list, in order, complete once every mod has loaded; none in another game, or for a port without the call. |
+| `bool open_pause_item(int index) const` | Since 1.43: from the page that shows the list (or one it opened): opens item `index`'s page, which goes back to this mod's. False when refused, or for a port without the call. |
 | `bool has_specials_items() const` | Since 1.43: whether the port offers items of the pause menu's Specials page (ui_specials_item()). |
 | `void ui_specials_item(const char* label, const UiPage& page)` | Since 1.43: adds an item named `label` at the bottom of the Specials page of the pause menu in a level, opening `page`. Throws openrac::Error when refused. Only during load. |
 | `bool has_scenes() const` | Since 1.9: whether the port offers the level's scenes (scene_playing(), play_scene()). |

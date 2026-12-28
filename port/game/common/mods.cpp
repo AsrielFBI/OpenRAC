@@ -159,6 +159,8 @@ std::vector<UiPageCallback> g_ui_pages;
 std::vector<UiMainItem> g_ui_main;
 std::vector<UiPauseItem> g_ui_pause;
 std::vector<UiPauseItem> g_ui_specials;
+int g_ui_pause_list_page = -1;
+bool g_ui_pause_list_up = false;
 int g_ui_shown = -1;
 bool g_ui_question = false;
 bool g_ui_main_menu = false;
@@ -1779,6 +1781,9 @@ void fill_api(const Host& host) {
     g_api.sound_effect_set = api_sound_effect_set;
     g_api.vendor_paint_color_set = api_vendor_paint_color_set;
     g_api.vendor_row_add = api_vendor_row_add;
+    g_api.ui_pause_list_take = api_ui_pause_list_take;
+    g_api.ui_pause_item_info = api_ui_pause_item_info;
+    g_api.ui_pause_item_open = api_ui_pause_item_open;
     g_api_without_native_vulkan = g_api;
     g_api_without_native_vulkan.graphics = api_graphics_without_native_vulkan;
 }
@@ -2073,6 +2078,12 @@ void undo(openrac_mod* mod) {
     std::erase_if(g_ui_specials, [&](const UiPauseItem& m) {
         return mod_page(mod, m.page) != nullptr;
     });
+
+    // OpenRAC's own list again.
+    if (mod_page(mod, g_ui_pause_list_page) != nullptr) {
+        g_ui_pause_list_page = -1;
+    }
+
     std::erase_if(g_ui_pages, [&](const UiPageCallback& c) { return c.mod == mod; });
     std::erase_if(g_tick_boundaries, [&](const TickBoundaryCallback& c) { return c.mod == mod; });
     drop_figures(mod);
@@ -3297,6 +3308,43 @@ const UiPauseItem* ui_pause_item(int index) {
     return &g_ui_pause[static_cast<std::size_t>(index)];
 }
 
+int ui_pause_built_in_item() {
+    // The first one a built-in added.
+    for (int i = 0; i < ui_pause_item_count(); ++i) {
+        const int page = g_ui_pause[static_cast<std::size_t>(i)].page;
+
+        if (g_ui_pages[static_cast<std::size_t>(page)].mod->built_in) {
+            return i;
+        }
+    }
+
+    return -1;
+}
+
+std::vector<int> ui_pause_list() {
+    const int built_in = ui_pause_built_in_item();
+    std::vector<int> out;
+
+    // Every item but the one with a row of its own.
+    for (int i = 0; i < ui_pause_item_count(); ++i) {
+        if (i != built_in) {
+            out.push_back(i);
+        }
+    }
+
+    return out;
+}
+
+int ui_pause_list_page() {
+    return g_ui_pause_list_page;
+}
+
+bool ui_same_mod(int a, int b) {
+    return ui_page(a) != nullptr && ui_page(b) != nullptr
+           && g_ui_pages[static_cast<std::size_t>(a)].mod
+                  == g_ui_pages[static_cast<std::size_t>(b)].mod;
+}
+
 int ui_specials_item_count() {
     return static_cast<int>(g_ui_specials.size());
 }
@@ -3313,6 +3361,10 @@ const UiPauseItem* ui_specials_item(int index) {
 void ui_set_shown(int page, bool question_open) {
     g_ui_shown = page >= 0 && page < ui_page_count() ? page : -1;
     g_ui_question = g_ui_shown >= 0 && question_open;
+}
+
+void ui_set_pause_list_up(bool up) {
+    g_ui_pause_list_up = up;
 }
 
 void ui_set_main_menu(bool up) {
@@ -3552,6 +3604,8 @@ void clear_registrations() {
     g_ui_main.clear();
     g_ui_pause.clear();
     g_ui_specials.clear();
+    g_ui_pause_list_page = -1;
+    g_ui_pause_list_up = false;
     g_ui_shown = -1;
     g_ui_question = false;
     g_ui_main_menu = false;

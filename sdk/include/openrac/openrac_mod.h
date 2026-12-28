@@ -480,8 +480,9 @@ typedef int (*openrac_menu_fn)(void* user, const openrac_menu_frame* frame);
  * choice, Triangle goes back a level. A game whose front end the port does not know shows none.
  * ------------------------------------------------------------------------------------------ */
 
-/* The most pages the mods together make, items a page lists, footer lines, choices an item steps
- * through, and characters a text keeps (longer ones are cut). Since 1.7. */
+/* The most pages a mod makes (before 1.43: all the mods together), items a page lists, footer
+ * lines, choices an item steps through, and characters a text keeps (longer ones are cut).
+ * Since 1.7. */
 #define OPENRAC_UI_PAGES_MAX 16
 #define OPENRAC_UI_ITEMS_MAX 12
 #define OPENRAC_UI_FOOTER_MAX 3
@@ -492,9 +493,14 @@ typedef int (*openrac_menu_fn)(void* user, const openrac_menu_frame* frame);
  * Clank's has room for two rows below its own three. Since 1.7. */
 #define OPENRAC_UI_MAIN_ITEMS_MAX 2
 
-/* The most items the mods together add to the pause menu's Options page (openrac_api.ui_pause_item).
- * Since 1.9. */
+/* The most rows the mods' items have on the pause menu's Options page (openrac_api.ui_pause_item),
+ * and so the most items but in Going Commando (OPENRAC_UI_PAUSE_LIST_ITEMS_MAX). Since 1.9. */
 #define OPENRAC_UI_PAUSE_ITEMS_MAX 2
+
+/* The most items the mods together add to Going Commando's pause menu's Options page
+ * (openrac_api.ui_pause_item), the built-in keyboard and mouse's not counted: those that do not
+ * fit in its rows share one, "Mods", which lists them. Since 1.43. */
+#define OPENRAC_UI_PAUSE_LIST_ITEMS_MAX 8
 
 /* The most items the mods together add to the pause menu's Specials page
  * (openrac_api.ui_specials_item). Since 1.43. */
@@ -2138,6 +2144,16 @@ typedef struct openrac_menu_row {
     float height;
 } openrac_menu_row;
 
+/* An item of the pause menu's "Mods" list (openrac_api.ui_pause_item_info). Since 1.43. */
+typedef struct openrac_ui_pause_item_info {
+    /* sizeof(openrac_ui_pause_item_info), set by the caller. */
+    uint32_t size;
+    /* The loaded mod it belongs to, as mod_entry counts them. */
+    int32_t mod;
+    /* Its label, UTF-8, valid for the life of the program once every mod has loaded. */
+    const char* label;
+} openrac_ui_pause_item_info;
+
 /* The states of an option of the port's menu (openrac_api.menu_option_set). Since 1.37. */
 #define OPENRAC_MENU_OPTION_DEFAULT 0 /* the port's own choice */
 #define OPENRAC_MENU_OPTION_ON 1      /* usable, even where the port greys it out */
@@ -2578,9 +2594,13 @@ typedef struct openrac_api {
      * and while a question is open, which Triangle answers no); a question (ui_confirm) is the
      * title with two rows, Yes and No; the footer is the game's. ui_open swaps another of the
      * mod's pages into its place, ui_cursor only reads the cursor and ui_sound plays nothing
-     * there. Two go in the order they were added. Returns OPENRAC_HOOK_OK, OPENRAC_HOOK_UNKNOWN
-     * for no label, a page that is not the mod's, or past OPENRAC_UI_PAUSE_ITEMS_MAX, or
-     * OPENRAC_HOOK_TOO_LATE after openrac_mod_load. Since 1.9. */
+     * there. Two go in the order they were added. Going Commando (since 1.43): the built-in
+     * keyboard and mouse keeps its row, and when the mods' items do not fit beside it they share
+     * one row, "Mods", which opens a list of them to pick from (or a mod's page:
+     * ui_pause_list_take). Returns OPENRAC_HOOK_OK, OPENRAC_HOOK_UNKNOWN for no label, a page that
+     * is not the mod's, or past OPENRAC_UI_PAUSE_ITEMS_MAX (Going Commando:
+     * OPENRAC_UI_PAUSE_LIST_ITEMS_MAX), or OPENRAC_HOOK_TOO_LATE after openrac_mod_load.
+     * Since 1.9. */
     int (*ui_pause_item)(openrac_mod* mod, const char* label, int page);
 
     /* The in-level scene playing now: a cutscene of the level's own, which the game starts from
@@ -3866,6 +3886,35 @@ typedef struct openrac_api {
         int skill_points,
         const char* name
     );
+
+    /* Going Commando: the mod's `page` (ui_page) is shown in place of OpenRAC's own list of the
+     * mods' items in the pause menu's Options (ui_pause_item). The "Mods" row is then there even
+     * with one item or none, and opens `page`; the mod lists the items there (ui_pause_item_info)
+     * and opens the one the player picks (ui_pause_item_open). A later call by the same mod names
+     * another of its pages. Only during openrac_mod_load; a mod that does not load gives the list
+     * back. Returns OPENRAC_OK, OPENRAC_E_TAKEN when another mod has the list, OPENRAC_E_TOO_LATE
+     * after load, or OPENRAC_E_UNKNOWN for a page that is not the mod's or another game.
+     * Since 1.43. */
+    int (*ui_pause_list_take)(openrac_mod* mod, int page);
+
+    /* Going Commando: item `index` (0 up, in the order added) of the pause menu's "Mods" list, into
+     * `out`, whose `size` the caller sets: its label and the loaded mod it belongs to. The built-in
+     * keyboard and mouse is not in the list: its row stays on Options. Complete once every mod has
+     * loaded. Returns OPENRAC_OK, or OPENRAC_E_UNKNOWN past the last, for a size it cannot fill or
+     * another game. Since 1.43. */
+    int (*ui_pause_item_info)(openrac_mod* mod, int index, openrac_ui_pause_item_info* out);
+
+    /* Opens item `index`'s page (as ui_pause_item_info counts them) from the page of the mod that
+     * took the list (ui_pause_list_take), or from one that page opened: the mod's page gets
+     * OPENRAC_UI_HIDE, then the item's OPENRAC_UI_SHOW, as if its own row had opened it. The item's
+     * mod then has the input and the events, opens its own pages and handles its own Back; going
+     * back from its first page (Triangle, or ui_open with OPENRAC_UI_GO_BACK) gives it
+     * OPENRAC_UI_HIDE and shows the page this was called from again. Meanwhile OpenRAC draws the
+     * rows even when the list's mod took them (menu_rows_take), and menu_view answers that mod
+     * OPENRAC_E_UNKNOWN. Leaving the pause menu closes it all. Returns OPENRAC_OK, or
+     * OPENRAC_E_UNKNOWN when the mod's page is not on the screen from the "Mods" row, for the page
+     * shown already, or past the last item. Since 1.43. */
+    int (*ui_pause_item_open)(openrac_mod* mod, int index);
 } openrac_api;
 
 /* ------------------------------------------------------------------------------------------ *

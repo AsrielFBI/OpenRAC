@@ -714,8 +714,9 @@ typedef struct openrac_mod_pages_host {
 
 extern const openrac_mod_pages_host* openrac_game_mod_pages;
 
-/* The mods' items: of the title's main menu (`pause` 0), of the pause menu's Options page (1) or of
- * its Specials page (3: one row for all of them, named by the item's label, or with several by
+/* The mods' items: of the title's main menu (`pause` 0), of the pause menu's Options page (1: its
+ * rows, at most OPENRAC_UI_PAUSE_ITEMS_MAX, the last for all the items that do not fit) or of its
+ * Specials page (3: one row for all of them, named by the item's label, or with several by
  * the list of them it opens). Their count, and item `index`'s label in the game's letters (at most
  * `size` bytes with the end), and for a main-menu item the game's item it goes after (0 New Game,
  * 1 Load Game, 2 Options). `pause` 2 (4 for Specials) gives the item's page title instead of its

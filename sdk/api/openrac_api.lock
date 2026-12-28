@@ -253,3 +253,6 @@
 251	savestate_format	1992	uint32_t (*)(void)
 252	vendor_paint_color_set	2000	int (*)(openrac_mod *, int, uint32_t)
 253	vendor_row_add	2008	int (*)(openrac_mod *, uint32_t, uint32_t, int, int, const char *)
+254	ui_pause_list_take	2016	int (*)(openrac_mod *, int)
+255	ui_pause_item_info	2024	int (*)(openrac_mod *, int, openrac_ui_pause_item_info *)
+256	ui_pause_item_open	2032	int (*)(openrac_mod *, int)

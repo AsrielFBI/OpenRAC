@@ -653,6 +653,7 @@ struct UiRequests {
     std::string question;     // The question's text.
     std::uint32_t tag = 0;    // The mod's number, sent back with the answer.
     std::vector<int> sounds;  // ui_sound, in order
+    int pause_item = -1;      // ui_pause_item_open: the item to open, -1 none
 };
 
 // The pages the mods made, by id (null past them), and the main-menu items, in order.
@@ -663,6 +664,14 @@ const UiMainItem* ui_main_item(int index);
 // The pause menu's Options items, in order.
 int ui_pause_item_count();
 const UiPauseItem* ui_pause_item(int index);
+// In a game whose Options page the items share rows on (Going Commando, since 1.43): the item of
+// the port's own keyboard and mouse, which keeps its row (-1 none), the others, in order, and the
+// page a mod shows in place of the list of them (openrac_api.ui_pause_list_take; -1 none).
+int ui_pause_built_in_item();
+std::vector<int> ui_pause_list();
+int ui_pause_list_page();
+// Whether pages `a` and `b` are the same mod's.
+bool ui_same_mod(int a, int b);
 // The pause menu's Specials items (openrac_api.ui_specials_item, since 1.43), in order.
 int ui_specials_item_count();
 const UiPauseItem* ui_specials_item(int index);
@@ -670,6 +679,9 @@ const UiPauseItem* ui_specials_item(int index);
 // The front end's side: the page on the screen (-1 none; whose mod may then open, ask and play),
 // whether a question is open on it, where a page's cursor is now.
 void ui_set_shown(int page, bool question_open);
+// Whether the page on the screen is the list's mod's own, opened from the "Mods" row: that mod may
+// then open an item of the list (openrac_api.ui_pause_item_open).
+void ui_set_pause_list_up(bool up);
 // Whether the title's main menu is on the screen, settled (a mod may open its main-menu item's
 // page from it, since 1.9).
 void ui_set_main_menu(bool up);

@@ -455,6 +455,10 @@ openrac_ui_item	label	8	const char *
 openrac_ui_item	choices	16	const char *const *
 openrac_ui_item	choice_count	24	uint32_t
 openrac_ui_item	choice	28	uint32_t
+openrac_ui_pause_item_info	(size)	16	-
+openrac_ui_pause_item_info	size	0	uint32_t
+openrac_ui_pause_item_info	mod	4	int32_t
+openrac_ui_pause_item_info	label	8	const char *
 openrac_view	(size)	96	-
 openrac_view	kind	0	uint32_t
 openrac_view	width	4	int32_t

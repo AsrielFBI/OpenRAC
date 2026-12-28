@@ -1034,7 +1034,10 @@ into the port: nothing of it crosses the boundary.
 - `mod.ui_page(fn)` (1.7) returns an `openrac::UiPage` (`set(UiContent)`,
   `open()`, `back()`, `confirm(question, tag)`, `cursor()`, `sound(n)`) whose
   events reach `fn(page, event)`; `mod.ui_main_item(after, label, page)`;
-  `mod.has_pause_items()` (1.9) and `mod.ui_pause_item(label, page)`.
+  `mod.has_pause_items()` (1.9) and `mod.ui_pause_item(label, page)`;
+  `mod.has_pause_list()` (1.43), `mod.take_pause_list(page)`, `mod.pause_list_items()` and
+  `mod.open_pause_item(index)`: Going Commando's list of the mods' pause items on a mod's own page
+  ([sdk/docs/menu-rows.md](../../sdk/docs/menu-rows.md#showing-the-list-of-mods)).
 - `mod.has_play()` (1.8), `mod.play_status()`, `mod.hero_pose(pose)`,
   `mod.figure_create()` (-1 for none), `mod.figure_pose(id, pose)`,
   `mod.play_start(level, save)`, `mod.save_read(slot)` and `mod.save_capture()`

@@ -255,3 +255,6 @@ sound_effect_set	sound	1.43	experimental
 savestate_format	saves	1.43	experimental
 vendor_paint_color_set	menus	1.43	experimental
 vendor_row_add	menus	1.43	experimental
+ui_pause_list_take	menus	1.43	experimental
+ui_pause_item_info	menus	1.43	experimental
+ui_pause_item_open	menus	1.43	experimental

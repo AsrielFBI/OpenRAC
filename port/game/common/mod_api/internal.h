@@ -416,6 +416,10 @@ extern std::vector<UiPageCallback> g_ui_pages;
 extern std::vector<UiMainItem> g_ui_main;
 extern std::vector<UiPauseItem> g_ui_pause;
 extern std::vector<UiPauseItem> g_ui_specials;
+// The page shown in place of the list of the pause items (-1: none), and whether its mod may open
+// one of them now (interface 1.43).
+extern int g_ui_pause_list_page;
+extern bool g_ui_pause_list_up;
 extern int g_ui_shown;
 extern bool g_ui_question;
 extern bool g_ui_main_menu;
@@ -1028,5 +1032,9 @@ int api_vendor_row_add(
     int skill_points,
     const char* name
 );
+
+int api_ui_pause_list_take(openrac_mod* mod, int page);
+int api_ui_pause_item_info(openrac_mod* mod, int index, openrac_ui_pause_item_info* out);
+int api_ui_pause_item_open(openrac_mod* mod, int index);
 
 }  // namespace openrac::mods::detail

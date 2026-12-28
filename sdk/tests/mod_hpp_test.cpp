@@ -1290,6 +1290,29 @@ int fake_menu_rows_take(openrac_mod*, std::uint32_t menus) {
     return menus == OPENRAC_MENU_SAVE_MARKS ? OPENRAC_E_TAKEN : OPENRAC_OK;
 }
 
+// The fake host's 1.43 pause list: two items, of mods 1 and 2; what was asked of it last.
+std::string g_pause_list;
+
+int fake_ui_pause_list_take(openrac_mod*, int page) {
+    g_pause_list = "take " + std::to_string(page);
+    return OPENRAC_OK;
+}
+
+int fake_ui_pause_item_info(openrac_mod*, int index, openrac_ui_pause_item_info* out) {
+    if (index < 0 || index > 1 || out->size != sizeof *out) {
+        return OPENRAC_E_UNKNOWN;
+    }
+
+    out->mod = index + 1;
+    out->label = index == 0 ? "Native+" : "Dead Aim";
+    return OPENRAC_OK;
+}
+
+int fake_ui_pause_item_open(openrac_mod*, int index) {
+    g_pause_list = "open " + std::to_string(index);
+    return index == 1 ? OPENRAC_OK : OPENRAC_E_UNKNOWN;
+}
+
 // What the fake host's 1.41 picture calls were asked: "create <w>x<h> <flags>", "destroy <id>"; it
 // refuses a side of 0 and any id but 7.
 std::string g_picture;
@@ -3064,6 +3087,25 @@ int main() {
         CHECK(!mod.take_menu_rows(OPENRAC_MENU_SAVE_MARKS));
         api.size = static_cast<std::uint32_t>(offsetof(openrac_api, menu_rows_take));
         CHECK(!mod.has_menu_rows() && !mod.menu(OPENRAC_MENU_PAGES) && !mod.take_menu_rows(0));
+        api.size = sizeof api;
+    }
+
+    // Interface 1.43: the pause menu's list of the mods' items, shown by the mod; and a port without
+    // it.
+    {
+        api.ui_pause_list_take = fake_ui_pause_list_take;
+        api.ui_pause_item_info = fake_ui_pause_item_info;
+        api.ui_pause_item_open = fake_ui_pause_item_open;
+        CHECK(mod.has_pause_list());
+        CHECK(mod.take_pause_list(openrac::UiPage{}) && g_pause_list.rfind("take ", 0) == 0);
+        const std::vector<openrac::PauseListItem> items = mod.pause_list_items();
+        CHECK(items.size() == 2 && items[1].index == 1 && items[1].mod == 2);
+        CHECK(items.size() == 2 && items[0].label == "Native+" && items[1].label == "Dead Aim");
+        CHECK(mod.open_pause_item(1) && g_pause_list == "open 1" && !mod.open_pause_item(5));
+        g_pause_list.clear();
+        api.size = static_cast<std::uint32_t>(offsetof(openrac_api, ui_pause_item_open));
+        CHECK(!mod.has_pause_list() && !mod.take_pause_list(openrac::UiPage{}));
+        CHECK(mod.pause_list_items().empty() && !mod.open_pause_item(1) && g_pause_list.empty());
         api.size = sizeof api;
     }
 

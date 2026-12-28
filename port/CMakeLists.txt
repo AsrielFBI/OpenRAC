@@ -491,6 +491,8 @@ openrac_add_test(mod_touch LIBS openrac_mods)
 openrac_add_test(button_labels LIBS openrac_mods)
 # When the mods' pages of the game's menus take the pad (mod_ui.h): only while the title stays.
 openrac_add_test(mod_ui_menus INCLUDES game/common)
+# The rows, the list and the handover of the mods' items of Going Commando's pause menu.
+openrac_add_test(mod_pages SOURCES tests/mod_pages_test.cpp game/common/mod_ui.cpp LIBS openrac_mods)
 # The shared progress of rac1 (game/rac1/host/shared.c) on an array in place of game memory.
 openrac_add_c_test(rac1_shared INCLUDES tests/rac1_shared_stub)
 # What each of rac1's particles is from tick to tick, for the frames between ticks.
