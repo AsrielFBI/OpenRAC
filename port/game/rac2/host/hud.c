@@ -160,16 +160,41 @@ void func_L00_003A09F8(gaddr actor) {
     openrac_frame_wide(0);
 }
 
-/* DrawLensFlare: the sun's 16 flare discs, 2D quads on the line from the sun through the middle of
- * the game's screen (seen in game code: DrawLensFlare). A ghost on the far side can land past the
- * game's 4:3 picture. Unclipped, each disc keeps its place in the picture and is cut at the
- * target's sides, not at the picture's, whatever the HUD setting. */
+/* Opens (`on` 1) or ends the part of the list where the sun's lens flare is drawn: 2D discs on the
+ * line from the sun through the middle of the game's screen (seen in game code: DrawLensFlare). A
+ * disc on the far side can land past the game's 4:3 picture. Unclipped, each keeps its place in the
+ * picture and is cut at the target's sides, not at the picture's, whatever the HUD setting. */
+static void flare_unclipped(int on) {
+    rac2_anchor();
+    openrac_frame_unclipped(on);
+}
+
+/* DrawLensFlare: the executable's flare, for the levels without a routine of their own. */
 void func_002725E0(void) {
-    rac2_anchor();
-    openrac_frame_unclipped(1);
+    flare_unclipped(1);
     func_002725E0__game();
-    rac2_anchor();
-    openrac_frame_unclipped(0);
+    flare_unclipped(0);
+}
+
+/* DrawLevelLensFlare: the sun's flare of Aranos, Siberius and the Aranos prison. */
+void func_L00_00382F28(gaddr sun) {
+    flare_unclipped(1);
+    func_L00_00382F28__game(sun);
+    flare_unclipped(0);
+}
+
+/* The same for Barlow's sun. */
+void func_L04_00422DA8(gaddr sun) {
+    flare_unclipped(1);
+    func_L04_00422DA8__game(sun);
+    flare_unclipped(0);
+}
+
+/* The same for Tabora's sun. */
+void func_L08_003F7A48(gaddr sun) {
+    flare_unclipped(1);
+    func_L08_003F7A48__game(sun);
+    flare_unclipped(0);
 }
 
 /* Draws the HUD's widget tree `object` with what lies off the middle sent to its side, then the

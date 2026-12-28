@@ -244,6 +244,26 @@ void test_the_hud_at_the_sides() {
     CHECK(vertices(flat_rect({595.5, 100}, {637.5, 292}), kPicture, false) == 0);
 }
 
+// Drawn unclipped (FrameOp::Unclipped), a quad wholly past the picture's side on a wider target is
+// seen without the HUD at the sides too: a disc of the sun's flare in Going Commando. After it, the
+// picture's own columns are all there is again.
+void test_unclipped_past_the_picture() {
+    const UiQuad past = flat_rect({540, 100}, {560, 120});
+    TexturePool textures;
+    UiPainter painter(textures);
+    UiFrame frame;
+
+    painter.set_picture(0.75f, false);
+    frame.command(FrameOp::Unclipped, 1);
+    frame.quad(past);
+    // Past the target's own side too.
+    frame.quad(flat_rect({600, 100}, {620, 120}));
+    frame.command(FrameOp::Unclipped, 0);
+    frame.quad(past);
+    frame.paint(painter);
+    CHECK(painter.vertices().size() == 6);
+}
+
 // A plain fill over the screen's last column or line goes on to its edge: the game's fills run
 // from -0.5 to 511.5, and drawn there they left the right and bottom half pixel unfilled (a line
 // of the old picture along them under a fade). Edges inside the screen stay where they are.
@@ -1436,6 +1456,7 @@ int main() {
     test_draw_groups();
     test_no_sample_no_pixel();
     test_the_hud_at_the_sides();
+    test_unclipped_past_the_picture();
     test_fill_to_the_edges();
     test_fill_over_the_world();
     test_recorded_clear();

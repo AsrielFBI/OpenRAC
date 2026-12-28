@@ -981,12 +981,13 @@ bool UiPainter::covers_no_pixel(
     // seen. Their screen is as much wider on each side as the HUD was moved out (the whole pixels of
     // frontend::hud_side): an element the game slides off its edge goes past that edge as it went
     // past the television's, and the part of a pixel the target has beyond it shows no more of it.
+    // What is drawn unclipped (FrameOp::Unclipped) is seen there wherever the HUD is.
     const std::int64_t width = 2 * (kCentre - ofx / kPixel);
 
     // Only a scissor of the screen's whole width reaches past the picture's sides.
-    if (m_wide_2d && !m_picture && m_picture_scale_x > 0.0f && m_picture_scale_x < 1.0f
-        && m_panel == 0 && is_screen_size(static_cast<float>(width)) && sx0 <= 0
-        && sx1 + 1 >= width) {
+    if (((m_wide_2d && !m_picture) || m_unclipped) && m_picture_scale_x > 0.0f
+        && m_picture_scale_x < 1.0f && m_panel == 0 && is_screen_size(static_cast<float>(width))
+        && sx0 <= 0 && sx1 + 1 >= width) {
         const auto extra = static_cast<std::int64_t>(
             (1.0f / m_picture_scale_x - 1.0f) * 0.5f * static_cast<float>(width)
         );
