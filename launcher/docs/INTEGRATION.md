@@ -60,8 +60,8 @@ it is there:
   (`tools/openrac_common/games.py`, `shipped`; `tools/ci_scope.py`,
   `ready_parts`).
 
-Deadlocked (`games/rac4/game.json`) is held back this way. To offer it, take the
-line out and run `python3 -m unittest discover -s tools`:
+Deadlocked's PAL disc (`games/rac4/game.json`, `versions.pal`) is held back this
+way. To offer it, take the line out and run `python3 -m unittest discover -s tools`:
 `tools/test_shipped_games.py` names whatever the game still lacks.
 
 ## actions.json

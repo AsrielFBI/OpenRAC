@@ -5063,7 +5063,7 @@
         "state": "unverified",
         "warning": "Deadlocked is an early port: parts can still be missing or drawn wrong. Keep a copy of your memory card folder somewhere else.",
         "docs": "port/game/rac4-ntsc/README.md",
-        "todo": "Run it from the desktop app, then take \"unready\" out of games/rac4/game.json (launcher/docs/INTEGRATION.md, \"A game that is not ready yet\").",
+        "todo": "Played on Windows only so far: run it from the desktop app on the other systems.",
         "program": "{artifact}",
         "args": [
           "--data",

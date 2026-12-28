@@ -113,7 +113,7 @@ def shared_game_dirs(root=ROOT):
 # when everything is checked: rac1-pal with the runtime's tests and hostgen's, Going Commando's
 # PAL release (its own code and release tables), and Up Your Arsenal's programs, whose ~34,000
 # generated files and two translations (the game and its multiplayer executable) are the biggest a
-# player's Windows build makes. Deadlocked's waits until the game is ready (game.json "unready").
+# player's Windows build makes. A disc held back (game.json "unready") has none.
 WINDOWS_PARTS = ("rac1-pal", "rac2-pal", "rac3-pal", "rac3-ntsc", "rac4-ntsc")
 # The Windows parts a change builds when it touches what they read: the game's own
 # folders and its decomp, hostgen (which translates the decomp's C on the player's computer), and

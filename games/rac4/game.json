@@ -6,7 +6,6 @@
   "titles": {
     "pal": "Ratchet: Gladiator"
   },
-  "unready": "Deadlocked's PC port does not start yet. Setup and packs work; Play comes with the port.",
   "decomp": {
     "dir": "games/rac4/decomp",
     "name": "rac4-decomp",
@@ -104,6 +103,7 @@
     "pal": {
       "dir": "games/rac4/decomp",
       "region": "PAL (Europe)",
+      "unready": "The PC port of the European disc (Ratchet: Gladiator) has not been played through yet. Setup and packs work.",
       "ship": [
         "windows",
         "linux",
