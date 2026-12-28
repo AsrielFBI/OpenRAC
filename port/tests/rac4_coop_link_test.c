@@ -60,7 +60,7 @@ static void take(void) {
             CHECK(bytes[0] == from && bytes[1] == s_seat);
             s_private[from]++;
         } else {
-            CHECK(channel == COOP_CONTROL && size == 1 && s_seat == 0);
+            CHECK(channel == COOP_CONTROL && size == 1 && (s_seat == 0 || from == 0));
             s_done++;
         }
     }
@@ -145,6 +145,9 @@ int main(int argc, char** argv) {
 
     if (s_seat != 0) {
         CHECK(s_link->send(0, COOP_CONTROL, bytes, 1));
+    } else {
+        /* The last guest may leave: all he sent is read. */
+        CHECK(s_link->send(s_seats - 1, COOP_CONTROL, bytes, 1));
     }
 
     /* The last guest leaves first: the host sees his seat go. The host leaves next: the others see it. */
@@ -159,11 +162,10 @@ int main(int argc, char** argv) {
 
         CHECK(s_seat != 0 || !(s_link->seated() & gone));
     } else {
-        /* Let the host read the last message before this program's end cuts the line. */
-        const int64_t end = openrac_net_ms() + 300;
-
-        while (openrac_net_ms() < end) {
-            s_link->wait(20);
+        /* This program's end cuts the line, and what the host has not read is lost with it. */
+        while (s_done == 0) {
+            CHECK(openrac_net_ms() - began < LIMIT_MS);
+            s_link->wait(5);
             take();
         }
     }

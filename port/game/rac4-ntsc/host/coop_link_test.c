@@ -95,6 +95,25 @@ static void settle(socket_handle fd) {
     never_block(fd);
 }
 
+/* Takes the bytes that are here: 0 when the line has ended. */
+static int fill(struct wire* w) {
+    for (;;) {
+        if (w->size == w->room) {
+            w->room = w->room ? w->room * 2 : 65536;
+            w->bytes = realloc(w->bytes, w->room);
+        }
+
+        const int n = (int)recv(w->fd, (char*)w->bytes + w->size, (int)(w->room - w->size), 0);
+
+        if (n > 0) {
+            w->size += (size_t)n;
+        } else {
+            return n < 0 && would_block();
+        }
+    }
+}
+
+/* Reads while it waits for room: two programs that only write to each other would wait forever. */
 static int write_all(struct wire* w, const uint8_t* bytes, size_t size) {
 #ifdef MSG_NOSIGNAL
     const int flags = MSG_NOSIGNAL;
@@ -108,8 +127,8 @@ static int write_all(struct wire* w, const uint8_t* bytes, size_t size) {
         if (n > 0) {
             bytes += n;
             size -= (size_t)n;
-        } else if (n < 0 && would_block()) {
-            poll(&(struct pollfd){.fd = w->fd, .events = POLLOUT}, 1, 100);
+        } else if (n < 0 && would_block() && fill(w)) {
+            poll(&(struct pollfd){.fd = w->fd, .events = POLLIN | POLLOUT}, 1, 100);
         } else {
             drop(w);
             return 0;
@@ -266,24 +285,9 @@ static void keep(const uint8_t* m, size_t size) {
 }
 
 static void read_wire(struct wire* w) {
-    for (;;) {
-        if (w->size == w->room) {
-            w->room = w->room ? w->room * 2 : 65536;
-            w->bytes = realloc(w->bytes, w->room);
-        }
-
-        const int n = (int)recv(w->fd, (char*)w->bytes + w->size, (int)(w->room - w->size), 0);
-
-        if (n == 0 || (n < 0 && !would_block())) {
-            drop(w);
-            return;
-        }
-
-        if (n < 0) {
-            break;
-        }
-
-        w->size += (size_t)n;
+    if (!fill(w)) {
+        drop(w);
+        return;
     }
 
     size_t at = 0;
@@ -301,12 +305,12 @@ static void read_wire(struct wire* w) {
             break;
         }
 
-        if (l.seat == 0 && m[4] != 0) {
-            pass(m[4], m[5], m[6], m + WIRE_HEAD, size);
-        }
-
         if (m[4] == 0xFF || m[4] == l.seat) {
             keep(m, size);
+        }
+
+        if (l.seat == 0 && m[4] != 0) {
+            pass(m[4], m[5], m[6], m + WIRE_HEAD, size);
         }
 
         at += WIRE_HEAD + size;
