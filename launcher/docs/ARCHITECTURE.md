@@ -596,11 +596,13 @@ else.
 
 **The webview.** Two of WebKitGTK's settings draw nothing on some systems, and
 are turned off there, before GTK starts (`core/src/webkit.rs`): its DMA-BUF
-renderer under Wayland with NVIDIA's own driver, and its accelerated
+renderer under Wayland with an NVIDIA card, and its accelerated
 compositing mode there and on a Steam Deck, where the window opens empty unless the
 launcher is started with `WEBKIT_DISABLE_COMPOSITING_MODE=1`. A value the
 player set is left as it is.
-Elsewhere Settings' Safe rendering turns the same mode off. The launcher turns
+With that mode off, WebKitGTK 2.54 still paints on the GPU, so from there on
+`WEBKIT_DISABLE_DMABUF_RENDERER=1` goes with it, which paints on the CPU.
+Elsewhere Settings' Safe rendering turns the same things off. The launcher turns
 it on by itself when the last start crashed before its window drew a click: a
 `webview-check` file beside `launcher.json` holds the process id until then.
 

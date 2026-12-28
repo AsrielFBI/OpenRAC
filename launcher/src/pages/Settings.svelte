@@ -798,7 +798,7 @@
                   <span class="text">
                     <strong>Safe rendering</strong>
                     <small>
-                      For a launcher that crashes or stays blank. The launcher restarts.
+                      For a launcher that crashes, flickers or stays blank. It restarts.
                     </small>
                   </span>
                   <input

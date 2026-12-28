@@ -3730,11 +3730,13 @@ fn settle_safe_rendering() -> bool {
 /// NVIDIA's own driver, and its
 /// accelerated compositing mode there and on a Steam Deck, where the window opens empty
 /// unless the launcher is started with WEBKIT_DISABLE_COMPOSITING_MODE=1, and wherever Safe
-/// rendering is on. A
+/// rendering is on. From WebKitGTK 2.54 on the DMA-BUF renderer goes off with that mode. A
 /// value the player set is left as it is (core/src/webkit.rs).
 #[cfg(target_os = "linux")]
 fn tune_webkit(safe: bool) {
-    for (name, value) in openrac_launcher_core::webkit::webkit_env(safe) {
+    // SAFETY: both only return a number, and need neither GTK nor WebKit started.
+    let version = unsafe { (webkit2gtk_sys::webkit_get_major_version(), webkit2gtk_sys::webkit_get_minor_version()) };
+    for (name, value) in openrac_launcher_core::webkit::webkit_env(safe, version) {
         if std::env::var_os(name).is_none() {
             std::env::set_var(name, value);
         }

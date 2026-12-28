@@ -60,3 +60,5 @@ objc2-foundation = { version = "0.3.2", default-features = false, features = [
 
 [target.'cfg(target_os = "linux")'.dependencies]
 gtk = "0.19.0"
+# The version of the system's WebKitGTK (src/lib.rs, tune_webkit). Already in the build through Tauri.
+webkit2gtk-sys = "3.1.0"

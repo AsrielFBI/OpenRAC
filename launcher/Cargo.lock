@@ -2879,6 +2879,7 @@ dependencies = [
  "tauri-plugin-opener",
  "tauri-plugin-single-instance",
  "tauri-plugin-updater",
+ "webkit2gtk-sys",
  "windows-registry 0.101.0",
  "windows-sys 0.101.0",
 ]
