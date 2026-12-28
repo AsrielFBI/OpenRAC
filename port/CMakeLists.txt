@@ -882,6 +882,10 @@ openrac_add_c_test(moby_pool NO_STRICT_ALIASING WRAPV
   INCLUDES tests/rac1_host game/common/include runtime/include game/rac1-pal/host
   LIBS openrac_ps2float)
 
+# The shared rac1 host C's C library heap, with PAL's table and the same stand-in.
+openrac_add_c_test(c_heap NO_STRICT_ALIASING WRAPV
+  INCLUDES tests/rac1_host game/common/include runtime/include game/rac1-pal/host)
+
 # The shared rac1 host C's figures' shots: each weapon noted, replayed or tracked, with PAL's table
 # and the same stand-in.
 openrac_add_c_test(figure_shots NO_STRICT_ALIASING WRAPV MATH

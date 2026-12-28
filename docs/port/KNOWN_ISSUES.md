@@ -119,6 +119,19 @@ Evidence and scripts: the port census (`OPENRAC_TMP_CENSUS`, a temporary
 patch to `port/game/common/frontend.cpp`, not kept) and the fcheck census of
 snapshots at SpawnFallingDebrisRing (0x2EBA58), frames 1390 to 1848.
 
+## Ratchet & Clank: a mod's malloc under Rilgar's particles (T-323)
+
+**Seen:** a player crash on 1.2.0 (NTSC, Steam Deck), 2026-12-27: Rilgar, "read at game address
+0x3EC2A7DA", in `_free_r` called by the mod Giant Clank Unleashed 0.1.1.
+
+**Cause:** the disc starts the C library's heap at 0x1FF8000, the top of the level heap. The game
+never calls malloc. Rilgar's last allocation, the 2,048 effect particles, ends at 0x1FFACC0 (NTSC-U),
+so from about 1,870 live particles on they overwrite what a mod got from the game's malloc.
+
+**What the port does now:** `sbrk` is wrapped (rac1/host/c_heap.c). The first call gives the heap
+64 KiB of the mods' memory (`GUEST_MOD_BLOCKS`). A game without such a mod is unchanged. New mods
+should ask for `guest_block`.
+
 ## Ratchet & Clank: a class that is not a weapon or gadget loaded as one (T-63, T-64)
 
 **Seen:** a player crash on 1.1.0 (NTSC, Windows, 12 mods), 2026-11-18:
