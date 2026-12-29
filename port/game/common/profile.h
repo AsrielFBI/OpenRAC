@@ -682,6 +682,15 @@ public:
         return false;
     }
 
+    // Whether the moby with the record `moby` (its 0x100 bytes) keeps the game's own draw distance for
+    // now: one its first update, which the game runs only near the hero, puts in place or hides
+    // (port/game/<game>/draw_distance_waiting.tsv).
+    [[nodiscard]] virtual bool keeps_game_draw_distance_waiting(
+        int /*class_id*/, const std::uint8_t* /*moby*/
+    ) const {
+        return false;
+    }
+
     // The tie classes that keep the game's own draw distance in the same way, from
     // port/game/<game>/draw_distance_ties.tsv; null for a game that lists none.
     [[nodiscard]] virtual const DrawDistanceList* game_distance_ties() const { return nullptr; }

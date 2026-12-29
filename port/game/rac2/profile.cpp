@@ -1151,6 +1151,16 @@ public:
         return places.has(level, at);
     }
 
+    // The classes in game/rac2/draw_distance_waiting.tsv (Tabora's enemies under the sand), while in
+    // state 0 (+0x20): their first update leaves it.
+    [[nodiscard]] bool keeps_game_draw_distance_waiting(
+        int class_id, const std::uint8_t* moby
+    ) const override {
+        static const host::DrawDistanceList list{host::kRac2DrawDistanceWaiting};
+
+        return moby[0x20] == 0 && list.has(class_id);
+    }
+
     // The tie classes in game/rac2/draw_distance_ties.tsv (the arenas' trap bases).
     [[nodiscard]] const host::DrawDistanceList* game_distance_ties() const override {
         static const host::DrawDistanceList list{host::kRac2DrawDistanceTies};

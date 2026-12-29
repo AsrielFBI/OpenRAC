@@ -485,7 +485,7 @@ void MobyReader::fade_by_distance(DrawnMoby& d) {
 // Ratchet is in its view. Kept by its draw distance from the game's camera in any direction, the
 // window's own view of the freecam culls the rest. A class in the game's draw distance exceptions
 // (port/game/<game>/draw_distance.tsv) keeps the game's own draw distance at every Draw distance, and
-// so does a moby the game keeps in store away from the world.
+// so does a moby the game keeps in store away from the world, or one that waits for its first update.
 std::optional<std::uint8_t> MobyReader::fade_from(
     const DrawnMoby& d, const host::GameState& seen, std::optional<host::GameState>& kept
 ) const {
@@ -494,12 +494,15 @@ std::optional<std::uint8_t> MobyReader::fade_from(
     const auto& at = d.moby.matrix;
     const auto& profile = *g->render.profile;
 
-    // A class or a place that keeps the game's draw distance is tested at scale 1.
+    const std::uint8_t* record = m_ram.data() + d.moby.address;
+
+    // A moby that keeps the game's draw distance is tested at scale 1.
     if (seen.moby_view
         && (profile.keeps_game_draw_distance(d.moby.class_id)
             || profile.keeps_game_draw_distance_at(
                 openrac_game_loaded_level(), {at[12], at[13], at[14]}
-            ))) {
+            )
+            || profile.keeps_game_draw_distance_waiting(d.moby.class_id, record))) {
         // The copy at the game's draw distance is made once a tick.
         if (!kept) {
             kept = seen;
@@ -508,8 +511,6 @@ std::optional<std::uint8_t> MobyReader::fade_from(
 
         view = &*kept;
     }
-
-    const std::uint8_t* record = m_ram.data() + d.moby.address;
 
     return m_free_camera ? host::moby_free_camera_reach(record, *view)
                          : g->render.profile->moby_distance_fade(record, *view);

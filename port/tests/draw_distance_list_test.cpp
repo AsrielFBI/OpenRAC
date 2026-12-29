@@ -32,6 +32,16 @@ void games_lists_read() {
     // Their hub is a part of the tower.
     CHECK(!rac2.has(2408));
 
+    const DrawDistanceList rac2_waiting{openrac::host::kRac2DrawDistanceWaiting};
+
+    CHECK(rac2_waiting.errors().empty());
+    CHECK(rac2_waiting.has(2502));  // Tabora's Spitting Dune Crawler
+    CHECK(rac2_waiting.has(4095));  // its Mutant Sandfly
+    CHECK(rac2_waiting.has(4098));  // its Desert Dune Monster
+
+    // Once awake they are drawn far, so they are not in the other list.
+    CHECK(!rac2.has(2502));
+
     const DrawDistanceList rac2_ties{openrac::host::kRac2DrawDistanceTies};
 
     CHECK(rac2_ties.errors().empty());
