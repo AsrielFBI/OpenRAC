@@ -6165,6 +6165,22 @@ class Preparation(unittest.TestCase):
         for name, head in (("func_L07_003BDB38", '#include "common.h"\n'), ("func_L07_003BDB39", "")):
             self.assertEqual(prep.apply_decomp_workarounds(f"src/us/levels/{name}.c", text), head + text)
 
+    def test_text_width_keeps_its_callers_scale(self):
+        """Going Commando v2.00's func_L18_00304470 leaves its caller's scale in $f12; with the scale lost the
+        Hypnomatic's timer was 0 wide and stood right of its box. The rule holds however the
+        decompilation names the parameters, and with the result returned."""
+        rel = "src/us2/levels/shared/L18_00304470-cc.c"
+        extern = "extern int func_0027F858(void *a0, void *a1, const char *a2);\n"
+        for ret, one, two, back in (("void", "a0", "a1", ""), ("void", "draw_ctx", "font_ctx", ""),
+                                    ("int", "text", "length", "return ")):
+            with self.subTest(parameters=(one, two)):
+                out = prep.apply_decomp_workarounds(rel, extern + (
+                    f"{ret} func_L18_00304470(void *{one}, void *{two}) {{\n"
+                    f"    {back}func_0027F858({one}, {two}, D_L18_002964D0);\n}}\n"))
+                self.assertIn("const char *a2, float a3);", out)
+                self.assertIn(f"{ret} func_L18_00304470(void *{one}, void *{two}, float scale) {{", out)
+                self.assertIn(f"{back}func_0027F858({one}, {two}, D_L18_002964D0, scale);", out)
+
     def test_incomplete_arrays_move_together_after_their_header(self):
         """A later header supplies the real record, including for arrays on shared or continued lines."""
         src = ('typedef struct Row Alias; extern Alias\n    a[], b[2]; extern union Cell c[];\n'

@@ -1391,9 +1391,12 @@ def apply_decomp_workarounds(rel: str, text: str) -> str:
             r"extern \1 \2(void *a0, void *a1, const char *a2, float a3);",
             text,
         )
+        # The parameters by any name, and the call with or without a return: the decompilation has
+        # renamed them once, and the Hypnomatic's timer then stood right of its box.
         text = re.sub(
-            r"void (func_(?:US2_)?L18_00304470)\(void \*a0, void \*a1\) \{\s*(func_\w+)\(a0, a1, (D_\w+)\);",
-            r"void \1(void *a0, void *a1, float scale) {\n    \2(a0, a1, \3, scale);",
+            r"(void|int) (func_(?:US2_)?L18_00304470)\((\w+ \*?(\w+)), (\w+ \*?(\w+))\) \{"
+            r"\s*((?:return )?)(func_\w+)\(\4, \6, (D_\w+)\);",
+            r"\1 \2(\3, \5, float scale) {\n    \7\8(\4, \6, \9, scale);",
             text,
         )
     if re.search(r"src/pal/levels/[^/]+/L\d\d_[0-9A-F]+-hero\.c$", rel):
