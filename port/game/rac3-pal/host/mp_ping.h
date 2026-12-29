@@ -46,6 +46,8 @@ void mp_pause_pads(void);
 void mp_pause_report(int port, uint8_t* report, int analog);
 /* Draws the settings above the game's own pause screen, once per picture. */
 void mp_pause_settings(void);
+/* Returns 1 while the settings cover the match, pause menu included. */
+int mp_pause_covers(void);
 /* Releases the paused controller and any text field before a program change. */
 void mp_pause_reset(void);
 void mp_pause_view(int local, const MpHud* hud);

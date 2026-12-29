@@ -283,13 +283,8 @@ void draw_settings(Front& front, Area body) {
         state.setting_pages, state.setting_pages + state.setting_page_count
     );
     // A demo can start on any installed tab, including one supplied by the window.
-    if (state.setting_start) {
-        const auto at = std::ranges::find(tabs, state.setting_start);
-
-        // A headless demo has only the online tabs.
-        if (at != tabs.end()) {
-            memory.setting_tab = static_cast<int>(at - tabs.begin());
-        }
+    if (state.setting_start > 0) {
+        memory.setting_tab = state.setting_start - 1;
     }
 
     // A device change can remove a whole tab.

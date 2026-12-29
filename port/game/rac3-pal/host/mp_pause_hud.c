@@ -102,6 +102,11 @@ static int pause_pad(openrac_front_pad* out) {
     return 1;
 }
 
+int mp_pause_covers(void) {
+    /* Both views lose their reticles on the opening frame, before mp_pause_view takes the press. */
+    return g_owner >= 0 || g_pressed != 0;
+}
+
 void mp_pause_settings(void) {
     /* Neither the lobby's data nor its commands are valid on a map. */
     if (g_owner < 0) {

@@ -455,11 +455,20 @@ static void draw_element(gaddr element, gaddr page, void (*game)(int, int)) {
     enum {
         SLOT_PANELS = 0x00,
         SLOT_HEALTH = 0x07,
+        SLOT_PAUSE_FRAME = 0x10,
+        SLOT_PAUSE_ENTRIES = 0x11,
         SLOT_TIMER = 0x16,
         SLOT_MAP = 0x17,
         SLOT_SCORES = 0x18,
         SLOT_MATCH = 0x19
     };
+
+    /* Keep each view's HUD pass, hiding only the pause containers (mp_hud_panel.c). */
+    if (mp_pause_covers()
+        && (element == page_slot(page, SLOT_PAUSE_FRAME)
+            || element == page_slot(page, SLOT_PAUSE_ENTRIES))) {
+        return;
+    }
 
     if (element == page_slot(page, SLOT_MATCH)) {
         centre_captures(page);

@@ -23,6 +23,23 @@ using menu::Id;
 using menu::Kind;
 using menu::Tab;
 
+// Selects the visible catalog tab for a screenshot, whatever its translated caption.
+void select_demo_tab(openrac_front_state& state, Tab tab, int page) {
+    // Only the opening frame of a settings demo requests a particular tab.
+    if (!state.setting_demo) {
+        return;
+    }
+
+    const std::string_view screen = state.setting_demo;
+
+    // Hidden tabs leave no gap in the list of pages.
+    if ((tab == Tab::Graphics && screen == "settings-graphics")
+        || (tab == Tab::Game && screen == "settings-game")
+        || (tab == Tab::Controls && screen == "settings-controls")) {
+        state.setting_start = page;
+    }
+}
+
 // Leaves tools that need a window, a capture or confirmation in the window's menu.
 bool supported(const menu::Entry& entry) {
     const Id id = entry.id;
@@ -186,6 +203,7 @@ void OnlineSettings::fill(openrac_front_state& state, std::uint8_t where, ReadOn
                 openrac_say_with(name.data(), name.size(), menu::tab_name(tab), nullptr);
                 openrac_to_capitals(name.data());
                 m_tabs.push_back(name.data());
+                select_demo_tab(state, tab, static_cast<int>(m_tabs.size()));
                 section = {};
             }
 

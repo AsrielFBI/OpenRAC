@@ -3477,6 +3477,52 @@ bool shows_help(const Recorder& canvas, std::string_view help) {
     return help.empty();
 }
 
+// Each settings demo opens on its own catalog rows, even when a preceding tab is absent.
+void test_settings_demos() {
+    struct Demo {
+        const char* screen;
+        menu::Id first;
+    };
+
+    // A device without enhanced graphics has no Enhanced tab.
+    const auto read = [](menu::Id id, int part) {
+        auto value = sample_value(id, part);
+        value.shown = menu::entry(id).tab != menu::Tab::Enhanced;
+        return value;
+    };
+
+    // The tab labels change with the disc language, the demo names stay the same.
+    for (int language = 1; language <= kLanguages; ++language) {
+        openrac_say_in(language);
+
+        for (const Demo demo :
+             {Demo{"settings-graphics", menu::Id::FullScreen},
+              Demo{"settings-game", menu::Id::Language},
+              Demo{"settings-controls", menu::Id::ControlsFile}}) {
+            Session session;
+            overlay::OnlineSettings settings;
+            auto& state = session.world.state;
+
+            session.frame();
+            session.open(OPENRAC_FRONT_SETTINGS);
+            state.setting_demo = demo.screen;
+            settings.fill(state, menu::kEverywhere, read);
+            session.frame();
+
+            // Only the first frame asks for a tab. Shoulder buttons work from then on.
+            state.setting_demo = nullptr;
+            state.setting_start = 0;
+            settle(session);
+            CHECK(shows_help(session.canvas, openrac_say(menu::entry(demo.first).help)));
+            const int page = session.front.memory().setting_tab;
+            session.press(PRESS_L1);
+            CHECK(session.front.memory().setting_tab == page - 1);
+        }
+    }
+
+    openrac_say_in(1);
+}
+
 // Walks every catalog tab and row, including those normally hidden by a device or another option.
 void check_settings(float width) {
     Session session(width);
@@ -3666,6 +3712,7 @@ void test_settings_pointer() {
 // Runs every test in the look there is now.
 void test_all() {
     test_settings_leave_the_room_alone();
+    test_settings_demos();
     test_setting_commands();
     test_settings_pointer();
     test_settings_fit();

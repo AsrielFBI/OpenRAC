@@ -3174,7 +3174,10 @@ static int port_labels;
     scope                                                                                          \
 )                                                                                                  \
     void mp_func_L##m##_##reticles(int local) {                                                    \
-        mp_func_L##m##_##reticles##__game(local);                                                  \
+        /* The aiming ring would show through the shared settings page. */                         \
+        if (!mp_pause_covers()) {                                                                  \
+            mp_func_L##m##_##reticles##__game(local);                                              \
+        }                                                                                          \
         const MpHud hud =                                                                          \
             {.marker = mp_func_L##m##_##ping_marker,                                               \
              .font = mp_func_L##m##_##select_font,                                                 \

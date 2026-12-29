@@ -537,7 +537,8 @@ typedef struct openrac_front_state {
     int setting_count;
     const char* const* setting_pages;
     int setting_page_count;
-    const char* setting_start; /* Optional tab name for the first frame of a demo. */
+    const char* setting_demo; /* Demo screen id, only on its first frame. */
+    int setting_start;        /* One-based tab to open, or 0 to keep the current tab. */
     const openrac_front_fact* facts;
     int fact_count;
     const char* const* fact_pages;

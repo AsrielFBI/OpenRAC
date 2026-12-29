@@ -370,26 +370,6 @@ static void start(const char* wanted) {
     }
 }
 
-/* Select a catalog tab on the first settings frame only, then let the player navigate. */
-static const char* settings_tab(const char* wanted) {
-    static const struct {
-        const char *screen, *tab;
-    } TABS[] = {
-        {"settings-graphics", "Graphics"},
-        {"settings-game", "Game"},
-        {"settings-controls", "Controls"},
-    };
-
-    /* The names follow the menu's language. */
-    for (int n = 0; n < COUNT(TABS); ++n) {
-        if (strcmp(wanted, TABS[n].screen) == 0) {
-            return openrac_say(TABS[n].tab);
-        }
-    }
-
-    return NULL;
-}
-
 int openrac_front_demo(
     const openrac_front_demo_game* game, const char* wanted, openrac_front_state* state
 ) {
@@ -409,8 +389,14 @@ int openrac_front_demo(
 
         if (started == 2) {
             g_shown_map = map_of(g->games[0].map);
-            state->setting_start = settings_tab(wanted);
-            start(state->setting_start ? "settings" : wanted);
+
+            /* The window resolves a settings demo against the tabs it can show this frame. */
+            if (strncmp(wanted, "settings-", sizeof "settings-" - 1) == 0) {
+                state->setting_demo = wanted;
+                start("settings");
+            } else {
+                start(wanted);
+            }
         }
     }
 
