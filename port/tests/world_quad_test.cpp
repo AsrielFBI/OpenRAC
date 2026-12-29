@@ -135,6 +135,22 @@ void test_the_strip_programs_fog() {
     CHECK(g_quads.back().fog_colour == 0x102030u);
 }
 
+// How a quad follows its attachment is its host's to say: it reaches the window, and no other flag
+// left in the quad does.
+void test_the_hosts_attachment_flag_stays() {
+    openrac_world_quad quad;
+
+    put_record(alpha_reg(0, 1, 0, 1));
+    openrac_strip_state_set(kTests, kCallbackTests);
+    openrac_world_quad_read(&quad, kRecord, 0);
+    quad.quad.flags = OPENRAC_QUAD_ATTACHED_PLACE | OPENRAC_QUAD_FRAME_COPY;
+    g_quads.clear();
+    openrac_world_quad_draw(&quad, OPENRAC_STRIP_IMAGE);
+
+    CHECK(g_quads.size() == 1);
+    CHECK(g_quads.back().flags == (OPENRAC_QUAD_ATTACHED_PLACE | OPENRAC_QUAD_IMAGE));
+}
+
 // The record reaches the window as it is, its corners through the matrix when there is one.
 void test_the_record_is_read_whole() {
     const Record r = put_record(alpha_reg(0, 1, 0, 1));
@@ -376,6 +392,7 @@ int openrac_frame_strip(const openrac_frame_strip_desc*) {
 // Runs each test in turn.
 int main() {
     test_the_strip_programs_fog();
+    test_the_hosts_attachment_flag_stays();
     test_the_record_is_read_whole();
     test_the_settings_are_the_records_and_the_games();
     test_a_mask_writes_its_alpha_alone();

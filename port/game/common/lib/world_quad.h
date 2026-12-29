@@ -17,7 +17,8 @@ extern "C" {
 
 /* A quad as the game asks for it. */
 typedef struct openrac_world_quad {
-    /* Its shape, colours and whose it is; openrac_world_quad_draw fills in the rest. */
+    /* Its shape, colours, whose it is and OPENRAC_QUAD_ATTACHED_PLACE; openrac_world_quad_draw fills
+     * in the rest. */
     openrac_game_quad quad;
     /* The settings it is drawn with: its record's, and the tests the game set last. */
     openrac_strip_settings settings;

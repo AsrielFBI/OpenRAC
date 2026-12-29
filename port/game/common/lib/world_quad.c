@@ -84,9 +84,11 @@ void openrac_world_quad_draw(openrac_world_quad* quad, int found) {
         out->material.flags &= ~OPENRAC_MATERIAL_DEPTH_WRITE;
     }
 
-    out->flags = found == OPENRAC_STRIP_IMAGE     ? OPENRAC_QUAD_IMAGE
-                 : found == OPENRAC_STRIP_PICTURE ? OPENRAC_QUAD_FRAME_COPY
-                                                  : 0u;
+    /* Of the flags only how it follows its attachment is the caller's. */
+    out->flags &= OPENRAC_QUAD_ATTACHED_PLACE;
+    out->flags |= found == OPENRAC_STRIP_IMAGE     ? OPENRAC_QUAD_IMAGE
+                  : found == OPENRAC_STRIP_PICTURE ? OPENRAC_QUAD_FRAME_COPY
+                                                   : 0u;
     out->flags |= quad->fogged && openrac_strip_state_fog_now(out->fog, &out->fog_colour)
                       ? OPENRAC_QUAD_FOG
                       : 0u;
