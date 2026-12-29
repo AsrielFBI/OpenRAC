@@ -272,11 +272,11 @@ bool LevelScene::mirrors(const Mat4& m) {
 std::uint32_t LevelScene::group_key(const Instance& instance) {
     // A front-only instance's other bit: its matrix mirrors, which turns its faces round.
     const std::uint32_t sides =
-        instance.front_only ? (mirrors(instance.matrix) ? 128u | 64u : 64u) : 0u;
+        instance.front_only ? (mirrors(instance.matrix) ? 256u | 128u : 128u) : 0u;
 
-    return instance.model << 8 | sides | (instance.floats_on_water ? 32u : 0u)
-           | (instance.gameplay_essential ? 16u : 0u)
-           | (static_cast<std::uint32_t>(instance.blend & 7) << 1)
+    return instance.model << 9 | sides | (instance.floats_on_water ? 64u : 0u)
+           | (instance.gameplay_essential ? 32u : 0u)
+           | (static_cast<std::uint32_t>(instance.blend & 15) << 1)
            | (instance.hero_shadow_caster ? 1u : 0u);
 }
 
@@ -573,14 +573,14 @@ void LevelScene::build_groups(Layer layer, const std::vector<Instance>& instance
     // Each list becomes a group: a kept vertex array of the same model, or a new one.
     for (std::size_t i = 0; i < used; ++i) {
         const auto& list = m_grouping[i];
-        DrawGroup g = take_group(layer, list.key >> 8);
+        DrawGroup g = take_group(layer, list.key >> 9);
 
-        g.blend = static_cast<int>((list.key >> 1) & 7);
+        g.blend = static_cast<int>((list.key >> 1) & 15);
         g.hero_shadow_caster = (list.key & 1) != 0;
-        g.gameplay_essential = (list.key & 16) != 0;
-        g.floats_on_water = (list.key & 32) != 0;
-        g.cull = (list.key & 64) == 0    ? renderer::gpu::Cull::None
-                 : (list.key & 128) != 0 ? renderer::gpu::Cull::Front
+        g.gameplay_essential = (list.key & 32) != 0;
+        g.floats_on_water = (list.key & 64) != 0;
+        g.cull = (list.key & 128) == 0   ? renderer::gpu::Cull::None
+                 : (list.key & 256) != 0 ? renderer::gpu::Cull::Front
                                          : renderer::gpu::Cull::Back;
         fill_group(
             g, list.instances, live ? renderer::gpu::Usage::Stream : renderer::gpu::Usage::Static

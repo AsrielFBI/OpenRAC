@@ -261,6 +261,9 @@ void MobyReader::blend(DrawnMoby& d) const {
         // A world moby below full alpha, blended at it.
         d.instance.blend = 1;
         d.instance.tint[3] = static_cast<float>(alpha) / 128.0f;
+    } else if (g->render.profile->moby_covers_soft_texels(d.moby.class_id)) {
+        // Its own later faces paint its soft texels over.
+        d.instance.blend = scene::kBlendCovered;
     }
 
     // In the mode that lays its own depth first, at any alpha: a pane of glass at full alpha hides

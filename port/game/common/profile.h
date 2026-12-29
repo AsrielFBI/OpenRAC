@@ -387,6 +387,10 @@ public:
     // colour; 0 for a game not known to have one.
     [[nodiscard]] virtual std::uint32_t moby_depth_first_mode() const { return 0; }
 
+    // Whether a moby of `moby_class` draws opaque faces over its own soft ones, which leave no
+    // depth: the soft texels do not show on the PS2 (scene::kBlendCovered). False by default.
+    [[nodiscard]] virtual bool moby_covers_soft_texels(int /*moby_class*/) const { return false; }
+
     // Returns where a moby keeps its update function's address, its pvars' address and its
     // rotation (three floats). The debug overlay's moby inspector and the moby log read them.
     [[nodiscard]] virtual std::uint32_t moby_update() const { return 0x74; }

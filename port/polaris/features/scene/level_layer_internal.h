@@ -244,6 +244,11 @@ inline bool runs_moby_effect_step(const MobyPassStep& step, int blend) {
         return draws_depth_first(step);
     }
 
+    // Its own faces paint over the texels below the reference.
+    if (blend == kBlendCovered) {
+        return step.glow_split != 2;
+    }
+
     // Additive effects and the billboard's colour-only packet never enter the opaque split.
     return step.glow_split != 1 || (blend != 2 && (blend != 5 || step.opacity_split <= 0));
 }

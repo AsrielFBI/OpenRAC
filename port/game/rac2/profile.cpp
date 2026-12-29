@@ -1086,6 +1086,12 @@ public:
     // only), then 0x51001 (colour only). Tabora's waterfalls, four tubes in one another, have it.
     [[nodiscard]] std::uint32_t moby_depth_first_mode() const override { return 0x2000; }
 
+    // The tunnel into the Electrolyzer's puzzle (made by challenge_controller_update, 0xB12): its
+    // list draws the bars of light, then the black walls behind them, so their glow is painted over.
+    [[nodiscard]] bool moby_covers_soft_texels(int moby_class) const override {
+        return moby_class == 2834;
+    }
+
     // The update function, the pvars and the rotation (host/play.c MOBY_UPDATE, MOBY_PVARS,
     // MOBY_ROT), where Ratchet & Clank's are +0x74, +0x78 and +0x40.
     [[nodiscard]] std::uint32_t moby_update() const override { return 0x64; }

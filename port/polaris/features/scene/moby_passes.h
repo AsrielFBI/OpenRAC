@@ -32,6 +32,11 @@ enum MobyPass : int {
 // with 0x51001 (colour only), so only its nearest faces blend over what is behind it.
 inline constexpr int kBlendDepthFirst = 7;
 
+// Instance::blend of a moby whose own later faces cover its texels below the alpha reference: the
+// GS writes those without depth, so an opaque face drawn after them paints them over. The port
+// draws them last, so they are left out.
+inline constexpr int kBlendCovered = 8;
+
 // One draw of the mobys' colour passes.
 struct MobyPassStep {
     int pass = kMobySolid;  // the MobyPass drawn

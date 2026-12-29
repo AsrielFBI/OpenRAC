@@ -252,7 +252,8 @@ struct Instance {
     // at its alpha with the fading alpha test (fading out towards its draw distance). A shrub
     // drawn as ShrubProc draws it (LevelScene::add_shrub_effects): 4 its mesh fading (TEST AREF
     // 0x0C), 5 its billboard blended without depth. 6: depth only (LevelScene::with_fade_depth).
-    // 7: its own depth, then its nearest faces blended at its alpha (kBlendDepthFirst).
+    // 7: its own depth, then its nearest faces blended at its alpha (kBlendDepthFirst). 8: only its
+    // texels at or above the alpha reference (kBlendCovered).
     int blend = 0;
     // Blend 1 fading in as one piece: its depth is drawn first, so only its front faces take
     // colour. Render only; the game shows its back faces through until its alpha reaches 0x60
