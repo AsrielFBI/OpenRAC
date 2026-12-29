@@ -63,6 +63,7 @@ public:
     [[nodiscard]] GameState
     read_state(std::span<const std::uint8_t> /*ram*/, int /*level*/) const override {
         GameState state;
+
         float view[4][4];
         float projection[4][4];
 
@@ -106,6 +107,13 @@ public:
 
     // Its meshes are strips that the host C records; it sends no list that the window reads.
     [[nodiscard]] bool world_in_commands() const override { return true; }
+
+    // Its follow camera sees 31.5 degrees from top to bottom, from farther away than the first four
+    // games' cameras, which see about 52: 165 % is as wide as theirs.
+    [[nodiscard]] int widest_field_of_view() const override { return 165; }
+
+    // host/camera_distance.c.
+    [[nodiscard]] bool has_camera_distance() const override { return true; }
 
     // The pause menu lies over the level as it was (host/tools.c).
     [[nodiscard]] std::optional<std::uint32_t> pause_mode() const override {
@@ -161,6 +169,7 @@ public:
 
 const GameProfile& game_profile(std::string_view /*game*/) {
     static const Rac5Profile profile;
+
     return profile;
 }
 

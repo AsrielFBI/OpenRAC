@@ -1045,6 +1045,7 @@ std::vector<std::string> picture_keys() {
         "hud_place",
         "picture_bars",
         "gameplay_fov",
+        "camera_distance",
         "render_scale",
         "msaa",
         "enhanced_rendering",
@@ -1236,6 +1237,7 @@ void test_window_and_picture_keys_round_trip(const std::filesystem::path& file) 
     want.aspect_custom_y = 9;
     want.hud = settings::Hud::Centre;
     want.gameplay_fov = 115;  // a five-point step between 80 and 120
+    want.camera_distance = 60;
     want.render_scale = 75;
     want.msaa = 8;
     want.enhanced_rendering = true;
@@ -1268,6 +1270,7 @@ void test_window_and_picture_keys_round_trip(const std::filesystem::path& file) 
     CHECK(got.aspect_custom_x == want.aspect_custom_x);
     CHECK(got.aspect_custom_y == want.aspect_custom_y);
     CHECK(got.gameplay_fov == want.gameplay_fov && got.render_scale == want.render_scale);
+    CHECK(got.camera_distance == want.camera_distance);
     CHECK(got.msaa == want.msaa && got.anisotropy == want.anisotropy);
     CHECK(!got.live_map_backdrop);
     CHECK(got.enhanced_rendering && !got.enhanced_graphics && !got.enhanced_shadows);
@@ -1521,6 +1524,7 @@ void test_numbers_out_of_range_keep_the_default(const std::filesystem::path& fil
     CHECK(loaded(file, "volume = -1\n").volume == 100);
     CHECK(loaded(file, "menu_size = 251\nmenu_size = 49\n").menu_size == 100);
     CHECK(loaded(file, "touch_style = 2\n").touch_style == 0);
+    CHECK(loaded(file, "camera_distance = 49\ncamera_distance = 201\n").camera_distance == 100);
     CHECK(loaded(file, "hdr_highlights = 101\n").hdr_highlights == 100);
     CHECK(loaded(file, "gtao_slices = 13\n").gtao_settings.slices == defaults.gtao_settings.slices);
     CHECK(loaded(file, "gtao_steps = 3\n").gtao_settings.steps == defaults.gtao_settings.steps);
@@ -1615,6 +1619,11 @@ void test_old_values_are_migrated(const std::filesystem::path& file) {
     CHECK(loaded(file, "gameplay_fov = 87\n").gameplay_fov == 85);
     CHECK(loaded(file, "gameplay_fov = 88\n").gameplay_fov == 90);
     CHECK(loaded(file, "gameplay_fov = 121\n").gameplay_fov == settings::kDefaultGameplayFov);
+    // A game with a narrow view of its own takes a wider one, up to what it says.
+    settings::set_camera_limits({.widest_fov = 165, .distance = true});
+    CHECK(loaded(file, "gameplay_fov = 165\n").gameplay_fov == 165);
+    CHECK(loaded(file, "gameplay_fov = 166\n").gameplay_fov == settings::kDefaultGameplayFov);
+    settings::set_camera_limits({});
     using settings::DisplayMode;
     CHECK(loaded(file, "fullscreen = yes\n").display_mode == DisplayMode::Borderless);
     CHECK(loaded(file, "fullscreen = maybe\n").display_mode == DisplayMode::Windowed);

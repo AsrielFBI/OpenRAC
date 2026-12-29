@@ -281,6 +281,9 @@ func_L01_00D4EAD8	input	rac5ReadCameraStick	wrap	the follow camera reads the rig
 func_L01_00D50110	input	rac5TiltCamera	wrap	the follow camera's tilt
 func_L01_00D4FE98	input	rac5TurnCamera	wrap	the follow camera's turn
 func_L01_00DB32B8	input	rac5LookAround	wrap	the hero's own view, to look around and to aim
+# The follow camera nearer or farther (host/camera_distance.c).
+func_L01_00D4C698	input	rac5ResetCamera	wrap	the follow camera goes behind the hero, as far from him as the player wants
+func_L01_00D4E598	input	rac5StepCamera	wrap	its distance, height and angles, once a frame
 # Printing (host/print.c).
 sprintf	libc	rac5Sprintf	host	newlib's: it walks the saved argument registers, which only the console's compiler keeps	int (void *, const char *, ...)
 snprintf	libc	rac5Snprintf	host	the same	int (void *, unsigned int, const char *, ...)

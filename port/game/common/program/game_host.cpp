@@ -856,6 +856,12 @@ int openrac_game_hud_side(void) {
     });
 }
 
+float openrac_game_camera_distance(void) {
+    return c_boundary::call("openrac_game_camera_distance", 1.0f, [] {
+        return static_cast<float>(settings::get().camera_distance) / 100.0f;
+    });
+}
+
 float openrac_game_view_opened(void) {
     return c_boundary::call("openrac_game_view_opened", 1.0f, [&]() -> float {
 #ifdef OPENRAC_FRONTEND

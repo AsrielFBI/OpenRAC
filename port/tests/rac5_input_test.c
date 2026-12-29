@@ -2,8 +2,9 @@
  * Copyright (c) 2026 the OpenRAC contributors
  *
  * Size Matters' cameras under the mouse, its menus under the pointer and its remembered options
- * (game/rac5-ntsc/host: camera_look.c, menu_mouse.c, menu_grids.c, options.c) on made-up records in
- * game memory. The game's own functions, which those pieces wrap, are stand-ins here. */
+ * (game/rac5-ntsc/host: camera_look.c, camera_distance.c, menu_mouse.c, menu_grids.c, options.c) on
+ * made-up records in game memory. The game's own functions, which those pieces wrap, are stand-ins
+ * here. */
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -68,6 +69,14 @@ openrac_host_fn openrac_guest_function(gaddr address) {
 }
 
 float openrac_game_camera_speed = 1.0f;
+
+/* The player's Camera distance, as the port gives it. */
+static float distance_now = 1.0f;
+
+float openrac_game_camera_distance(void) {
+    return distance_now;
+}
+
 int openrac_game_language = 1;
 unsigned openrac_game_languages;
 void (*openrac_game_on_frame)(unsigned frame);
@@ -158,6 +167,35 @@ void func_L01_00DB4538__game(gaddr hero) {
     (void)hero;
 }
 
+/* The follow camera's distance and height, each a track: a value, its rate and its target. */
+#define RADIUS 0x78u
+#define HEIGHT 0x8Cu
+
+/* One of them eases to its target, by no more than its rate. */
+static void step_track(gaddr track) {
+    const float left = GREF(float, track + 8u) - GREF(float, track);
+    const float rate = GREF(float, track + 4u);
+
+    GREF(float, track) =
+        fabsf(left) <= rate ? GREF(float, track + 8u) : GREF(float, track) + copysignf(rate, left);
+}
+
+void func_L01_00D4F968__game(void) {
+    step_track(GREF(gaddr, CAMERA_NOW) + RADIUS);
+    step_track(GREF(gaddr, CAMERA_NOW) + HEIGHT);
+}
+
+/* One of them is where it should be, and rests. */
+static void reset_track(gaddr track) {
+    GREF(float, track) = GREF(float, track + 8u);
+    GREF(float, track + 4u) = 0.0f;
+}
+
+void func_L01_00D4DA68__game(void) {
+    reset_track(GREF(gaddr, CAMERA_NOW) + RADIUS);
+    reset_track(GREF(gaddr, CAMERA_NOW) + HEIGHT);
+}
+
 int func_L01_00E04A28__game(gaddr list, int pressed) {
     (void)list;
     return pressed;
@@ -188,6 +226,7 @@ int func_L01_00DF9A88(unsigned int element, gaddr box, float time) {
     GREF(int32_t, box + 4u) = (int32_t)element;
     GREF(int32_t, box + 8u) = 280;
     GREF(int32_t, box + 12u) = (int32_t)element + 16;
+
     return 1;
 }
 
@@ -322,6 +361,68 @@ static void stick_speed(void) {
     step_follow(0, 0);
     CHECK(NEAR(GREF(float, CAMERA + 0x274u), 0.075f));
     openrac_game_camera_speed = 1.0f;
+}
+
+/* Whether player `player`'s camera stands so far and so high, with the game's own targets. */
+static int stands_at(int player, float radius, float height) {
+    const gaddr camera = CAMERA + 0x1CC0u * (uint32_t)player;
+
+    return NEAR(GREF(float, camera + RADIUS), radius) && NEAR(GREF(float, camera + HEIGHT), height)
+           && GREF(float, camera + RADIUS + 8u) == 3.0f
+           && GREF(float, camera + HEIGHT + 8u) == 0.7f;
+}
+
+/* The player's Camera distance. */
+static void camera_distance(void) {
+    /* Both players' cameras as the game starts them. */
+    for (int player = 0; player < 2; ++player) {
+        const gaddr camera = CAMERA + 0x1CC0u * (uint32_t)player;
+
+        free_camera(player);
+        GREF(float, camera + RADIUS + 8u) = 3.0f;
+        GREF(float, camera + HEIGHT + 8u) = 0.7f;
+        GREF(gaddr, CAMERA_NOW) = camera;
+        func_L01_00D4DA68();
+        CHECK(stands_at(player, 3.0f, 0.7f));
+    }
+
+    /* A camera at rest follows the slider in its next step, by the angle it had. */
+    GREF(gaddr, CAMERA_NOW) = CAMERA;
+    distance_now = 1.5f;
+    func_L01_00D4F968();
+    CHECK(stands_at(0, 4.5f, 0.9f));
+    CHECK(stands_at(1, 3.0f, 0.7f));
+    func_L01_00D4F968();
+    CHECK(stands_at(0, 4.5f, 0.9f));
+
+    /* One that moves gets there at its own speed. */
+    GREF(float, CAMERA + RADIUS + 4u) = 1.0f;
+    distance_now = 2.0f;
+    func_L01_00D4F968();
+    CHECK(stands_at(0, 5.5f, 1.1f));
+    func_L01_00D4F968();
+    CHECK(stands_at(0, 6.0f, 1.1f));
+
+    /* A reset puts it there at once, nearer too. */
+    distance_now = 0.5f;
+    func_L01_00D4DA68();
+    CHECK(stands_at(0, 1.5f, 0.5f));
+    distance_now = 2.0f;
+    func_L01_00D4F968();
+    CHECK(stands_at(0, 6.0f, 1.1f));
+
+    /* Two computers in one game have the game's own. */
+    in_coop = 1;
+    func_L01_00D4F968();
+    CHECK(GREF(float, CAMERA + RADIUS) == 3.0f && GREF(float, CAMERA + HEIGHT) == 0.7f);
+    in_coop = 0;
+    func_L01_00D4F968();
+    CHECK(stands_at(0, 6.0f, 1.1f));
+
+    /* And so does 100 %, to the last bit. */
+    distance_now = 1.0f;
+    func_L01_00D4F968();
+    CHECK(GREF(float, CAMERA + RADIUS) == 3.0f && GREF(float, CAMERA + HEIGHT) == 0.7f);
 }
 
 /* The hero's own view has the angles while it is up, and the camera behind him none. */
@@ -597,6 +698,7 @@ static void language(void) {
 int main(void) {
     follow_camera();
     stick_speed();
+    camera_distance();
     own_view();
     answered_elsewhere();
     menu_list();

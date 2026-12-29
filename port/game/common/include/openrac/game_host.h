@@ -552,6 +552,11 @@ extern int (*openrac_game_moby_uv_scroll)(uint32_t moby, int16_t st[2]);
  * push). 1 = normal. Games multiply their stick camera turn by it (rac1, rac2: camera_latch.c). */
 extern float openrac_game_camera_speed;
 
+/* How many times its own distance the game's follow camera stands from the hero, by the player's
+ * Camera distance: 1 for the game's own. For a game whose profile says that it follows it
+ * (GameProfile::has_camera_distance; rac5: camera_distance.c). */
+float openrac_game_camera_distance(void);
+
 /* How much longer than the game's rate a tick lasts while the game's host C wants it (1 = the
  * rate): a part the console played slower than its rate because the pass took more than a
  * vertical blank (rac3's loading approach, while the level unpacks). Frames between ticks fill the

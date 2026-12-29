@@ -503,6 +503,14 @@ public:
     // sending a picture. Only that intervening blank continues the same motion.
     [[nodiscard]] virtual bool interpolates_split_screen() const { return false; }
 
+    // The widest Field of View the player may choose, in percent of the game's own: for a game whose
+    // own view is narrower than the others', as much as shows what theirs do.
+    [[nodiscard]] virtual int widest_field_of_view() const { return 120; }
+
+    // Whether the game's follow camera stands as far as the player wants it to
+    // (openrac_game_camera_distance), which the menu then has a slider for.
+    [[nodiscard]] virtual bool has_camera_distance() const { return false; }
+
     // Whether a frame drawn between ticks moves each effect quad that carries an id (a particle's
     // slot) part way from its last tick's corners, with the mobys' fraction, rather than drawing
     // the latest tick's: Going Commando's Lancer halo led the gun by up to a tick at 120 fps.

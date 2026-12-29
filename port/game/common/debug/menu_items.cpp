@@ -143,7 +143,7 @@ constexpr int kHdrLookStep = 5;
 Slider slider_of(Id id) {
     settings::Settings& set = settings::get();
 
-    // The HDR look's sliders run 0 to 100 %; the field of view has its own range.
+    // The HDR look's sliders run 0 to 100 %; the two of the camera have their own ranges.
     // NOLINTNEXTLINE(clang-diagnostic-switch-enum): the default is every entry but the sliders
     switch (id) {
         case Id::HdrHighlights:
@@ -154,12 +154,19 @@ Slider slider_of(Id id) {
             return {&set.hdr_sdr_chroma, 0, 100, kHdrLookStep};
         case Id::HdrBlowout:
             return {&set.hdr_blowout, 0, 100, kHdrLookStep};
+        case Id::CameraDistance:
+            return {
+                &set.camera_distance,
+                settings::kMinCameraDistance,
+                settings::kMaxCameraDistance,
+                settings::kCameraDistanceStep
+            };
         case Id::GameplayFov:
         default:
             return {
                 &set.gameplay_fov,
                 settings::kMinGameplayFov,
-                settings::kMaxGameplayFov,
+                settings::camera_limits().widest_fov,
                 settings::kGameplayFovStep
             };
     }
@@ -291,6 +298,10 @@ std::optional<Item> screen_item(Id id, std::uint8_t where) {
 
             return it;
         case Id::GameplayFov:
+            return it;
+        case Id::CameraDistance:
+            // Only a game whose camera follows it.
+            it.shown = settings::camera_limits().distance;
             return it;
         case Id::Hud:
             it = row_choice(kHud);
@@ -1015,6 +1026,7 @@ ItemPart item_part(Id id) {
         case Id::MenuSize:
         case Id::Picture:
         case Id::GameplayFov:
+        case Id::CameraDistance:
         case Id::Hud:
         case Id::SplitScreen:
         case Id::PictureBars:
@@ -1251,6 +1263,7 @@ std::optional<bool> screen_act(Id id, int by) {
             change_setting(kAspect, by);
             return false;
         case Id::GameplayFov:
+        case Id::CameraDistance:
             return false;
         case Id::Hud:
             change_setting(kHud, by);
@@ -1816,6 +1829,7 @@ ActPart act_part(Id id) {
         case Id::Monitor:
         case Id::Picture:
         case Id::GameplayFov:
+        case Id::CameraDistance:
         case Id::Hud:
         case Id::SplitScreen:
         case Id::PictureBars:
@@ -2128,6 +2142,7 @@ OnlineValue online_value(Id id, int part) {
 
     const Item it = item(id, game_screen());
     OnlineValue result;
+
     result.shown = it.shown;
     result.enabled = it.enabled;
     result.value = it.value;
@@ -2137,6 +2152,7 @@ OnlineValue online_value(Id id, int part) {
     // Keep the slider's range and increments with the window's definition.
     if (menu::entry(id).kind == menu::Kind::Slider) {
         const Slider slider = slider_of(id);
+
         result.current = *slider.value;
         result.minimum = slider.minimum;
         result.maximum = slider.maximum;

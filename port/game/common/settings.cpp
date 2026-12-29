@@ -377,6 +377,7 @@ namespace {
 
 // The settings in use (get()). Not guarded: the sound's thread reads only the atomics below.
 Settings g_settings;
+CameraLimits g_camera_limits;
 std::atomic<float> g_gain{1.0f};  // g_settings.volume, read by the sound's thread
 std::atomic<bool> g_muted{false};
 std::atomic<bool> g_quiet{false};  // set_quiet: photo mode's ticks
@@ -957,10 +958,12 @@ bool read_key(const std::string& key, const std::string& value, Settings& s, Fil
     } else if (key == "picture_bars") {
         known = parse(value, kPictureBars, s.picture_bars);
     } else if (key == "gameplay_fov") {
-        known = parse_int(value, kMinGameplayFov, kMaxGameplayFov, s.gameplay_fov);
+        known = parse_int(value, kMinGameplayFov, g_camera_limits.widest_fov, s.gameplay_fov);
         // Snap preferences saved before the slider used five-point steps.
         s.gameplay_fov =
             (s.gameplay_fov + kGameplayFovStep / 2) / kGameplayFovStep * kGameplayFovStep;
+    } else if (key == "camera_distance") {
+        known = parse_int(value, kMinCameraDistance, kMaxCameraDistance, s.camera_distance);
     } else if (key == "render_scale") {
         known = parse_int(value, 25, 400, s.render_scale);
     } else if (key == "msaa") {
@@ -1371,6 +1374,14 @@ int model_number(std::string_view renderer, std::string_view family) {
 
 }  // namespace
 
+const CameraLimits& camera_limits() {
+    return g_camera_limits;
+}
+
+void set_camera_limits(const CameraLimits& limits) {
+    g_camera_limits = limits;
+}
+
 Settings& get() {
     return g_settings;
 }
@@ -1574,6 +1585,7 @@ void write_picture_lighting(std::ostream& out, const Settings& s) {
         << "hud_place = " << kHud[static_cast<int>(s.hud)] << "\n"
         << "picture_bars = " << kPictureBars[static_cast<int>(s.picture_bars)] << "\n"
         << "gameplay_fov = " << s.gameplay_fov << "\n"
+        << "camera_distance = " << s.camera_distance << "\n"
         << "render_scale = " << s.render_scale << "\n"
         << "msaa = " << s.msaa << "\n"
         << "enhanced_rendering = " << (s.enhanced_rendering ? 1 : 0) << "\n"

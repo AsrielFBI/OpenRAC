@@ -1215,6 +1215,11 @@ void set_game_folders(const fs::path& iso) {
 // Reads the settings for a run with a window: the launcher's HDR over the file's, the game's
 // language, the detailed log, enhanced rendering and what comes with it.
 void load_settings() {
+    const host::GameProfile& profile = host::game_profile(openrac_game.id);
+
+    settings::set_camera_limits(
+        {.widest_fov = profile.widest_field_of_view(), .distance = profile.has_camera_distance()}
+    );
     settings::load(g_options.settings);
 
     // The launcher's HDR (Settings > HDR) for this run, over the file's.

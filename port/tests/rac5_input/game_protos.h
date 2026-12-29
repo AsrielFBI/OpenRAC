@@ -14,6 +14,10 @@ void func_L01_00D514E0(void);
 void func_L01_00D51268(void);
 void func_L01_00DB4538(gaddr hero);
 
+/* camera_distance.c: the follow camera's reset, and the step of its distance. */
+void func_L01_00D4DA68(void);
+void func_L01_00D4F968(void);
+
 /* menu_mouse.c: a list's step, the box of an element, a sound. */
 int func_L01_00E04A28(gaddr list, int pressed);
 int func_L01_00DF9A88(unsigned int element, gaddr box, float time);

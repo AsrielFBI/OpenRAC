@@ -78,6 +78,7 @@ Enhanced lighting and for editing them.
 | `host/tools.c`, `host/touch.c` | what the port asks the game: its mode, the hero, the camera, its levels; where the game is for the on-screen pad, and the Quick Select |
 | `host/options.c` | the game's options, remembered between runs |
 | `host/camera_look.c` | the cameras turned by the mouse, the gyro and a faster stick (`host/look.h`) |
+| `host/camera_distance.c` | the follow camera as far from the hero as the player wants it |
 | `host/menu_mouse.c`, `host/menu_grids.c`, `host/key_caps.c` | the menus' rows and pictures under the mouse; the buttons in texts drawn as the player's keys |
 | `host/draw_*.c`, `host/projection.c`, `host/frame_mix.c`, `host/library_modules.c` | the drawing: what the game sets and draws, taken where it calls its graphics library ([DRAWING.md](docs/DRAWING.md#how-the-meshes-reach-the-window)). Its rows at the end of `libraries.tsv` name the functions it wraps, by the names of the first level that has them |
 | `host/mesh_strips.cpp`, `host/mesh_state.cpp`, `host/mesh_motion.cpp`, `host/repeats.h`, `host/shot.cpp` | the meshes: read, lit, joined into strips and given to the window; where each was in the last picture, what stays the same, and whether the camera cut |

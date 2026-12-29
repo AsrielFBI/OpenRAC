@@ -106,11 +106,18 @@ enum class FrameRate {
     Count,
 };
 
-// Gameplay field of view bounds and native value, in percent.
+// Gameplay field of view bounds and native value, in percent. A game's own view can be so narrow
+// that it takes more (CameraLimits).
 inline constexpr int kMinGameplayFov = 80;
 inline constexpr int kDefaultGameplayFov = 100;
 inline constexpr int kMaxGameplayFov = 120;
 inline constexpr int kGameplayFovStep = 5;
+
+// The camera distance's bounds and native value, in percent of the game's own.
+inline constexpr int kMinCameraDistance = 50;
+inline constexpr int kDefaultCameraDistance = 100;
+inline constexpr int kMaxCameraDistance = 200;
+inline constexpr int kCameraDistanceStep = 10;
 
 // The presets of Enhanced graphics: the options that cost the most, set together. Custom is any
 // other mix of them.
@@ -187,8 +194,11 @@ struct Settings {
     PictureBars picture_bars = PictureBars::Black;
     int gameplay_fov =
         kDefaultGameplayFov;  // Vertical field of view as a percentage of the gameplay camera.
-    int render_scale = 100;   // the frame's resolution, as a percentage of the window's picture
-    int msaa = 4;             // samples a pixel: 1 (off), 2, 4, 8, 16
+    // How far the follow camera stands, as a percentage of the game's own distance, in a game that
+    // takes it (CameraLimits::distance).
+    int camera_distance = kDefaultCameraDistance;
+    int render_scale = 100;  // the frame's resolution, as a percentage of the window's picture
+    int msaa = 4;            // samples a pixel: 1 (off), 2, 4, 8, 16
     // Online menus can show a map while the lobby runs. Phones keep the flat picture.
 #if defined(__ANDROID__)
     bool live_map_backdrop = false;
@@ -495,6 +505,18 @@ inline constexpr std::string_view kKeyboardMousePrefix = "kbm_";
 
 // The settings in use.
 Settings& get();
+
+// What this program's game lets the player do with its camera (GameProfile).
+struct CameraLimits {
+    int widest_fov = kMaxGameplayFov;  // The most that gameplay_fov may be.
+    bool distance = false;             // Whether the camera takes camera_distance.
+};
+
+// Returns what the game was said to take: another game's defaults until set_camera_limits.
+const CameraLimits& camera_limits();
+
+// Says what the game takes. Before load, which holds the file to it.
+void set_camera_limits(const CameraLimits& limits);
 
 // Reads `file` (missing or unreadable: the defaults) and remembers it for save().
 void load(const std::filesystem::path& file);

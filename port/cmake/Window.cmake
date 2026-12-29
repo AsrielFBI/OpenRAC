@@ -163,6 +163,7 @@ openrac_add_test(menu_chord SOURCES tests/menu_chord_test.cpp INCLUDES . LIBS op
 # Size Matters' cameras under the mouse, its menus under the pointer and its options between two runs.
 openrac_add_c_test(rac5_input
   SOURCES tests/rac5_input_test.c game/rac5-ntsc/host/camera_look.c
+          game/rac5-ntsc/host/camera_distance.c
           game/rac5-ntsc/host/menu_mouse.c game/rac5-ntsc/host/menu_grids.c
           game/rac5-ntsc/host/options.c
   INCLUDES tests/rac5_input . runtime/include game/common/include game/rac5-ntsc/host
