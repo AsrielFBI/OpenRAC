@@ -14,6 +14,7 @@
 #include "draw_owner.h"
 #include "game/common/lib/effect_texture.h"
 #include "game/common/lib/strip_state.h"
+#include "game/common/lib/ui_sprite_packet.h"
 #include "game/common/lib/ui_state.h"
 #include "game_protos.h"
 #include "openrac/frame.h"
@@ -51,8 +52,10 @@ int rac2_strip_image(uint64_t texture, openrac_game_ui_image* image) {
     return openrac_strip_paletted_image(texture, pixels, palette, image);
 }
 
-/* VU1_addGSregister: a setting for what is drawn next. */
+/* VU1_addGSregister: a setting for what is drawn next. The map screen (func_00295F60) writes its
+ * two pictures into the list itself and sets one right after each: the picture is recorded first. */
 void func_002FC560(unsigned int name, unsigned long long word) {
+    openrac_ui_sprite_packet_record(RAC2_LIST_CURSOR);
     func_002FC560__game(name, word);
     openrac_ui_state_set(name, word);
 }
