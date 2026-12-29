@@ -60,7 +60,7 @@ enum {
  * is in the listing alone. */
 #define BLOCK_VEHICLES 0x08u /* four of them, one for each kind */
 #define BLOCK_NODES 0x0Fu
-#define BLOCK_MAP_FLAG 0x10u
+#define BLOCK_BASE_STRUCTURES 0x10u /* Base Lights (seen in game code: mp_node_update). */
 #define BLOCK_BASES 0x14u
 #define BLOCK_STYLE 0x16u
 #define BLOCK_KILLS 0x17u
@@ -926,6 +926,12 @@ void rac3_front_seats_step(void) {
 
 /* Fills the options the host's match reads, as func_L39_0069AEF0 does. */
 static void write_block(void) {
+    /* The front end skips the disc's mode selector. Restore the Base Lights before applying
+     * the player's choices. Both guns read their team through a light's slot (seen in game
+     * code: net_set_mode_defaults, mp_node_update, turret_team_from_link,
+     * gatling_team_from_light). */
+    mp_func_0019AE90(g_new.mode);
+
     const struct {
         uint32_t offset;
         int value;
@@ -950,8 +956,9 @@ static void write_block(void) {
         GREF(uint8_t, GAME_SETTINGS + VALUES[n].offset) = (uint8_t)VALUES[n].value;
     }
 
+    /* The maps without nodes have no bases either (seen in game code: mp_create_submit). */
     if (g_new.map >= FIRST_MAP_NO_NODES) {
-        GREF(uint8_t, GAME_SETTINGS + BLOCK_MAP_FLAG) = 0;
+        GREF(uint8_t, GAME_SETTINGS + BLOCK_BASE_STRUCTURES) = 0;
     }
 }
 
@@ -1047,8 +1054,12 @@ static void add_second(gaddr game) {
 #define LOCAL_CAPTURES 0x2E0u
 #define LOCAL_NODES 0x2E4u /* a byte */
 
+/* Fills the local create screen before mp_local_create_apply copies the player's choices. */
 void rac3_front_create_local(gaddr screen) {
     start();
+
+    /* Confirming the screen directly skips mp_local_create_update_mode's mode defaults. */
+    mp_func_0019AE90(g_new.mode);
 
     const struct {
         uint32_t offset;

@@ -2,7 +2,8 @@
  * Copyright (c) 2026 the OpenRAC contributors
  *
  * Drive the online settings with the commands from draw_options. Read the results back
- * through the Multiplayer tab's option keys, wheel slots, filters and social profile. */
+ * through the Multiplayer tab's option keys, wheel slots, filters and social profile.
+ * Check the room options written when switching maps and modes. */
 #undef NDEBUG
 #include <assert.h>
 #include <math.h>
@@ -14,6 +15,21 @@
 #include "mp_front_parts.h"
 #include "openrac/game_host.h"
 #include "openrac/social.h"
+
+/* The network fixture supplies its own seat count. Exercise the real option writer without
+ * entering the disc's listing, room and player calls. */
+int mp_func_L39_006CC120(int);
+void mp_func_L39_006CC340(int, int, int);
+void mp_func_L39_006CC360(int, int);
+void mp_func_L39_006CC158(int, int);
+int mp_func_00183BDC(void);
+int mp_func_L39_006D4ED8(int, int, int, int, int, int, int);
+int mp_func_L39_006D3A30(int, int, int, int);
+void mp_func_00196208(void);
+void mp_func_0019AE90(int mode);
+#define rac3_front_seats test_create_seats
+#include "../game/rac3-pal/host/mp_front_create.c"
+#undef rac3_front_seats
 
 static openrac_front_state state;
 static int stepped;
@@ -289,7 +305,47 @@ static void test_filters(void) {
     }
 }
 
-/* Run in a new instance of the network core, without a server or audio devices. */
+/* Models the switches that the disc's mode selector sets before the player edits the rules
+ * (seen in game code: net_set_mode_defaults). */
+void mp_func_0019AE90(int mode) {
+    GREF(uint8_t, GAME_SETTINGS + BLOCK_BASE_STRUCTURES) = mode != FRONT_DEATHMATCH;
+    GREF(uint8_t, GAME_SETTINGS + BLOCK_NODES) = mode == FRONT_SIEGE;
+    GREF(uint8_t, GAME_SETTINGS + BLOCK_BASES) = mode == FRONT_SIEGE;
+}
+
+/* Checks that Korgon's Base Lights return after a map without bases, even with nodes off
+ * (seen in game code: net_set_mode_defaults, mp_create_submit). */
+static void test_siege_base_lights(void) {
+    const int korgon = 43 - FRONT_FIRST_LEVEL;
+
+    GREF(uint8_t, GAME_SETTINGS + BLOCK_BASE_STRUCTURES) = 1;
+    g_new.map = FIRST_MAP_NO_NODES;
+    g_new.mode = FRONT_CTF;
+    g_new.bases = 1;
+    write_block();
+    assert(GREF(uint8_t, GAME_SETTINGS + BLOCK_BASE_STRUCTURES) == 0);
+
+    g_new.map = korgon;
+    g_new.mode = FRONT_SIEGE;
+    g_new.nodes = 0;
+    write_block();
+    assert(GREF(uint8_t, GAME_SETTINGS + BLOCK_BASE_STRUCTURES) == 1);
+    assert(GREF(uint8_t, GAME_SETTINGS + BLOCK_BASES) == 1);
+    assert(GREF(uint8_t, GAME_SETTINGS + BLOCK_NODES) == 0);
+
+    /* Turning the guns off leaves the base itself in play. */
+    g_new.bases = 0;
+    write_block();
+    assert(GREF(uint8_t, GAME_SETTINGS + BLOCK_BASE_STRUCTURES) == 1);
+    assert(GREF(uint8_t, GAME_SETTINGS + BLOCK_BASES) == 0);
+
+    g_new.mode = FRONT_DEATHMATCH;
+    write_block();
+    assert(GREF(uint8_t, GAME_SETTINGS + BLOCK_BASE_STRUCTURES) == 0);
+    assert(GREF(uint8_t, GAME_SETTINGS + BLOCK_BASES) == 0);
+}
+
+/* Runs in a new instance of the network core, without a server or audio devices. */
 int test_front_settings(const char** reply) {
     test_dependencies();
     test_profile(reply);
@@ -297,7 +353,9 @@ int test_front_settings(const char** reply) {
     test_wheel();
     test_limits();
     test_filters();
+    test_siege_base_lights();
     assert(stepped == 69);
-    printf("6 settings tests passed, %d controls stepped\n", stepped);
+    printf("7 settings tests passed, %d controls stepped\n", stepped);
+
     return 0;
 }

@@ -992,6 +992,7 @@ if(APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
   endforeach()
   openrac_add_test_run(rac3_mp_records rac3_mp_netcore records)
   openrac_add_test_run(rac3_mp_settings rac3_mp_netcore settings)
+  openrac_add_test_run(rac3_mp_settings_ntsc rac3_mp_netcore_ntsc settings)
   openrac_add_test_run(rac3_mp_bots rac3_mp_netcore bots)
   # The heroes' protected values past eight players: every value of 28 heroes reads back.
   openrac_add_c_test(rac3_mp_protected NO_STRICT_ALIASING

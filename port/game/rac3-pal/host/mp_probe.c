@@ -20,6 +20,7 @@
  *   probe unit ...   a unit-table entry (Rangers 0x109F, Ball Bots, Shock Droids and their
  *                    spawners): uid, class, owner (the creator's client), state, target, position
  *   probe guber ...  a type-7 guber (turrets, node columns): the same, owner is guber +4
+ *   probe base ...   Siege base slot, owner team, linked light's moby index, slot and state
  *   probe veh ...    a vehicle: id, type, its driver's slot, position
  *   probe corr ...   with OPENRAC_RAC3_MP_PROBE=SECONDS,corr, every frame for every remote hero: its
  *                    position-stream playback (state, frame in it, queue depth, the received
@@ -47,8 +48,8 @@
  *   vehicles (D_L39_00337700, 0x340 each, count D_L39_002461F8): +0 id, +0x2D0 moby, +0x2FC type
  *   moby: +0x10 position, +0x20 state, +0x68 pvars, +0xAA class
  *   pvars: +0x30 health (float); node and anti-vehicle turrets +0x200 target UID (-1 none),
- *     gatling turrets +0x220 (target_of), +0x24C link, +0x22C team, +0x250 and +0x25C the scan
- *     ranges r0 and r1 (node_turret_scan_players); Rangers +0x368 the applied target UID, +0x2B8
+ *     gatling turrets +0x220 (target_of). The link, targeting team and ranges depend on the
+ *     turret class (guber_line). Rangers +0x368 the applied target UID, +0x2B8
  *     team, +0x2C0 aggro range; node columns +0x1C and +0x2C (the node's index in the game
  *     mode's team table)
  *
@@ -225,6 +226,11 @@ static void wrf(gaddr a, float v) {
 
 /* ---- Names ---- */
 
+/* Classes checked by node_turret_update, gatling_turret_update and turret_link_is_base_light. */
+#define TURRET_CLASS 0x16FE
+#define GATLING_CLASS 0x1AD6
+#define BASE_LIGHT_CLASS 0x0CBE
+
 static const struct {
     int cls;
     const char* name;
@@ -237,9 +243,10 @@ static const struct {
     {0x1A91, "droid_spawner"},
     {0x1A63, "node_turret"},
     {0x1BBD, "av_turret"},
-    {0x1AD6, "gatling_turret"},
+    {TURRET_CLASS, "turret"},
+    {GATLING_CLASS, "gatling_turret"},
     {0x1A47, "node_column"},
-    {0x0CBE, "base_light"},
+    {BASE_LIGHT_CLASS, "base_light"},
     {FLAG_CLASS_RED, "flag_red"},
     {FLAG_CLASS_BLUE, "flag_blue"},
 };
@@ -254,8 +261,9 @@ static const char* class_name(int cls) {
     return "?";
 }
 
+/* Returns whether this class uses one of the two turret target layouts. */
 static int is_turret(int cls) {
-    return cls == 0x1A63 || cls == 0x1BBD || cls == 0x1AD6;
+    return cls == 0x1A63 || cls == 0x1BBD || cls == TURRET_CLASS || cls == GATLING_CLASS;
 }
 
 static int is_flag(int cls) {
@@ -502,9 +510,9 @@ static void moby_tail(gaddr moby) {
     );
 }
 
-/* The target UID of a unit or turret (0xFFFFFFFF for none), as every console has it: the UID the
- * owner's message carried, which names the same player or vehicle on every console (a hero's UID
- * is its slot << 28 | 1 everywhere). Never a local pointer or position:
+/* Returns the target UID sent by the owner of a unit or turret (0xFFFFFFFF for none). It names
+ * the same player or vehicle on every console (a hero's UID is its slot << 28 | 1 everywhere).
+ * Never a local pointer or position:
  *   node and anti-vehicle turrets: pvars +0x200, the UID their message receive
  *     (func_L39_0055DCE0) copies in; +0x220 is the target's moby there, a local pointer;
  *   gatling turrets: pvars +0x220, the UID their receive (func_L40_004250A0) copies in; +0x200 is
@@ -519,7 +527,8 @@ static uint32_t target_of(int cls, gaddr moby) {
         return 0xFFFFFFFFu;
     }
 
-    if (cls == 0x1AD6) {
+    /* The gatling stores its aim point where the other turrets store a UID. */
+    if (cls == GATLING_CLASS) {
         return (uint32_t)rd32(pv + 0x220);
     }
 
@@ -806,6 +815,7 @@ static void unit_line(
     }
 }
 
+/* Logs the turret's targeting team separately from the client that controls it. */
 static void guber_line(gaddr g, int ev, int me, int32_t nt, int64_t ms, int slots) {
     const gaddr moby = (gaddr)rd32(g + 0x18);
     const int cls = readable(moby) ? rd16(moby + MOBY_CLASS) & 0xFFFF : 0;
@@ -815,17 +825,26 @@ static void guber_line(gaddr g, int ev, int me, int32_t nt, int64_t ms, int slot
 
     if (readable(moby)) {
         const gaddr pv = (gaddr)rd32(moby + MOBY_PVARS);
+        const int turret = readable(pv) && is_turret(cls);
+        const int gatling = cls == GATLING_CLASS;
+
+        /* The gatling has one scan range and different link and team words (seen in game code:
+         * gatling_team_from_light, turret_team_from_link, gatling_choose_target,
+         * node_turret_choose_target and node_turret_scan_players). */
+        const gaddr link = gatling ? 0x238u : 0x24Cu;
+        const gaddr team = gatling ? 0x27Cu : 0x22Cu;
+        const gaddr range = gatling ? 0x254u : 0x250u;
 
         target_words(target_of(cls, moby), slots);
         rac3_mp_log(
             " hp=%.1f link=%d n1=%d n2=%d tteam=%d r0=%.1f r1=%.1f",
             readable(pv) && !is_flag(cls) ? rdf(pv + 0x30) : -1.0f,
-            readable(pv) && is_turret(cls) ? rd32(pv + 0x24C) : -1,
+            turret ? rd32(pv + link) : -1,
             readable(pv) && cls == 0x1A47 ? rd32(pv + 0x1C) : -1,
             readable(pv) && cls == 0x1A47 ? rd32(pv + 0x2C) : -1,
-            readable(pv) && is_turret(cls) ? rd32(pv + 0x22C) : -9,
-            readable(pv) && is_turret(cls) ? rdf(pv + 0x250) : 0.0f,
-            readable(pv) && is_turret(cls) ? rdf(pv + 0x25C) : 0.0f
+            turret ? rd32(pv + team) : -9,
+            turret ? rdf(pv + range) : 0.0f,
+            turret && !gatling ? rdf(pv + 0x25C) : 0.0f
         );
         moby_tail(moby);
     } else {
@@ -1117,6 +1136,54 @@ static void warp_beside(gaddr player, gaddr flag) {
 #define SPAWN_NODES 16
 #define SPAWN_TURNS 8 /* deathmatch picks by chance */
 
+/* Siege's map assignments and the slot each Base Light publishes to its turrets (seen in game
+ * code: MpMatchSettings, mp_match_state_init and mp_node_update). */
+#define MODE_SIEGE 0
+#define SETTINGS_BASE_STRUCTURES 0x190u
+#define BASE_MOBYS 0x40u
+#define BASE_SLOTS 8
+#define BASE_BLUE 0x80u
+#define BASE_RED 0x84u
+#define LIGHT_SLOT 0x1Cu
+
+/* Reads the map's lights even when setup removed them before they got a guber. */
+static void base_lines(int map, int me, int32_t nt, int64_t ms) {
+    const gaddr settings = (gaddr)rd32(GS_POINTER);
+    const gaddr lists = (gaddr)rd32(rac3_mp_wide_mode() + SPAWN_LISTS);
+
+    /* The match controller installs the table when the map starts. */
+    if (!readable(lists) || rd32(settings + SETTINGS_MODE) != MODE_SIEGE) {
+        return;
+    }
+
+    /* The map chooses the slots for blue and red. A turret's link names the moby by index. */
+    for (int slot = 0; slot < BASE_SLOTS; slot++) {
+        const gaddr offset = (gaddr)slot * sizeof(int32_t);
+        const int index = rd32(lists + BASE_MOBYS + offset);
+        const gaddr light = mp_map_moby(map, (unsigned)index, BASE_LIGHT_CLASS);
+
+        /* Unused slots have no Base Light. */
+        if (!light) {
+            continue;
+        }
+
+        const gaddr vars = (gaddr)rd32(light + MOBY_PVARS);
+
+        head("base", 0, me, nt, ms);
+        rac3_mp_log(
+            " structures=%d blue=%d red=%d slot=%d team=%d idx=%d light_slot=%d",
+            rd8(settings + SETTINGS_BASE_STRUCTURES),
+            rd32(lists + BASE_BLUE),
+            rd32(lists + BASE_RED),
+            slot,
+            rd32(lists + SPAWN_TEAMS + offset),
+            index,
+            readable(vars) ? rd32(vars + LIGHT_SLOT) : -1
+        );
+        moby_tail(light);
+    }
+}
+
 static void log_spawn(int mode, int point, int slot, const float* at) {
     rac3_mp_log(
         "[info] probe spawn map=%d mode=%d point=%d slot=%d x=%.3f y=%.3f z=%.3f\n",
@@ -1275,6 +1342,7 @@ void rac3_mp_probe_flags(
     );
 }
 
+/* Records changes once per frame and full snapshots at the configured interval. */
 void rac3_mp_probe_tick(int map, int player) {
     (void)player;
     config_read();
@@ -1388,6 +1456,7 @@ void rac3_mp_probe_tick(int map, int player) {
             pm != NULL
         );
         score_line(slots, me, nt, ms);
+        base_lines(map, me, nt, ms);
     }
 
     /* Heroes. */
