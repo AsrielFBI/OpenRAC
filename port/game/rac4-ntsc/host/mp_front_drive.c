@@ -367,7 +367,9 @@ static struct mp_match_player player(void) {
 }
 
 void rac4_front_entering(const char* title, const char* text, int asked) {
+    /* A slot in the next room can have a different team while the old request still waits. */
     if (asked) {
+        memset(g_drive.wish, 0, sizeof g_drive.wish);
         g_drive.entering = 1;
         wait_box(title, text);
     } else {
@@ -582,9 +584,9 @@ static void join_listed(uint64_t key, const char* password) {
 static int wait_for_seat(int asked) {
     const struct mp_match_player me = player();
 
+    /* Only an accepted invitation starts a new room request. */
     if (asked && rac4_mp_match_invited(&me)) {
-        g_drive.entering = 1;
-        wait_box("JOIN GAME", "Joining the game...");
+        rac4_front_entering("JOIN GAME", "Joining the game...", 1);
         return 1;
     }
 
@@ -1027,6 +1029,13 @@ static void fill_rules(openrac_front_state* state) {
 /* A reserved seat keeps the room on show behind a cancellable reconnect message. */
 void rac4_front_fill_messages(openrac_front_state* state) {
     const struct mp_client* c = rac4_mp_client();
+
+    /* Keep the reply for the HUD during loading, or until the current notice is gone. */
+    if (state->stage != OPENRAC_FRONT_STAGE_LOADING && !g_drive.notice.id
+        && (c == NULL || !c->resume.until)
+        && openrac_social_take_outcome() == OPENRAC_SOCIAL_REFUSED) {
+        tell("PLAYER", "It was not taken. Try again in a moment.");
+    }
 
     state->notice = g_drive.notice;
     state->quick_search = g_drive.quick != 0;

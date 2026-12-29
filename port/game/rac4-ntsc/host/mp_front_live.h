@@ -166,6 +166,7 @@ int rac4_front_follow(int32_t session);
 void rac4_front_command(const openrac_front_command* command);
 /* Each frame: what waits for the server. */
 void rac4_front_tick(void);
+/* Supplies the current notice and any rules waiting for the player's answer. */
 void rac4_front_fill_messages(openrac_front_state* state);
 /* Returns to a live game or joins the first available server. */
 void rac4_front_go_online(void);

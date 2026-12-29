@@ -625,6 +625,16 @@ int openrac_social_invisible(int on) {
     return 1;
 }
 
+/* The launcher result waiting for the menu in this test. */
+static enum openrac_social_outcome social_reply;
+
+/* Returns each reply to the first screen that asks. */
+enum openrac_social_outcome openrac_social_take_outcome(void) {
+    const enum openrac_social_outcome reply = social_reply;
+    social_reply = OPENRAC_SOCIAL_NONE;
+    return reply;
+}
+
 int openrac_social_refresh(void) {
     return 1;
 }
@@ -870,6 +880,33 @@ static void test_listed(void) {
     give(OPENRAC_FRONT_DO_CANCEL, 0, 0, 0, "");
 }
 
+/* Checks the team picker against the disc's lobby limits in a wider room. */
+static void test_team_picker(void) {
+    uint8_t* mode = G(SETTINGS_AT + SETTINGS_MODE);
+
+    /* The two fixed team modes have two sides and four flag colours respectively. */
+    *mode = MODE_CONQUEST;
+    rac4_front_live(&state);
+    CHECK(state.match.team_play && state.match.teams == 2);
+    *mode = MODE_CAPTURE_THE_FLAG;
+    rac4_front_live(&state);
+    CHECK(state.match.team_play && state.match.teams == 4);
+
+    /* The optional team modes have one colour per disc slot. */
+    client.advert.rules[RULE_TEAMS] = 1;
+    *mode = MODE_DEATHMATCH;
+    rac4_front_live(&state);
+    CHECK(state.match.team_play && state.match.teams == MP_DISC_SLOTS);
+    *mode = MODE_KING_OF_THE_HILL;
+    rac4_front_live(&state);
+    CHECK(state.match.team_play && state.match.teams == MP_DISC_SLOTS);
+    *mode = MODE_JUGGERNAUT;
+    rac4_front_live(&state);
+    CHECK(!state.match.team_play);
+    client.advert.rules[RULE_TEAMS] = 0;
+}
+
+/* Checks all players of a full staging room, including seats above the disc's limit. */
 static void test_full_room(void) {
     memset(&client, 0, sizeof client);
     client.phase = MP_READY;
@@ -902,9 +939,12 @@ static void test_full_room(void) {
             CHECK(!strcmp(p->clan, G(mp_wide_at(WIDE_GS_CLANS, i))));
         }
     }
+
+    test_team_picker();
     mp_wide_open(0);
 }
 
+/* Checks both seats, the host's rules and the staff commands in a staging room. */
 static void test_room(void) {
     uint8_t* s = openrac_guest_base + SETTINGS_AT;
 
@@ -992,6 +1032,19 @@ static void test_room(void) {
     CHECK(sent_size >= sizeof moved - 1);
     CHECK(memcmp(sent + sent_size - (sizeof moved - 1), moved, sizeof moved - 1) == 0);
     client.stream = NULL;
+
+    /* A skin change after switching rooms keeps the new team even when the slot is reused. */
+    s[SETTINGS_MODE] = MODE_DEATHMATCH;
+    client.advert.rules[RULE_TEAMS] = 1;
+    give(OPENRAC_FRONT_DO_TEAM, 0, MP_DISC_SLOTS - 1, 0, "");
+    CHECK(changed_team == MP_DISC_SLOTS - 1);
+    give(OPENRAC_FRONT_DO_LEAVE_GAME, 0, 0, 0, "");
+    rac4_front_entering("JOIN GAME", "Joining the game...", 1);
+    phase = MATCH_STAGING;
+    s[SETTINGS_MODE] = MODE_CONQUEST;
+    s[SETTINGS_TEAMS] = 1;
+    give(OPENRAC_FRONT_DO_SKIN, 0, 1, 0, "");
+    CHECK(changed_slot == 0 && changed_team == 1 && changed_skin == 1);
 }
 
 /* The talk button's question while voice chat is off, and what its YES does. */
@@ -1154,6 +1207,28 @@ static void test_servers(void) {
 static void fill_key(char out[65], char c) {
     memset(out, c, 64);
     out[64] = 0;
+}
+
+/* A refusal waits behind the current notice and stays dismissed once answered. */
+static void test_social_notice(void) {
+    social_reply = OPENRAC_SOCIAL_TAKEN;
+    rac4_front_fill_messages(&state);
+    CHECK(!state.notice.id && social_reply == OPENRAC_SOCIAL_NONE);
+    rac4_front_say_note("SERVER", "Welcome");
+    social_reply = OPENRAC_SOCIAL_REFUSED;
+    rac4_front_fill_messages(&state);
+    CHECK(state.notice.kind == OPENRAC_FRONT_NOTICE_INFO);
+    give(OPENRAC_FRONT_DO_ANSWER_NOTICE, (int)state.notice.id, 1, 0, "");
+    state.stage = OPENRAC_FRONT_STAGE_LOADING;
+    rac4_front_fill_messages(&state);
+    CHECK(!state.notice.id && social_reply == OPENRAC_SOCIAL_REFUSED);
+    state.stage = OPENRAC_FRONT_STAGE_MENU;
+    rac4_front_fill_messages(&state);
+    CHECK(state.notice.id && state.notice.kind == OPENRAC_FRONT_NOTICE_ERROR);
+    CHECK(strstr(state.notice.text, "It was not taken") != NULL);
+    give(OPENRAC_FRONT_DO_ANSWER_NOTICE, (int)state.notice.id, 1, 0, "");
+    rac4_front_fill_messages(&state);
+    CHECK(!state.notice.id);
 }
 
 /* A signed-in player can save a server and manage friends and clan invitations. */
@@ -1860,6 +1935,7 @@ int main(void) {
     test_voice();
     test_results();
     test_servers();
+    test_social_notice();
     test_people();
     test_coop();
     test_cancel_login();

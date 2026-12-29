@@ -191,25 +191,39 @@ static enum rac4_mp_join_answer answer(int client, const uint8_t* asks) {
     return is_there(client) ? JOIN_ACCEPTED : JOIN_ALREADY_THERE;
 }
 
-/* 0x0015F2F8: the team of a player who takes `slot`, out of the one he wants. The disc's lobby always
- * wants one; the port's leaves it to the game with -1, which puts him with the fewer of the first two. */
+/* Picks a team for a player without a preference, keeping the disc's choice for explicit requests. */
 int func_0015F2F8(int mode, int teams, int wanted, int slot) {
-    int in[2] = {0, 0};
-
+    /* Without teams the slot itself is the team (seen in game code: net_pick_team). */
     if (!teams || wanted >= 0) {
         return func_0015F2F8__game(mode, teams, wanted, slot);
     }
+
+    /* Two sides, as on the disc. Only wider rooms of Deathmatch and King of the Hill start on all
+     * their colours: Capture the Flag's other two are for players who pick them. */
+    const int many = mp_wide_slots() > MP_DISC_SLOTS && mode != MODE_CAPTURE_THE_FLAG;
+    const int colours = many ? mp_team_limit(mode) : 2;
+    int in[MP_DISC_SLOTS] = {0};
+    int best = 0;
 
     /* A room that is being made has no settings yet, and nobody in it. */
     for (int i = 0; settings() && i < mp_wide_slots(); i++) {
         const int team = AT(uint8_t, GS_TEAMS, i);
 
-        if (i != slot && team < 2 && AT(uint8_t, GS_CLIENTS, i) != 0xFF) {
+        /* The incoming slot and empty seats do not count towards a side. */
+        if (i != slot && team < colours && AT(uint8_t, GS_CLIENTS, i) != 0xFF) {
             in[team]++;
         }
     }
 
-    return in[1] < in[0];
+    /* Check the other colours in picker order. */
+    for (int team = 1; team < colours; team++) {
+        /* Keep the first colour on a tie. */
+        if (in[team] < in[best]) {
+            best = team;
+        }
+    }
+
+    return best;
 }
 
 /* Gives a free slot to player `n` of the request. */

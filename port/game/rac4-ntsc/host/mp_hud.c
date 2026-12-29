@@ -22,6 +22,7 @@
 #include "mpui/badges.h"
 #include "mpui/words.h"
 #include "openrac/game_host.h"
+#include "openrac/social.h"
 #include "rac4_game.h"
 #include "views.h"
 
@@ -788,9 +789,7 @@ void rac4_match_message(gaddr text, int frames) {
 
 /* The player walks and shoots: his directional pad is the port's, for quick chat and marks. The game
  * uses it on the map where he chooses his place, and with the quick select open. */
-static int plain_play(int local) {
-    const gaddr hero = rac4_local_hero(local);
-
+static int plain_play(int local, gaddr hero) {
     if (hero == 0 || dead(hero) || GREF(int32_t, GAME_MODE) != MODE_PLAY
         || RAC4_HERE(int32_t, MATCH_OVER) != 0 || func_00496E38(local) != 0) {
         return 0;
@@ -804,6 +803,7 @@ static int plain_play(int local) {
 void rac4_match_hud_tick(void) {
     const struct mp_client* c = rac4_mp_client();
     unsigned free = 0;
+    int watching = 0;
 
     if (!openrac_online.match || !rac4_match_map()) {
         openrac_online.dpad = 0;
@@ -811,15 +811,25 @@ void rac4_match_hud_tick(void) {
         return;
     }
 
+    /* Both views share the message box. A spectator's caption fills it every frame. */
+    for (int local = 0; c != NULL && local < c->locals && local < MP_LOCAL_MAX; local++) {
+        const gaddr hero = rac4_local_hero(local);
+
+        free |= (unsigned)plain_play(local, hero) << local;
+        watching |= rac4_out_of_match(hero);
+    }
+
+    openrac_online.dpad = free;
+
+    /* Keep a pending refusal until the reconnect message or spectator caption has gone. */
     if (c != NULL && c->phase != MP_READY && c->resume.until != 0) {
         rac4_match_message(
             rac4_match_text(openrac_say("The connection was lost. Trying to come back...")), 5
         );
+    } else if (!watching && openrac_social_take_outcome() == OPENRAC_SOCIAL_REFUSED) {
+        /* The match has no menu notice. Leave the refusal up for three seconds at 60 Hz. */
+        rac4_match_message(
+            rac4_match_text(openrac_say("It was not taken. Try again in a moment.")), 3 * 60
+        );
     }
-
-    for (int local = 0; c != NULL && local < c->locals && local < 2; local++) {
-        free |= (unsigned)plain_play(local) << local;
-    }
-
-    openrac_online.dpad = free;
 }

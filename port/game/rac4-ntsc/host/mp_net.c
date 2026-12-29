@@ -2,8 +2,9 @@
  * Copyright (c) 2026 the OpenRAC contributors
  *
  * See mp_net.h. */
+#include "mp_net.h"
+
 #include <math.h>
-#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -11,11 +12,12 @@
 #include "mp_layout.h"
 #include "mp_log.h"
 #include "mp_match.h"
-#include "mp_net.h"
 #include "mp_probe.h"
 #include "mp_wide.h"
 #include "openrac/game_host.h"
 #include "openrac/net_playback.h"
+#include "openrac/player_login.h"
+#include "openrac/social.h"
 #include "rac4_game.h"
 
 /* Updates the network and follows the room's start on both sides of the game's net_update. */
@@ -542,6 +544,10 @@ void rac4_mp_close(void) {
 }
 
 void rac4_mp_pump(void) {
+    /* The launcher serves the server picker too, before a game link exists. */
+    openrac_social_background(openrac_player_post);
+    openrac_player_pump();
+
     if (!net.open) {
         return;
     }

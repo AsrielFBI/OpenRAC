@@ -19,6 +19,7 @@
 #include "openrac/game_host.h"
 #include "openrac/guest.h"
 #include "openrac/net_playback.h"
+#include "openrac/social.h"
 
 static void check(int ok, int line) {
     if (!ok) {
@@ -223,6 +224,57 @@ enum openrac_login_result openrac_player_answer(
 ) {
     (void)hub, (void)challenge, (void)length, (void)answer, (void)capacity;
     return OPENRAC_LOGIN_PLAYER;
+}
+
+/* One launcher request held until the next frame of this single-threaded test. */
+static struct {
+    void* record;
+    void (*work)(void*);
+    void (*finish)(void*);
+    int asked;
+} launcher;
+
+/* Copies an edit without consulting the launcher on submission. */
+int openrac_player_post(
+    void (*work)(void*), void (*finish)(void*), const void* record, size_t size
+) {
+    CHECK(work && finish && !launcher.record);
+    launcher.record = malloc(size);
+    CHECK(launcher.record != NULL);
+    memcpy(launcher.record, record, size);
+    launcher.work = work;
+    launcher.finish = finish;
+
+    return 1;
+}
+
+/* Refuses the edit and returns no profile. */
+int openrac_player_social(const char* command, char* answer, size_t capacity) {
+    (void)answer, (void)capacity;
+    launcher.asked += strncmp(command, "change2 ", sizeof "change2 " - 1) == 0;
+    return 0;
+}
+
+/* Runs the queued request and its callback together for a deterministic reply. */
+void openrac_player_pump(void) {
+    /* Most frames have no pending edit. */
+    if (launcher.record) {
+        launcher.work(launcher.record);
+        launcher.finish(launcher.record);
+        free(launcher.record);
+        launcher.record = NULL;
+    }
+}
+
+/* A launcher reply reaches the next frame even before the player chooses a server. */
+static void test_social_pump(void) {
+    openrac_social_clear();
+    rac4_mp_pump();
+    CHECK(openrac_social_accept("request"));
+    CHECK(!launcher.asked && openrac_social_take_outcome() == OPENRAC_SOCIAL_NONE);
+    rac4_mp_pump();
+    CHECK(launcher.asked == 1 && openrac_social_take_outcome() == OPENRAC_SOCIAL_REFUSED);
+    CHECK(openrac_social_take_outcome() == OPENRAC_SOCIAL_NONE);
 }
 
 struct openrac_online_mod openrac_game_online_mod(unsigned index) {
@@ -748,6 +800,77 @@ static void check_release(reader* sent, int32_t id) {
     CHECK(openrac_net_read_i32(sent) == id);
 }
 
+/* Sends a game message and feeds its typed relay back as the other console's. */
+static void check_objective(struct mp_client* c, int channel, int size) {
+    const int before = game.got;
+
+    const struct mp_member* other = &c->room.member[0];
+    c->out_len = 0;
+    CHECK(func_01E9E270(MP_RELIABLE, MP_CONNECTION, -1, channel, size, BUFFER) == 0);
+    reader sent = {c->out, c->out_len};
+
+    /* Each frame has a length, a relay opcode, a broadcast destination and a relay kind. */
+    CHECK(openrac_net_read_i32(&sent) == (int)c->out_len - (int)sizeof(int32_t));
+    CHECK(openrac_net_read_u8(&sent) == PACKET_RELAY && openrac_net_read_i32(&sent) == 0);
+    CHECK(openrac_net_read_u8(&sent) == RELAY_TYPED);
+    arrive(c, other->session, RELAY_TYPED, sent.p, sent.n);
+    mp_client_deliver(c);
+    CHECK(game.got == before + 1 && game.channel == channel && game.client == other->client);
+    CHECK(!memcmp(game.body, G(BUFFER), (size_t)size));
+}
+
+/* Builds an event for the map's object 13 in category six. The low four bits are the kind
+ * (seen in game code: guber_event_get_send_size). */
+static void check_map_event(struct mp_client* c, int kind, const void* data, size_t bytes) {
+    const uint32_t header[] = {
+        (uint32_t)bytes << 4 | (uint32_t)kind,
+        1,
+        mp_uid_make(0x0600000Du, MP_NOBODY, c->room.capacity),
+    };
+    memcpy(G(BUFFER), header, sizeof header);
+    mp_event_sender(G(BUFFER), c->room.member[0].client);
+    memcpy(G(BUFFER + sizeof header), data, bytes);
+    check_objective(c, CHANNEL_GUBER_EVENT, (int)(sizeof header + bytes));
+}
+
+/* Checks the last player on both sides of the four-bit sender limit. */
+static void test_wide_objectives(struct mp_client* c) {
+    /* The same map object and two live consoles suffice at every capacity. */
+    for (int width = MP_DISC_SLOTS + 1; width <= MP_ROOM_MAX; width++) {
+        const int last = width - 1;
+
+        mp_wide_open(width);
+        c->room.capacity = width;
+        c->room.member[0].client = c->slot_client[0] = (uint8_t)last;
+        mp_dme_member(last, 0);
+
+        /* A flag capture, node state and hide (kind nine), hill timer and capture point.
+         * The hill timer and the change of owner both use kind two
+         * (seen in game code: flag_handle_event, node_handle_net_event, hill_handle_event,
+         * capture_point_handle_event). */
+        const uint8_t flag[] = {1, (uint8_t)last};
+        const int32_t node = 1;
+        const int32_t hill[] = {last, 1};
+        const int32_t point[] = {0, 1, last};
+        const int32_t captured[] = {1, 0};
+
+        check_map_event(c, 1, flag, sizeof flag);
+        check_map_event(c, 0, &node, sizeof node);
+        check_map_event(c, 9, &node, 0);
+        check_map_event(c, 2, hill, sizeof hill);
+        check_map_event(c, 0, point, sizeof point);
+        check_map_event(c, 2, captured, sizeof captured);
+
+        GREF(uint8_t, BUFFER) = (uint8_t)last;
+        check_objective(c, CHANNEL_JUGGERNAUT, 1);
+        mp_dme_member(last, 1);
+    }
+
+    c->room.member[0].client = c->slot_client[0] = 0;
+    c->room.capacity = MP_DISC_SLOTS;
+    mp_wide_open(MP_DISC_SLOTS);
+}
+
 /* Exercises a guest's game calls from joining to taking over the room and leaving the match. */
 static void test_guest(void) {
     static uint8_t s[GAME_SETTINGS_BYTES], player[PLAYER_DATA_BYTES];
@@ -815,6 +938,19 @@ static void test_guest(void) {
     event_from(c, 100, 0xF6000200u);
     func_01E9E798();
     CHECK(game.got == 4 && game.channel == CHANNEL_GUBER_EVENT && game.client == 0);
+
+    /* A match has no menu tick to collect the block and clan replies. */
+    const int before_edits = launcher.asked;
+
+    CHECK(openrac_social_block("Other") && launcher.asked == before_edits);
+    func_0015ADA8();
+    CHECK(openrac_social_take_outcome() == OPENRAC_SOCIAL_REFUSED);
+    CHECK(openrac_social_clan_leave() && launcher.asked == before_edits + 1);
+    func_0015ADA8();
+    CHECK(openrac_social_take_outcome() == OPENRAC_SOCIAL_REFUSED);
+    CHECK(openrac_social_take_outcome() == OPENRAC_SOCIAL_NONE);
+
+    test_wide_objectives(c);
 
     /* Another player's data: each field is told, then only what changed. */
     game.fields = 0;
@@ -2057,27 +2193,25 @@ static void leaves(int client) {
 
 int func_0015F2F8(int mode, int teams, int wanted, int slot);
 
-/* Players without a wish take the 24 slots one after the other. With teams on, each joins the smaller of
- * the first two; with teams off everybody has a team of his own, his slot's, as on the disc. */
-static void test_teams_of_24(int teams) {
-    int in[24] = {0};
-
+/* Checks that each automatic assignment fills a smallest team, in picker order on ties. */
+static void test_team_balance(int mode, int width, int colours) {
     GREF(gaddr, NET_SETTINGS) = SETUP;
-    mp_wide_open(24);
+    mp_wide_open(width);
 
-    for (int i = 0; i < 24; i++) {
+    /* Ignore old colours in seats without clients. */
+    for (int i = 0; i < width; i++) {
         GREF(uint8_t, mp_wide_at(WIDE_GS_CLIENTS, i)) = 0xFF;
         GREF(uint8_t, mp_wide_at(WIDE_GS_TEAMS, i)) = 0;
     }
 
-    for (int i = 0; i < 24; i++) {
-        const int team = func_0015F2F8(MODE_DEATHMATCH, teams, -1, i);
+    /* From an empty room each round adds one player per colour. */
+    for (int i = 0; i < width; i++) {
+        const int team = func_0015F2F8(mode, colours != 0, -1, i);
 
-        CHECK(team >= 0 && team < 24);
+        /* In solo play each slot is a team of its own. */
+        CHECK(team == (colours ? i % colours : i));
         GREF(uint8_t, mp_wide_at(WIDE_GS_CLIENTS, i)) = (uint8_t)i;
         GREF(uint8_t, mp_wide_at(WIDE_GS_TEAMS, i)) = (uint8_t)team;
-        in[team]++;
-        CHECK(teams ? in[0] - in[1] == (i + 1) % 2 : in[team] == 1);
     }
 }
 
@@ -2150,7 +2284,7 @@ static void test_last_scores(void) {
     CHECK(scores_taken == 2);
 }
 
-/* Without a wish: the smaller of the first two teams, his own place left out; no teams, his slot. */
+/* Counts occupied seats except the incoming slot and honours a player's own choice. */
 static void test_team_of_slot(void) {
     GREF(gaddr, NET_SETTINGS) = 0;
     CHECK(func_0015F2F8(MODE_DEATHMATCH, 1, -1, 0) == 0);
@@ -2162,8 +2296,13 @@ static void test_team_of_slot(void) {
         GREF(uint8_t, mp_wide_at(WIDE_GS_TEAMS, i)) = i == 1;
     }
 
+    /* Conquest has two sides. In Deathmatch the next player can start a third. */
+    CHECK(func_0015F2F8(MODE_CONQUEST, 1, -1, 3) == 1);
+    CHECK(func_0015F2F8(MODE_DEATHMATCH, 1, -1, 3) == 2);
+    mp_wide_open(MP_DISC_SLOTS);
     CHECK(func_0015F2F8(MODE_DEATHMATCH, 1, -1, 3) == 1);
     CHECK(func_0015F2F8(MODE_DEATHMATCH, 1, -1, 2) == 0);
+    mp_wide_open(MP_ROOM_MAX);
     CHECK(func_0015F2F8(MODE_DEATHMATCH, 1, 5, 3) == 5);
     CHECK(func_0015F2F8(MODE_DEATHMATCH, 0, -1, 17) == 17);
 }
@@ -2524,6 +2663,7 @@ int main(void) {
     test_vehicle();
     test_hits_closed();
     test_closed();
+    test_social_pump();
     set_up_library();
     CHECK(rac4_mp_open("server.example", "Player", 1));
     CHECK(!mp_dme_joined());
@@ -2548,8 +2688,16 @@ int main(void) {
     test_teleports();
     test_last_scores();
     test_team_of_slot();
-    test_teams_of_24(1);
-    test_teams_of_24(0);
+
+    /* Conquest and Capture the Flag fill two sides, the others one colour per disc slot. */
+    for (int width = MP_DISC_SLOTS + 1; width <= MP_ROOM_MAX; width++) {
+        test_team_balance(MODE_CONQUEST, width, 2);
+        test_team_balance(MODE_CAPTURE_THE_FLAG, width, 2);
+        test_team_balance(MODE_KING_OF_THE_HILL, width, MP_DISC_SLOTS);
+        test_team_balance(MODE_DEATHMATCH, width, MP_DISC_SLOTS);
+        test_team_balance(MODE_DEATHMATCH, width, 0);
+    }
+
     test_slots_that_are_no_rows();
     test_a_players_grounds_and_shields();
     test_points();

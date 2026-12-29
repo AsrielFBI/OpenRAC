@@ -11,7 +11,7 @@
  * - mp_netobj.c  the replicated objects, in the game's memory;
  * - mp_medius.c  the lobby: never started, as the port's own screens have its work.
  *
- * Until rac4_mp_open nothing here does more than answer "not connected". Game thread only. */
+ * Before rac4_mp_open only the launcher queue is active. Game thread only. */
 #ifndef OPENRAC_RAC4_MP_NET_H
 #define OPENRAC_RAC4_MP_NET_H
 

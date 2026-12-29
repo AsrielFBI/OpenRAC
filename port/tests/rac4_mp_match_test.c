@@ -1454,6 +1454,31 @@ static void pad_rule(void) {
     CHECK(openrac_online.dpad == 1);
 }
 
+/* One late reply in the game's HUD test. */
+static int refused;
+
+/* Delivers a refusal once, like the launcher's queue. */
+enum openrac_social_outcome openrac_social_take_outcome(void) {
+    /* Other frames have no edits. */
+    if (!refused) {
+        return OPENRAC_SOCIAL_NONE;
+    }
+
+    refused = 0;
+    return OPENRAC_SOCIAL_REFUSED;
+}
+
+/* A refusal that arrives after loading the map puts one message on the HUD. */
+static void test_social_message(void) {
+    refused = 1;
+    drawn.message = 0;
+    rac4_talk_tick();
+    CHECK(drawn.message && strstr(G(drawn.message), "It was not taken") != NULL);
+    drawn.message = 0;
+    rac4_talk_tick();
+    CHECK(!drawn.message);
+}
+
 static void lost_link(void) {
     const int lines = openrac_online.lines;
 
@@ -1480,6 +1505,7 @@ static void press(int buttons) {
     GREF(int32_t, PADS + 0x1A4u) = 0;
 }
 
+/* Watches living players without losing a launcher reply behind the spectator caption. */
 static void spectate(void) {
     /* A dead player who comes back keeps his own camera. */
     health(0, 0);
@@ -1495,8 +1521,10 @@ static void spectate(void) {
     CHECK(rac4_watched(0) == 0);
     now += 5000;
     memset(&drawn, 0, sizeof drawn);
+    refused = 1;
     rac4_talk_tick();
     CHECK(rac4_watched(0) == 2 && camera.cuts == 1 && camera.hero == hero_at(2));
+    CHECK(refused);
     CHECK(strcmp(G(drawn.message), "Watching Mira   L1 / R1: change player") == 0);
     CHECK(GREF(gaddr, 0x0022CA80u + 0x284u) == PADS && GREF(gaddr, hero_at(2) + HERO_SEAT) == 0);
     func_00513018(hero_at(0));
@@ -1525,6 +1553,7 @@ static void spectate(void) {
     GREF(int32_t, MATCH_AT + 0x64u) = 5;
     rac4_talk_tick();
     CHECK(rac4_watched(0) == 0 && camera.hero == hero_at(0));
+    CHECK(!refused && strstr(G(drawn.message), "It was not taken") != NULL);
     GREF(int32_t, MATCH_AT + 0x64u) = 0;
     GREF(int8_t, RULES_AT + 0x24u) = 3;
 
@@ -2165,6 +2194,7 @@ int main(int argc, char** argv) {
     composer();
     pad_rule();
     lost_link();
+    test_social_message();
     scores();
     spectate();
     split();
