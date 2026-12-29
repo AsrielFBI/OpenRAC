@@ -27,6 +27,9 @@ model, programs 8 to 10; also in LEVEL_15 and LEVEL_21) and `LEVEL_16:0x17DDB0` 
 | a textured quad in the world: a mark on the ground, a flight's planet | `0x0A2630` | 3 |
 | 2D: rectangles, text, lines | `0x0A4080`, `0x0A45B0`, `0x0A4B30`, `0x0A4F98`, `0x0A53C0` | 0 |
 
+`LEVEL_08:0x03A3A8` keeps one tag for each draw command of the model. The tag calls a list that has one tag for each
+mesh, so a command can have several. The larger ships of a Giant Clank flight and its boss are drawn by it.
+
 `MATERIAL_Activate` sets the texture, blend and alpha test before a mesh. `DRAW_AllocNextMesh` and
 `DRAW_Render` sort particles by layer. The programs of one family read the same packets: they differ in
 how they cut triangles at the edges of the view, which a graphics card does by itself. Programs 6, 16 and

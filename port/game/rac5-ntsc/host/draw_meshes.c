@@ -454,14 +454,31 @@ void func_L01_00DD36D0(
 
 /* ---- Many copies of one model ---- */
 
-/* BeginLightModels (LEVEL_08:0x03A160): the lights and the colours of what SubmitModelInstances draws. */
+/* BeginLightModels (LEVEL_08:0x03A160): the lights and the colours of what SubmitModelInstances draws. The tint is
+ * somewhere else in each of the three levels. */
 void func_L08_00D2F4E0(gaddr settings, gaddr target) {
-    take_prop_tint(openrac_guest_module_base(8) + RAC5_AT(08, 0x00257950u));
+    take_prop_tint(OPENRAC_LDATA(8, openrac_guest_module_base(8) + RAC5_AT(08, 0x00257950u)));
     func_L08_00D2F4E0__game(settings, target);
 }
 
+/* The meshes of one draw command. Its `tag` calls a list that has one tag for each of them, with its size in
+ * quadwords and its place, and at the end the tag that goes back (BuildModelPackets, LEVEL_01:0x0346E8). */
+static void draw_called_meshes(gaddr tag) {
+    enum {
+        TAG_BYTES = 0x10,
+        TAG_DATA = 0x4,
+        KIND = 0x70000000,
+        KIND_REF = 0x30000000
+    };
+
+    for (tag = GREF(gaddr, tag + TAG_DATA); (GREF(uint32_t, tag) & KIND) == KIND_REF;
+         tag += TAG_BYTES) {
+        rac5_draw_mesh(GREF(gaddr, tag + TAG_DATA), GREF(uint16_t, tag) * 16u);
+    }
+}
+
 /* SubmitModelInstances (LEVEL_08:0x03A3A8), which three levels have: a character's commands, where each draws its
- * packet once for every copy, with the matrix that the copy keeps. */
+ * meshes once for every copy, with the matrix that the copy keeps. */
 void func_L08_00D2F728(
     gaddr instances, unsigned int count, gaddr model, gaddr settings, gaddr pose, int detail
 ) {
@@ -485,12 +502,11 @@ void func_L08_00D2F728(
         OFFSET_V = 0x10,
         HIDDEN = 0x14,
         FRAME = 0x15,
-        /* The pose, a copy, and a packet's DMA tag: its size in quadwords and its place. */
+        /* The pose, a copy, and a draw command's DMA tag. */
         MATRICES = 0xBC,
         INSTANCE_BYTES = 0x90,
         INSTANCE_MATRIX = 0x10,
         TAG_BYTES = 0x10,
-        TAG_DATA = 0x4,
         PROGRAM_TINTED = 10
     };
 
@@ -542,7 +558,7 @@ void func_L08_00D2F728(
 
                 for (unsigned int i = 0; drawn && !(part & hidden) && i < count; ++i) {
                     rac5_take_prepared_matrix(instances + i * INSTANCE_BYTES + INSTANCE_MATRIX);
-                    rac5_draw_mesh(GREF(gaddr, tag + TAG_DATA), GREF(uint16_t, tag) * 16u);
+                    draw_called_meshes(tag);
                 }
 
                 /* The packet's own words follow its command. */
