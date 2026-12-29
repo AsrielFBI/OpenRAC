@@ -242,8 +242,7 @@ void main() {
         {
             t.a *= tex_alpha_scale;
         }
-#if !defined(OPENRAC_EFFECT_FIXED) && !defined(OPENRAC_EFFECT_PAIR) \
-    && !defined(OPENRAC_UPSCALED_TEXTURE_COLOURS)
+#if !defined(OPENRAC_EFFECT_FIXED) && !defined(OPENRAC_EFFECT_PAIR) && !defined(OPENRAC_UPSCALED_TEXTURE_COLOURS)
         if (sharpen_alpha != 0) {
             // Worked out for every pixel, as its derivatives need the neighbours' too.
             float sharpened = sharpen_glyph(v_stq.xy / v_stq.z, t.a / 128.0) * 128.0;
