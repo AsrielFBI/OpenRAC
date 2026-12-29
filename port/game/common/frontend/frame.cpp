@@ -401,6 +401,25 @@ void keep_shaped_places(Kept& k, bool adjacent) {
     }
 }
 
+// Lets go of the effects, particles and sky sprites the game gave since the last tick.
+void forget_effects() {
+    g->effects.clear();
+    g->effect_images.clear();
+    g->particles.clear();
+    g->sky_sprites.clear();
+    // Kept until now: the views' cameras turned their particles.
+    g->view_states = {};
+}
+
+// Lets go of what the game gave for a tick that is not drawn.
+void forget_tick_parts() {
+    g->moby_cameras.clear();
+    g->world_hidden.clear();
+    g->sky_shell_mask = 0;
+    g->sky_shells_under_sprites = 0;
+    forget_effects();
+}
+
 // Keeps the world effects, the sky and the particles the game drew this tick, and
 // clears what was gathered.
 void keep_effects(std::span<const std::uint8_t> ram, const host::GameState& state) {
@@ -424,12 +443,7 @@ void keep_effects(std::span<const std::uint8_t> ram, const host::GameState& stat
     k.sky_shell_mask = std::exchange(g->sky_shell_mask, 0u);
     k.sky_shells_under_sprites = std::exchange(g->sky_shells_under_sprites, 0u);
 
-    g->effects.clear();
-    g->effect_images.clear();
-    g->particles.clear();
-    g->sky_sprites.clear();
-    // Kept until now: the views' cameras turned their particles.
-    g->view_states = {};
+    forget_effects();
 }
 
 // Reports what this tick drew: in the log (OPENRAC_FRAME_LOG) and to the debug overlay.
@@ -673,15 +687,7 @@ bool skip_tick(const TickRead& tick, const TickPackets& packets) {
         pacing.picture = {};
         g->skipped += catch_up ? 1 : 0;
         ++g->index;
-        g->moby_cameras.clear();
-        g->world_hidden.clear();
-        g->view_states = {};
-        g->effects.clear();
-        g->effect_images.clear();
-        g->particles.clear();
-        g->sky_sprites.clear();
-        g->sky_shell_mask = 0;
-        g->sky_shells_under_sprites = 0;
+        forget_tick_parts();
         return true;
     }
 
@@ -1100,6 +1106,8 @@ bool keep_undrawn() {
     // the ticks: a run of --frames N wrote a shot too few for each such tick, and its pictures ran
     // ahead of its sound (OPENRAC_AUDIO_TICKED).
     count_kept_frame();
+    // The effects of a tick that is not shown go with it: the next tick's picture is not theirs.
+    forget_tick_parts();
 
     return !run_over();
 }

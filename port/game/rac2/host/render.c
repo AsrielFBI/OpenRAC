@@ -40,22 +40,48 @@
 /* The matrix a sky shell is drawn with (func_002E3548 builds it). */
 #define SKY_MATRIX RAC2_ADDR(0x001B20F0u)
 
+/* g_mode_change_flag: the level's loop (RunLevelLoop) starts its display list over after this frame. */
+#define MODE_CHANGE RAC2_ADDR(0x001B1694u)
+
+/* Whether the frame being drawn never reaches the screen: the game throws its display list away. The
+ * scene that enters the ship ends so (update_playback_scene): it draws one more frame, with the
+ * camera's width set back, and the menu that opens next keeps the picture before it as its
+ * background. */
+static int tick_is_thrown_away(void) {
+    return GREF(int, OPENRAC_DATA(MODE_CHANGE)) != 0;
+}
+
+/* The game draws `layer` of the world, in a frame that reaches the screen. */
+static void draw_layer(unsigned layer) {
+    /* Without its layers the tick has no world, and the last picture stays. */
+    if (!tick_is_thrown_away()) {
+        openrac_game_draw(layer);
+    }
+}
+
+/* VU1_initChain: the game starts its display list over. What the port recorded for the list thrown
+ * away goes with it: the next list takes the same buffer, and the old one's clear came out in it. */
+void func_002FC1D8(void) {
+    func_002FC1D8__game();
+    openrac_frame_begin();
+}
+
 /* DrawTfrag: the world's first native pass after the sky, so the world goes to the frame recorder
  * here (Ratchet & Clank's TfragProc says why). */
 void func_002EF3B0(void) {
-    openrac_game_draw(OPENRAC_DRAW_TERRAIN);
+    draw_layer(OPENRAC_DRAW_TERRAIN);
     rac2_anchor();
     openrac_frame_world(OPENRAC_DRAW_TERRAIN);
 }
 
 /* The tie pass of DrawWorld. */
 void func_002F0EF8(void) {
-    openrac_game_draw(OPENRAC_DRAW_TIES);
+    draw_layer(OPENRAC_DRAW_TIES);
 }
 
 /* The shrub pass of DrawWorld. */
 void func_002E11C0(void) {
-    openrac_game_draw(OPENRAC_DRAW_SHRUBS);
+    draw_layer(OPENRAC_DRAW_SHRUBS);
 }
 
 /* SkyDrawShell(shell): the window draws the shell with the matrix the sky code built for it. The sky
@@ -63,6 +89,10 @@ void func_002E11C0(void) {
  * 0's end), draws no terrain, and the camera the game holds at the frame's end is another view's (the
  * cockpit screen's). */
 void func_002E3940(int shell) {
+    if (tick_is_thrown_away()) {
+        return;
+    }
+
     openrac_game_world_view();
     float m[16];
 
@@ -189,7 +219,7 @@ int func_002A4E68(gaddr a0, gaddr a1, int a2, int a3) {
         openrac_frame_world_mobys();
     }
 
-    openrac_game_draw(OPENRAC_DRAW_MOBYS);
+    draw_layer(OPENRAC_DRAW_MOBYS);
     openrac_frame_mobys(a0, a2);
 
     return 0;
