@@ -242,6 +242,14 @@ void MobyReader::blend(DrawnMoby& d) const {
         // A distance fade or mode bit 8 blends it with the fading alpha test.
         d.instance.blend = 3;
         d.instance.tint[3] = static_cast<float>(alpha) / 128.0f;
+    } else if (d.own_camera && g->render.profile->menu_glass(d.moby.class_id)) {
+        // A menu's glass: its byte ends at 0x40, half full, where the parts around it are whole. It
+        // fades in as fast as they do and stops at that half. The game colours its nearest faces
+        // twice (menu_glass), so what is behind shows through both layers: a quarter of it.
+        const float clear = 1.0f - static_cast<float>(std::min(alpha * 2, kMenuFadeEnd)) / 128.0f;
+
+        d.instance.blend = scene::kBlendDepthFirst;
+        d.instance.tint[3] = 1.0f - clear * clear;
     } else if (d.own_camera && alpha < kMenuFadeEnd) {
         // A menu's model (the vendor's item) fades in as one piece, in half the game's
         // time (render only: the game ramps the byte by 3 a tick, 43 ticks (measured), and

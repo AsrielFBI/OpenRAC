@@ -726,6 +726,9 @@ constexpr int kShipScene = 5;
 constexpr std::uint32_t kShipPaint = 0x0016C5B0;
 constexpr std::int32_t kShipPaints = 32;
 
+// The glass over his ship's cockpit, a part of its own (vendor_preview, func_L01_004BF980).
+constexpr int kShipGlassClass = 0x10E3;
+
 // Clank's skin: clank_texture_load (Veldin's 0x00425FE0) loads skin n over his picture, 0 his own
 // and 1 the secret agent's suit, which Holostar Studios and the cheats menu ask for, and keeps n at
 // 0x001D4BA0 (-1 before the first load), on both discs; the export writes both (extractor/port.py
@@ -1121,6 +1124,14 @@ public:
     // PatchTfragVertexLighting, func_002F0468, does): Going Commando's 968b9d4b0 and 4b309652b.
     [[nodiscard]] scene::PointLightRules point_light_rules() const override {
         return scene::PointLightRules::ByLuminance;
+    }
+
+    // The cockpit glass of his ship in Ship Upgrades: vendor_frame (func_L01_004BDF78) gives it half
+    // the alpha of the ship's other parts. Its mode has 0x2000, which MobyProc draws in two passes;
+    // the first is to lay depth alone (TEST 0x52001) but tests another register for the mode
+    // (NTSC level 3's 0x0042CA94), so it draws colour too, and the glass is coloured twice.
+    [[nodiscard]] bool menu_glass(int class_id) const override {
+        return class_id == kShipGlassClass;
     }
 
     // The gameplay subjects enhanced lighting gives its rim (Going Commando's 3741a2d76).

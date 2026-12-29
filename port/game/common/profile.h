@@ -416,6 +416,11 @@ public:
     // none by default.
     [[nodiscard]] virtual unsigned moby_whole_mode() const { return 0; }
 
+    // Returns whether a menu's model of this class is glass, which the menu holds at half the alpha
+    // of the parts around it and MobyProc colours twice (the cockpit of the ship in Ship Upgrades).
+    // It stays see-through; none by default.
+    [[nodiscard]] virtual bool menu_glass(int /*class_id*/) const { return false; }
+
     // Whether the frame shown is the display list the game sends each tick, rather than one of
     // two list buffers it alternates (shown_chain()).
     [[nodiscard]] virtual bool sends_display_list() const { return false; }

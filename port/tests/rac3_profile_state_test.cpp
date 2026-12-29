@@ -285,6 +285,14 @@ void test_the_ridden_turrets_guns_follow_the_wider_view() {
     g_fix = 1;
 }
 
+// The cockpit glass of the ship in Ship Upgrades is a menu's glass; the hull is not.
+void test_the_ships_cockpit_is_a_menus_glass() {
+    const auto& profile = host::game_profile("rac3-pal");
+
+    CHECK(profile.menu_glass(0x10E3));
+    CHECK(!profile.menu_glass(3412));
+}
+
 }  // namespace
 
 int main() {
@@ -295,6 +303,7 @@ int main() {
     test_a_moby_with_the_sign_bit_set_is_skipped();
     test_the_ship_is_drawn_with_the_loaded_hull();
     test_the_ridden_turrets_guns_follow_the_wider_view();
+    test_the_ships_cockpit_is_a_menus_glass();
 
     return openrac::test::result();
 }
