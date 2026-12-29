@@ -2036,7 +2036,7 @@ namespace {
 // settings windows, the panel and its marks, the menus, photo mode and the notifications.
 void draw_windows(const Shown& shown) {
     // Photo mode's look goes on the game's picture, under everything the port draws.
-    photo_mode_look(shown);
+    photo_mode_look(shown, vk::hdr_frame());
     begin_ui_frame(window_ui_scale(shown.window));
 #ifdef OPENRAC_VOICE
     voice_menu_tick();

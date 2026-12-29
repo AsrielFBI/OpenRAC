@@ -4095,7 +4095,7 @@ bool photo_mode_busy() {
            || g_motion.flash > 0.0f || !renderer::ui::photo_look::neutral(g_motion.look);
 }
 
-void photo_mode_look(const Shown& shown) {
+void photo_mode_look(const Shown& shown, bool float_colour) {
     // No picture to draw on.
     if (shown.box_width <= 0 || shown.box_height <= 0) {
         return;
@@ -4138,7 +4138,8 @@ void photo_mode_look(const Shown& shown) {
             shown.box_y,
             shown.box_width,
             shown.box_height,
-            g_motion.look
+            g_motion.look,
+            float_colour
         );
     });
 }

@@ -1216,7 +1216,7 @@ if(OPENRAC_PORT_WINDOW)
     early_lighting enhanced_rendering environment_selection foliage_gpu fsr3_frame fsr3_motion
     fur fur_detail fur_lighting fur_shell graph_immediate_work
     gtao gtao_depth gtao_horizon local_lights moby_energy_shader moby_obsidian_shader
-    moby_platinum_shader photo_dof gpu_draw
+    moby_platinum_shader photo_dof photo_look gpu_draw
     precise_depth probe_compression_gpu probe_depth_gpu probe_gpu probe_sphere_culling
     render_equivalence_support render_opt renderer_shader shader_error shadow_graph sun_shadow
     surface_normals texture_blocks_gl texture_filter tracy_vulkan vulkan_buffer

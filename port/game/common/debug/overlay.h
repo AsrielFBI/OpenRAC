@@ -97,8 +97,9 @@ bool photo_shoulders_set_speed(SDL_Gamepad* pad);
 // Once a frame: draws the bar, the grid or the hint, and takes the photo when asked.
 void photo_mode_frame(const Shown& shown);
 // Draws photo mode's look over the picture in the window (polaris/features/ui/photo_look.h), before the
-// overlay. Once photo mode is off it fades out, then draws nothing.
-void photo_mode_look(const Shown& shown);
+// overlay. Once photo mode is off it fades out, then draws nothing. `float_colour`: the window's
+// picture is in half floats (HDR).
+void photo_mode_look(const Shown& shown, bool float_colour);
 
 // Photo mode's last photo and gallery (debug/photo_gallery.cpp). taken: a photo was written to
 // `path`, its pixels `rgba` (top row first). event: true when the event was the gallery's (G

@@ -1162,6 +1162,10 @@ openrac_add_test(held_repeat SOURCES tests/held_repeat_test.cpp INCLUDES .)
 openrac_add_test(script_pause SOURCES tests/script_pause_test.cpp INCLUDES .)
 # Photo mode's Panorama projection (polaris/features/ui/photo_projection.h), pure arithmetic.
 openrac_add_test(photo_projection INCLUDES .)
+# Photo mode's look on a real context: light above white in an HDR frame, the cut in SDR.
+openrac_add_test(photo_look LIBS openrac_renderer_ui openrac_platform)
+set_tests_properties(photo_look PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
+  "OPENRAC_VULKAN_VALIDATION=1")
 # The strips that follow a free camera (frontend/camera_strips.cpp).
 openrac_add_test(camera_strips SOURCES tests/camera_strips_test.cpp
                  game/common/frontend/camera_strips.cpp game/common/frontend/photo_hide.cpp
