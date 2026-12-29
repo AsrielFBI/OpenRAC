@@ -913,9 +913,10 @@ int highest_level(std::string_view game) {
         return 74;
     }
 
-    // Up Your Arsenal's levels go to 53.
+    // Up Your Arsenal's levels go to 53 on PAL and to 55 on NTSC-U, which has two more split-screen
+    // maps.
     if (game == "rac3") {
-        return 53;
+        return 55;
     }
 
     // Going Commando's go to 30, the first game's to 18.
