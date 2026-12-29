@@ -46,10 +46,11 @@ const sameScope = (a: Scope, b: Scope) =>
 
 type Asked = Pick<Job, "scope" | "actionId">;
 
-const isPlay = (job: Asked) => PLAY_ACTIONS.includes(job.actionId);
+const isPlay = (job: Pick<Job, "actionId">) => PLAY_ACTIONS.includes(job.actionId);
 
 /** What starting a game runs: its mods put together (a second or two, in its own folder), then it. */
-const startsGame = (job: Asked) => isPlay(job) || job.actionId === "overrides-stack";
+export const startsGame = (job: Pick<Job, "actionId">) =>
+  isPlay(job) || job.actionId === "overrides-stack";
 
 /** The game a job works on ("rac3"), or null for one of the whole checkout. */
 function gameOf(job: Asked): string | null {
@@ -154,6 +155,13 @@ export class Queue {
   /** Jobs not finished: running and queued. */
   pending(): number {
     return this.jobs.filter((j) => j.state === "queued" || j.state === "running").length;
+  }
+
+  /** Those of them that set a game up: not a game's start, which needs no background service. */
+  pendingSetUp(): number {
+    return this.jobs.filter(
+      (j) => (j.state === "queued" || j.state === "running") && !startsGame(j),
+    ).length;
   }
 
   started(job: Job, id: number, command: string, now = Date.now()) {

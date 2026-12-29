@@ -21,6 +21,17 @@ describe("queue", () => {
     expect(q.next()).toBe(b);
   });
 
+  it("counts a game's start among the jobs, but not as set-up", () => {
+    const q = new Queue();
+
+    q.add(repo, "overrides-stack", "Put the mods together");
+    q.add(repo, "play", "Play");
+    expect(q.pending()).toBe(2);
+    expect(q.pendingSetUp()).toBe(0);
+    q.add(repo, "port-levels", "Get the levels");
+    expect(q.pendingSetUp()).toBe(1);
+  });
+
   it("keeps the folders a job wrote, for Open folder", () => {
     const q = new Queue();
     const a = q.add(repo, "editor-pack", "Pack");

@@ -228,7 +228,7 @@ function keepAliveInBackground() {
 
   $effect.root(() => {
     $effect(() => {
-      const status = backgroundStatus(runningJob(), pendingJobs(), app.discCopy);
+      const status = backgroundStatus(runningJob(), queue.pendingSetUp(), app.discCopy);
 
       clearTimeout(stopping);
       if (status) send(status);
