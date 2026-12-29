@@ -1025,7 +1025,9 @@ bool make_device(std::string& error) {
     ask_core_features(ask);
     query_versioned_features(ask);
     g->material_texture_capacity = material_texture_capacity();
-    g->bindless_supported = g->bindless_supported && g->material_texture_capacity >= 16;
+    g->bindless_supported =
+        g->bindless_supported && g->material_texture_capacity >= 16 && !g->quirks.no_material_pages;
+    log::info("vulkan: material pages: {}", yes_no(g->bindless_supported));
     ask_versioned_features(ask);
 
     // Only a device that shows a window needs a swapchain.

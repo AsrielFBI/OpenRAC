@@ -289,6 +289,9 @@ path has three parts:
 write, so the vertex stages leave it out there (`driver_quirks.h`,
 `no_clip_distance`). Samsung's Xclipse driver (Exynos 2200 and later)
 crashes and hangs in other apps. Neither GPU has been played on yet.
+Qualcomm's driver below Vulkan 1.3 drew a level in flat black and white on an
+Adreno 642L. The material pages are the likely cause, so there each mesh binds
+its own textures (`no_material_pages`). That is not checked on a phone yet.
 
 `--debug-dump` writes the renderer's numbers per frame (`vk_*`: draws,
 pipelines made, ring use, flushes, CPU time drawing, presenting and waiting).
