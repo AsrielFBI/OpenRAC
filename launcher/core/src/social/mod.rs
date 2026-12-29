@@ -19,7 +19,7 @@ use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use zeroize::Zeroize;
 
 use crate::online::OnlineGame;
-use crate::player::{hub::Hub, key_bytes, random, Device, Result};
+use crate::player::{hub::Hub, hub::STALE, key_bytes, random, Device, Result};
 use friends::{Person, PublicClan, Roster};
 use homes::Local;
 use profile::INVALID;
@@ -249,10 +249,26 @@ impl Session {
         self.file = file.to_owned();
     }
 
+    /// A request or an answer from another player can change the record between reading it and
+    /// writing to it. Such a change starts again from the new record.
     fn run(&mut self, hub: &Hub<'_>, d: &Device, file: &Path, req: &Request) -> Result<View> {
+        const TRIES: usize = 3;
+        let mut done = false;
+        for _ in 1..TRIES {
+            match self.attempt(hub, d, file, req, &mut done) {
+                Err(error) if error == STALE && !done => {}
+                result => return result,
+            }
+        }
+        self.attempt(hub, d, file, req, &mut done)
+    }
+
+    /// `done` tells whether the hub took the change, which must not be sent twice.
+    fn attempt(&mut self, hub: &Hub<'_>, d: &Device, file: &Path, req: &Request, done: &mut bool) -> Result<View> {
         let address = self.address.clone();
         let moved =
             if req.action == "move" { relocation::transfer(hub, d, file, &address, req)? } else { String::new() };
+        *done |= req.action == "move";
         let info = lookup(hub, &d.root)?;
         let path = homes::path(file, d, &info.hub);
         let mut local = Local::load(&path, d)?;
@@ -266,6 +282,9 @@ impl Session {
         } else {
             read(hub, d, if due { "poll" } else { "read" }, info.now)?
         };
+        if info.revision < roster.revision {
+            return Err(STALE.into());
+        }
         if info.revision != roster.revision
             || roster.revision < local.revision
             || roster.blob < local.blob
@@ -307,6 +326,7 @@ impl Session {
         }
         if action == "clear" {
             roster = write(hub, d, "clear", roster.revision + 1, "")?;
+            *done = true;
             local.reset(roster.blob)?;
             self.names.clear();
             history::clear(file, d, &mut local.lists, info.now)?;
@@ -346,7 +366,10 @@ impl Session {
                 self.follow(crate::multiplayer::normalize(&address)?, code, game);
             }
             "export" => output = local.export(),
-            "approve" => output = backup::approve(hub, d, req.value.trim())?,
+            "approve" => {
+                output = backup::approve(hub, d, req.value.trim())?;
+                *done = true;
+            }
             "indexer" => {
                 if req.value.trim().is_empty() {
                     local.indexer.clear();
@@ -370,11 +393,13 @@ impl Session {
                     String::new()
                 };
                 roster = write(hub, d, "backup", roster.revision + 1, &value)?;
+                *done = true;
                 has_backup = !value.is_empty();
             }
             _ => {
                 let value = friends::payload(hub, action, &req.value, &req.extra, info.now)?;
                 roster = write(hub, d, action, roster.revision + 1, &value)?;
+                *done = true;
             }
         }
         let devices = details::enrich(hub, d, &info, &mut roster, &mut local)?;
@@ -394,12 +419,18 @@ impl Session {
                 let ciphertext = local.encrypted(&d.root, roster.revision + 1)?;
                 let updated = std::mem::replace(&mut local.lists, previous);
                 local.save(&path, d)?;
-                local.lists = updated;
-                let reply = write(hub, d, "blob", roster.revision + 1, &ciphertext)?;
-                roster.revision = reply.revision;
-                roster.blob = reply.blob;
-                roster.hash = reply.hash;
-                local.blob = roster.blob;
+                match write(hub, d, "blob", roster.revision + 1, &ciphertext) {
+                    Ok(reply) => {
+                        local.lists = updated;
+                        roster.revision = reply.revision;
+                        roster.blob = reply.blob;
+                        roster.hash = reply.hash;
+                        local.blob = roster.blob;
+                    }
+                    // The change itself is made. The next read sends the lists.
+                    Err(error) if error == STALE && *done => {}
+                    Err(error) => return Err(error),
+                }
             }
         }
         local.revision = roster.revision;

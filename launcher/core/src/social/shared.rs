@@ -140,7 +140,7 @@ impl Shared {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::player::hub::with_peer;
+    use crate::player::hub::{with_peer, STALE};
     use crate::social::{profile, Roster, FOLLOW};
 
     /// A session whose copy was read from the hub `age` seconds ago.
@@ -275,6 +275,63 @@ mod tests {
         with_peer(Box::new(hub(&d)), || old.renew(&d));
         assert!(old.session.lock().unwrap().game(&d, "clanInbox").unwrap().ends_with(&hex::encode("Rangers")));
         assert!(!old.stale());
+    }
+
+    /// Accepts a request at a hub whose record moves on by itself. `moves` are the numbers of the
+    /// asks before which it does. Returns the result and the changes the hub took.
+    fn accept_while_it_moves(moves: &[u32]) -> (Result<View>, Vec<String>) {
+        let dir = tempfile::tempdir().unwrap();
+        let d = Device::new("01".repeat(32)).unwrap();
+        let (root, moves) = (d.root.clone(), moves.to_vec());
+        let mut answer = hub(&d);
+        let (mut asks, mut revision) = (0, 0);
+        let taken = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let log = taken.clone();
+        let peer = move |request: &str| {
+            asks += 1;
+            revision += u64::from(moves.contains(&asks));
+            let mut reply: serde_json::Value = serde_json::from_str(&answer(request)?).unwrap();
+            if let Some(record) = request.strip_prefix("home:").filter(|r| !r.starts_with("lookup")) {
+                let (op, version, _) = profile::verify(record, &root)?;
+                if op != "poll" && op != "read" {
+                    if version != revision + 1 {
+                        return Err(STALE.into());
+                    }
+                    revision = version;
+                    log.borrow_mut().push(op.to_owned());
+                }
+            }
+            reply["revision"] = revision.into();
+            Ok(reply.to_string())
+        };
+        let mut request = Request::poll();
+        request.action = "accept".into();
+        request.value = "ab".repeat(32);
+        let file = dir.path().join("player.key");
+        let mut result = Err(String::new());
+        crate::saves::with_data_home(dir.path(), || {
+            with_peer(Box::new(peer), || {
+                result = Shared::default().run(&Hub::new("hub", 7177), &d, &file, &request);
+            });
+        });
+        (result, taken.take())
+    }
+
+    #[test]
+    fn an_accept_survives_a_change_by_somebody_else() {
+        // Asks: lookup, poll, profile, accept. Then the lists.
+        for moves in [&[][..], &[2], &[3], &[4], &[2, 5]] {
+            let (result, taken) = accept_while_it_moves(moves);
+            assert!(result.is_ok(), "{moves:?}: {:?}", result.err());
+            assert_eq!(taken.iter().filter(|op| *op == "accept").count(), 1, "{moves:?}: {taken:?}");
+        }
+    }
+
+    #[test]
+    fn an_accept_gives_up_on_a_record_that_never_rests() {
+        let (result, taken) = accept_while_it_moves(&(1..60).collect::<Vec<_>>());
+        assert_eq!(result.err().as_deref(), Some(STALE));
+        assert!(!taken.contains(&"accept".to_owned()));
     }
 
     #[test]

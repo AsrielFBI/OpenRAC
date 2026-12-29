@@ -266,6 +266,9 @@ fn exchange(stream: &mut (impl Read + Write), request: &str, password: &str) -> 
     Ok(std::str::from_utf8(&answer[4..]).map_err(|_| INVALID)?.to_owned())
 }
 
+/// The hub has a newer record than the one a change was made from. Nothing was changed.
+pub(crate) const STALE: &str = "Another device changed your account. Refresh and try again.";
+
 fn interpret(request: &str, code: String) -> Result<String> {
     match code.as_str() {
         "quota" => Err("That list is full, or an invitation is already pending. Wait before sending more.".into()),
@@ -279,7 +282,7 @@ fn interpret(request: &str, code: String) -> Result<String> {
         }
         "password" => Err("Check the name, including capitals, and password.".into()),
         "expired" if request.starts_with("web:") => Err("That code expired. Get a new one on the website.".into()),
-        "stale" => Err("Another device changed your account. Refresh and try again.".into()),
+        "stale" => Err(STALE.into()),
         "owner" | "linked" => Err("This device can't make that change.".into()),
         "depth" => Err("Link from an earlier device or use your recovery words.".into()),
         "expired" => Err("Make a new code on the device you're linking.".into()),
