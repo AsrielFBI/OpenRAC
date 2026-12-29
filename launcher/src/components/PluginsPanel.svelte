@@ -720,6 +720,7 @@
               class="switch"
               aria-label={T.useAria(entry.name)}
               checked={entry.enabled}
+              disabled={!entry.enabled && entry.blocked !== ""}
               onchange={(e) => void setEnhanced(e.currentTarget.checked)}
             />
             <button
@@ -732,12 +733,19 @@
             >
               <span class="words">
                 <span class="name">{entry.name}</span>
-                <span class="desc">{entry.description}</span>
+                <span class="desc">
+                  {entry.blocked ? T.cannotSwitchOn(entry.blocked) : entry.description}
+                </span>
               </span>
               <span class={`badge ${badge.tone}`} title={badge.hint}>
                 <span class="dot"></span>{badge.text}
               </span>
-              <span class="go">{T.PANEL.settings}<Icon name="next" size={16} /></span>
+              <span class="go">
+                {hasSettings(entry) ? T.PANEL.settings : T.PANEL.details}<Icon
+                  name="next"
+                  size={16}
+                />
+              </span>
             </button>
           </li>
         </ul>

@@ -86,7 +86,7 @@ import {
   mockControlsSet,
   mockControlsView,
 } from "./mockControls";
-import { mockEnhanced } from "./mockEnhanced";
+import { mockEnhanced, mockEnhancedNotReady } from "./mockEnhanced";
 import { mockFilePlaces, mockResetShortcuts, mockSetShortcut, mockShortcuts } from "./mockFiles";
 import {
   mockApply,
@@ -4246,6 +4246,7 @@ export async function mockCall(
     case "enhanced_set_enabled":
     case "enhanced_set_setting":
     case "enhanced_delete_bakes": {
+      if (args.game === "rac3") return delay(mockEnhancedNotReady);
       if (args.game !== "rac1") return delay(null);
 
       if (command === "enhanced_delete_bakes") {

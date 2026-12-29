@@ -215,7 +215,9 @@ row by its grip, or use its menu (for a pad).
 **Enhanced graphics** (experimental) is built in. It is the first row of
 Gameplay mods for Ratchet & Clank (PAL and NTSC-U) and Going Commando
 (NTSC-U, with developer tools on, as its Play is) and adds bounced light,
-modern sun and Ratchet shadows, and ambient occlusion. Its page has:
+modern sun and Ratchet shadows, and ambient occlusion. It is not ready for Up
+Your Arsenal: its row there is greyed and says why, and Play starts the game
+without it. Its page has:
 
 - the main switch;
 - Probe lighting, Modern shadows, and Ambient occlusion with its quality;

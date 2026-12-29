@@ -754,8 +754,10 @@ impl Action {
         // The Mods tab's Enhanced graphics (enhanced.rs): with `enhanced_rendering = 1` in the
         // version's settings file the game takes the probe bakes made from the player's levels. Off,
         // nothing is added. On Android too. It needs Vulkan, so an OpenGL pick gives way to it.
-        // Online play refuses it as it refuses mods, so an online session starts without it.
-        if online {
+        // Online play refuses it as it refuses mods, so an online session starts without it, and so
+        // does a game it is not ready for.
+        let game = ctx.version.map(|v| v.game.as_str()).unwrap_or_default();
+        if online || (self.kind == Kind::Play && crate::enhanced::not_ready(game).is_some()) {
             env.push(("OPENRAC_ENHANCED".to_string(), "0".to_string()));
         } else if self.kind == Kind::Play {
             if let (Some(v), Ok(data)) = (ctx.version, fill("{data}")) {
@@ -1558,6 +1560,18 @@ mod tests {
         let plan = stock.plan(&Context { option: Some("online"), ..ctx(&installed) }).unwrap();
         assert!(plan.env.contains(&("OPENRAC_ENHANCED".to_string(), "0".to_string())), "{:?}", plan.env);
         assert!(!plan.args.iter().any(|a| a == "--probes"), "{:?}", plan.args);
+        // So does a game it is not ready for.
+        let mut uya = version.clone();
+        uya.game = "rac3".into();
+        let file3 = crate::differences::settings_file(&crate::saves::data_home(), "rac3", "pal");
+        std::fs::create_dir_all(file3.parent().unwrap()).unwrap();
+        std::fs::write(&file3, format!("{} = 1\n", crate::enhanced::SWITCH)).unwrap();
+        for platform in [Platform::Linux, Platform::Android] {
+            let plan = play.plan(&Context { version: Some(&uya), platform, ..ctx(&installed) }).unwrap();
+            assert!(plan.env.contains(&("OPENRAC_ENHANCED".to_string(), "0".to_string())), "{:?}", plan.env);
+            assert!(!plan.args.iter().any(|a| a == "--probes"), "{:?}", plan.args);
+        }
+        std::fs::remove_file(&file3).unwrap();
         // It needs Vulkan: an OpenGL pick gives way to it.
         assert_eq!(on(Platform::Windows), None);
         assert_eq!(on(Platform::Android).as_deref(), Some("vulkan"));

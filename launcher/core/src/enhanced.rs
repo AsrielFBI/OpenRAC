@@ -52,6 +52,12 @@ pub fn supported(game: &str, version: &str) -> bool {
         || (matches!(game, "rac3" | "rac4") && matches!(version, "pal" | "ntsc"))
 }
 
+/// Why a game's entry cannot be switched on yet, or None when it can. Its row stays, greyed, and
+/// Play starts the game without enhanced rendering, whatever its settings file says.
+pub fn not_ready(game: &str) -> Option<&'static str> {
+    (game == "rac3").then_some("it is not ready for Up Your Arsenal yet")
+}
+
 /// Where a version's probe bakes are kept: `<data>/probes/<version>`.
 pub fn probes_dir(data: &Path, version: &str) -> PathBuf {
     data.join("probes").join(version)
@@ -247,12 +253,17 @@ pub struct EnhancedView {
     pub bake: BakeStatus,
 }
 
-/// The entry for `game`/`version`, its values from the version's settings file in `data_home`.
-pub fn view(data_home: &Path, game: &str, version: &str, bake: BakeStatus) -> EnhancedView {
+/// The entry for `game`/`version`, its values from the version's settings file in `data_home`. A
+/// game it is not ready for gets it off, with why, no settings and no way to bake.
+pub fn view(data_home: &Path, game: &str, version: &str, mut bake: BakeStatus) -> EnhancedView {
+    let blocked = not_ready(game);
     let text = std::fs::read_to_string(settings_file(data_home, game, version)).unwrap_or_default();
-    let enabled = read_switch(&text, SWITCH).unwrap_or(false);
+    let enabled = blocked.is_none() && read_switch(&text, SWITCH).unwrap_or(false);
+    // Bakes made before stay counted, so that they can be deleted.
+    bake.available &= blocked.is_none();
     let settings = settings()
         .into_iter()
+        .filter(|_| blocked.is_none())
         .map(|spec| {
             let value = read_setting(&text, &spec);
             SettingView { spec, value, conflicts: Vec::new() }
@@ -271,7 +282,7 @@ pub fn view(data_home: &Path, game: &str, version: &str, bake: BakeStatus) -> En
             enabled,
             state: if enabled { "ready" } else { "off" }.into(),
             reason: String::new(),
-            blocked: String::new(),
+            blocked: blocked.unwrap_or_default().into(),
             settings,
             presets: Vec::new(),
             hooks: Vec::new(),
@@ -287,8 +298,11 @@ pub fn view(data_home: &Path, game: &str, version: &str, bake: BakeStatus) -> En
     }
 }
 
-/// Switches enhanced rendering on or off for the version.
+/// Switches enhanced rendering on or off for the version. On is refused where it is not ready.
 pub fn set_enabled(data_home: &Path, game: &str, version: &str, on: bool) -> Result<(), String> {
+    if let Some(why) = not_ready(game).filter(|_| on) {
+        return Err(format!("Enhanced graphics cannot be switched on: {why}"));
+    }
     let file = settings_file(data_home, game, version);
     let text = std::fs::read_to_string(&file).unwrap_or_default();
     write_settings(&file, &with_value(&text, SWITCH, if on { "1" } else { "0" }))
@@ -544,6 +558,29 @@ mod tests {
         set_enabled(&home, "rac2", "ntsc", true).unwrap();
         assert!(view(&home, "rac2", "ntsc", BakeStatus::default()).entry.enabled);
         assert!(!view(&home, "rac1", "ntsc", BakeStatus::default()).entry.enabled);
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn a_game_it_is_not_ready_for_has_it_off_with_why() {
+        let home = temp("not-ready");
+        let made = || BakeStatus { available: true, levels: 3, ready: 2, ..BakeStatus::default() };
+        for version in ["pal", "ntsc"] {
+            // Switched on by an older launcher: it shows off all the same.
+            let file = settings_file(&home, "rac3", version);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(&file, "enhanced_rendering = 1\n").unwrap();
+            let v = view(&home, "rac3", version, made());
+            assert!(!v.entry.enabled && v.entry.settings.is_empty());
+            assert_eq!(v.entry.blocked, "it is not ready for Up Your Arsenal yet");
+            assert_eq!((v.bake.available, v.bake.ready), (false, 2));
+            assert!(set_enabled(&home, "rac3", version, true).is_err());
+            set_enabled(&home, "rac3", version, false).unwrap();
+        }
+        for game in ["rac1", "rac2", "rac4"] {
+            let v = view(&home, game, "pal", made());
+            assert!(v.entry.blocked.is_empty() && v.bake.available && !v.entry.settings.is_empty(), "{game}");
+        }
         let _ = std::fs::remove_dir_all(&home);
     }
 

@@ -94,6 +94,11 @@
     builtIn?.job ? readProgress(builtIn.job.actionId, builtIn.job.lines) : null,
   );
 
+  /** The levels with something of a lighting bake on disk: finished, part way or failed. */
+  const bakesMade = $derived(
+    builtIn ? builtIn.bake.ready + builtIn.bake.partial + builtIn.bake.failed : 0,
+  );
+
   // ---- Saving as the player goes ----
 
   /** What the saver holds and does, copied on each of its changes so the page draws them. */
@@ -441,7 +446,8 @@
     </section>
   {/if}
 
-  {#if builtIn}
+  <!-- Not ready for this game (blocked): only what was prepared before, to delete it. -->
+  {#if builtIn && (!mod.blocked || bakesMade > 0)}
     {const bake = $derived(builtIn.bake)}
     {const job = $derived(builtIn.job)}
     <section class="panel bake" aria-labelledby={`${mod.id}-bake`}>
@@ -452,7 +458,7 @@
             {phaseLabel(job)}{bakeProgress?.percent != null
               ? `, ${Math.round(bakeProgress.percent)} %${bakeProgress.left ? `, ${bakeProgress.left}` : ""}`
               : "…"}
-          {:else if !bake.available}
+          {:else if !bake.available && !mod.blocked}
             {bake.noBakerHere
               ? T.ENHANCED.noBakerHere
               : bake.levels === 0
@@ -477,11 +483,11 @@
             {#if bakeProgress?.percent != null}<i style:width={`${bakeProgress.percent}%`}
               ></i>{:else}<i class="moving"></i>{/if}
           </div>
-        {:else if bake.ready < bake.levels && !bake.noBakerHere}
+        {:else if bake.ready < bake.levels && !bake.noBakerHere && !mod.blocked}
           <p class="dim small-print">{T.ENHANCED.fallback}</p>
         {/if}
       </div>
-      {#if !job && (bake.available || bake.ready + bake.partial + bake.failed > 0)}
+      {#if !job && (bake.available || bakesMade > 0)}
         <div class="bake-actions">
           {#if bake.available}
             <button class={{ ghost: bake.ready >= bake.levels }} onclick={builtIn.onbake}>
@@ -492,7 +498,7 @@
                   : T.ENHANCED.prepare}
             </button>
           {/if}
-          {#if bake.ready + bake.partial + bake.failed > 0}
+          {#if bakesMade > 0}
             <!-- Under the main one, plainer: it takes away what took a while to make. -->
             <button
               class="ghost small danger"
@@ -612,7 +618,7 @@
         </section>
       {/if}
     {/each}
-  {:else}
+  {:else if !mod.blocked}
     <p class="none">{mod.tool ? T.MOD_PAGE.toolSettings : T.MOD_PAGE.noSettings}</p>
   {/if}
 </div>
