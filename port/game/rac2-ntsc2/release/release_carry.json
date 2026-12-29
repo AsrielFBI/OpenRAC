@@ -7,11 +7,11 @@
   "function: found": 28,
   "function: near": 73,
   "function: not found": 3,
-  "function: same": 880,
+  "function: same": 886,
   "global: aligned": 6,
-  "global: between": 18,
-  "global: exact": 119,
-  "global: the release's build": 144
+  "global: between": 8,
+  "global: exact": 120,
+  "global: the release's build": 155
  },
  "functions": {
   "func_001158F8": [
@@ -631,11 +631,6 @@
    "between",
    "host C 0x00152C68"
   ],
-  "boot:002652B0": [
-   "00265270",
-   "between",
-   "RAC2_K HELP_8"
-  ],
   "ref_L00_00290B48_00": [
    "00356D07",
    "its value plus what the C adds",
@@ -644,7 +639,7 @@
  },
  "level_hooks": {
   "carried": 31,
-  "count": 47,
+  "count": 44,
   "from": "0026F718",
   "to": "0026F818"
  },

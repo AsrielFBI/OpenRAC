@@ -24,7 +24,7 @@
  *   - it gives a reward (a save id, +0xB2, and +0xB1's 0x80 clear: SetDeathBits gives nothing
  *     otherwise, so a copy would drop nothing either).
  *
- * The level's file is read as LoadLevelData returns (it decompressed it at g_level_load_context
+ * The level's file is read as LoadLevelData returns (it decompressed it at g_level_memory_l00
  * +0x0C; the wrap below): what follows in the load reuses that memory on some levels (Tabora's).
  * Its pvar table (section 0x5C) has each block's address in the level's heap by then: a placed
  * moby's pvars are the block its record names. The scan holds only when that holds for each placed
@@ -66,7 +66,7 @@
  * side, 0.6 units away (a guard walled in on a ledge). The
  * turn around the original follows the copy's index, so each copy of one moby finds its own spot.
  *
- * Moving platforms. A moby that carries what stands on it (moby_get_private_value_2,
+ * Moving platforms. A moby that carries what stands on it (moby_get_ride,
  * func_002AD0B0: flag 0x20 of its +0x34 and the third word of its pvars, the motion that
  * moby_transform_point_and_rotation_by_parent, func_002AD0E0, moves a rider by) is no floor for a
  * copy: an enemy standing on one (the ground under it found as Siberius's riders look for their
@@ -93,7 +93,7 @@
 
 /* ---- The game's data ---- */
 
-/* g_level_load_context (D_L00_001BF140): +0x0C the gameplay file LoadLevelData read. */
+/* g_level_memory_l00 (D_L00_001BF140): +0x0C the gameplay file LoadLevelData read. */
 #define LOAD_CONTEXT OPENRAC_LDATA(0, RAC2_LADDR(00, 0x001BF140u))
 #define CONTEXT_FILE 0x0Cu
 
@@ -137,9 +137,9 @@
 #define SLOT_PVARS 0x80u
 
 /* SetDeathBits's marks for a save id: its kill count, 3 bits a nibble by id in the map's 1024 bytes
- * (g_moby_nibble_table, D_0019B4A8, by g_current_map_index, the save block's first word), and its
- * byte in the collection table and its checkpoint copy (g_bolt_collection_table, D_00210D40, and
- * g_bolt_collection_checkpoint, D_002119B0, each +0x464 by id). */
+ * (g_moby_kill_counts, D_0019B4A8, by g_current_map_index, the save block's first word), and its
+ * byte in the collection table and its checkpoint copy (g_level_state, D_00210D40, and
+ * g_level_checkpoint, D_002119B0, each +0x464 by id). */
 #define NIBBLES RAC2_ADDR(0x0019B4A8u)
 #define NIBBLE_MAP_BYTES 0x400u
 #define COLLECTED OPENRAC_DATA(RAC2_ADDR(0x00210D40u))
@@ -165,7 +165,7 @@
 #define PLACED_MAX 4096
 /* The pointers into blocks the scan keeps. */
 #define INNER_MAX 8192
-/* g_frame_l00_counter (D_L00_001B19C8): the level loop's ticks, which LoadLevelArchiveResources
+/* g_level_frame_count_l00 (D_L00_001B19C8): the level loop's ticks, which LoadLevelArchiveResources
  * counts from; a scan that found the file gone is tried again a tick later at most. */
 #define TICKS OPENRAC_LDATA(0, RAC2_LADDR(00, 0x001B19C8u))
 
@@ -1190,7 +1190,7 @@ static int blocked(const float a[3], const float b[3], gaddr ignore) {
 }
 
 /* A moby that carries what stands on it (the header's moving platforms): flag 0x20 of its +0x34
- * and a motion record, its pvars' third word (moby_get_private_value_2, func_002AD0B0). */
+ * and a motion record, its pvars' third word (moby_get_ride, func_002AD0B0). */
 #define MOBY_FLAGS 0x34u
 #define FLAG_CARRIES 0x20u
 #define CARRIER_MOTION 0x08u

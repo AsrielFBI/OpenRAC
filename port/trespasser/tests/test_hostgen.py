@@ -3622,6 +3622,50 @@ class SupersededDeclarations(unittest.TestCase):
             self.assertEqual((root / "include/h.h").read_text(), "\n")
 
 
+    def test_every_header_that_declares_the_function_takes_the_prototype(self):
+        # rac2's part_alloc is in structs/particle.h and game/particles.h, and most units include both.
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            (root / "include/game").mkdir(parents=True)
+            (root / "include/h.h").write_text("extern Part *f(int type);\n")
+            (root / "include/game/p.h").write_text("int g(void);\nextern struct Part *f(int type);\nint x = f(1);\n")
+            text = '#include "include/h.h"\nchar *f(int a0)\n{\n}\n'
+            err = ("a.c:2:7: error: conflicting types for 'f'\n"
+                   "include/h.h:1:14: note: previous declaration is here\n")
+            self.assertEqual(len(clangast.drop_superseded_declarations(root, "a.c", text, err)), 2)
+            self.assertEqual((root / "include/h.h").read_text(), "char *f(int a0);\n")
+            self.assertEqual((root / "include/game/p.h").read_text(), "int g(void);\nchar *f(int a0);\nint x = f(1);\n")
+
+    def test_a_struct_of_the_definition_is_declared_before_the_prototype(self):
+        # rac2's set_moby_color: its candidate takes a struct of its own.
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            (root / "include").mkdir()
+            (root / "include/h.h").write_text("extern void f(void *);\n")
+            text = '#include "include/h.h"\nstruct S { int a; };\nvoid f(struct S *p)\n{\n}\n'
+            err = ("a.c:3:6: error: conflicting types for 'f'\n"
+                   "include/h.h:1:13: note: previous declaration is here\n")
+            clangast.drop_superseded_declarations(root, "a.c", text, err)
+            self.assertEqual((root / "include/h.h").read_text(), "struct S; void f(struct S *p);\n")
+
+
+class WrittenCasts(unittest.TestCase):
+    def fixed(self, line, col):
+        err = f"a.c:1:{col}: error: assignment to cast is illegal, lvalue casts are not supported\n"
+        return clangast.fix_from_diagnostics(line, err, "a.c")[0]
+
+    def test_a_cast_that_is_written_to_is_a_store_of_its_type(self):
+        self.assertEqual(self.fixed("    ((s8)moby->seq) = animation;", 6), "    ((*(s8 *)&moby->seq)) = animation;")
+        self.assertEqual(self.fixed("    (s32)D_001BAF80.flags |= 0x80000000;", 5),
+                         "    (*(s32 *)&D_001BAF80.flags) |= 0x80000000;")
+        self.assertEqual(self.fixed("    ((unsigned short)D_00189E20.air_frames)++;", 6),
+                         "    ((*(unsigned short *)&D_00189E20.air_frames))++;")
+        self.assertEqual(self.fixed("((u8 *)q->rows[n[1]].p) = 0;", 2), "((*(u8 **)&q->rows[n[1]].p)) = 0;")
+
+    def test_a_cast_of_an_expression_is_left_alone(self):
+        self.assertEqual(self.fixed("((s8)(a + b)) = c;", 2), "((s8)(a + b)) = c;")
+
+
 class CandidateStatics(unittest.TestCase):
     def test_two_candidates_keep_their_own_static_helpers(self):
         from translator.csource import prep
@@ -4091,7 +4135,7 @@ class Places(unittest.TestCase):
 
     @unittest.skipUnless(have_compiler(), "needs Clang on a POSIX host")
     def test_a_level_function_takes_its_levels_place_of_a_global_by_another_name(self):
-        # PAL's func_L00_00329930 is v1.01's func_002B1C20, whose C reads g_ground_check_inhibit
+        # PAL's func_L00_00329930 is v1.01's func_002B1C20, whose C reads g_spherical_world
         # as ref_L00_00327858_02, the executable's 0x001A8D50: level 0's build put that datum at
         # 0x001A9070. Level 0's 0x001A8D50 is text.
         with tempfile.TemporaryDirectory() as tmp:
@@ -6200,6 +6244,15 @@ class Preparation(unittest.TestCase):
                       '#define D_001CBEA0 ((int *)((char *)D_001CBE40 + 0x60))\n'
                       'int f(int i) { return D_001CBEA0[i]; }\n'
                       '#define is_point_inside_clip_volume ((int (*)(void *, int))func_00215570)\n', out)
+
+    def test_a_readable_name_defined_again_over_something_else_takes_its_address_name(self):
+        # rac2's update_bolt_purchase_moby.c: no #undef, and the last definition is the one that holds.
+        out = prep.unalias("#define high_flag D_L17_001A7C88[7]\nint f(void) { return high_flag; }\n",
+                           {"high_flag": "D_L17_001A7C8F"})
+        self.assertEqual(out, "#define D_L17_001A7C8F D_L17_001A7C88[7]\nint f(void) { return D_L17_001A7C8F; }\n")
+        out = prep.unalias("#define stick hero.stick_y\nfloat f(void) { return stick; }\n",
+                           {"stick": "D_0018BE54", "hero": "D_00189EA0"})
+        self.assertEqual(out, "#define D_0018BE54 D_00189EA0.stick_y\nfloat f(void) { return D_0018BE54; }\n")
 
     def test_carried_names_become_the_address_names_of_their_values(self):
         # Going Commando keeps rac1-decomp's names (rac1's addresses) for what it has not named;
@@ -8453,6 +8506,20 @@ class CandidateNames(unittest.TestCase):
         from translator.csource import prep
         text = prep.own_declarations("extern int D_00123456;\nextern int D_00123456 __attribute__((sda));\n", "_hc1")
         self.assertIn('D_00123456_hc1 __asm__("D_00123456") __attribute__((sda));', text)
+
+
+class HeadersSayTheUnitsNames(unittest.TestCase):
+    """A header's prototype follows a function that a release gives one file another name for."""
+    OWN, ALIASES = {"fade": "func_L00_00381328"}, {"fade": "func_V1_L00_0037E5F0"}
+
+    def test_the_prototype_takes_the_files_name(self):
+        text = '#include "game.h"\nvoid f(void) {\n    func_L00_00381328(1.0f);\n}\n'
+        self.assertEqual(prep.headers_say_the_units_names(text, self.OWN, self.ALIASES),
+                         "#define func_V1_L00_0037E5F0 func_L00_00381328\n" + text)
+
+    def test_a_declaration_of_its_own_stays(self):
+        text = "extern float func_L00_00381328(float);\nvoid f(void) {\n    func_L00_00381328(1.0f);\n}\n"
+        self.assertEqual(prep.headers_say_the_units_names(text, self.OWN, self.ALIASES), text)
 
 
 class LevelNames(unittest.TestCase):

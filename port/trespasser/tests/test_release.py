@@ -301,6 +301,36 @@ class Building(unittest.TestCase):
             self.assertEqual(names["func_00200030"], "FUN_002000B0")
             self.assertIn("func_00200030", parts["absent"])
 
+    def test_a_name_only_the_port_states(self):
+        # libraries.tsv has func_00132A10 (snd_PlaySoundVolPanPMPB_CB) by its address; the catalogue's
+        # row there is func_001329F0, and no C says the address any more.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            boot = "# name\taddress\tsize\n"
+            levels = "# name\tkind\tsize\tfingerprint\tlevels\tplaces\n"
+            self.write(root, {
+                "config/boot/functions.tsv": boot + "func_001329F0\t00132A10\t72\n",
+                "config/levels/functions.tsv": levels + "func_L01_002B0000\tshared\t8\tx\t2\t00:002C0000,01:002B0000\n",
+                "config/pal/boot/functions.tsv": boot + "func_001329F0\t00132A70\t72\n",
+                "config/pal/levels/functions.tsv": levels + "func_L01_002B0000\tshared\t8\tx\t2\t00:002C0100,01:002B0080\n",
+                "build/boot/placed.json": {"values": {}},
+                "build/pal/boot/placed.json": {"functions": {"func_001329F0": [0x00132A70, 72]}, "values": {}},
+                "src/game/a.c": "void func_001329F0(void) {}\n",
+            })
+            port = frozenset(["func_00132A10", "func_L00_002C0000", "func_00140000", "func_PAL_00150000"])
+            names = release.build_rac2(root, "pal", None, Counter(), port=port)["names"]
+            self.assertEqual(names["func_00132A10"], "func_00132A70")
+            self.assertEqual(names["func_L00_002C0000"], "func_L00_002C0100")
+            # What the release has no address for is left alone, not marked as one it lacks.
+            self.assertNotIn("func_00140000", names)
+            self.assertNotIn("func_PAL_00150000", names)
+
+    def test_one_address_a_file_has_under_two_names(self):
+        r = release.Release({"names": {"D_001A79F0": "D_001A7A78", "D_PAL_001A7A78": "D_001A7A78", "D_001A7A00": "D_001A7A88"}})
+        text = "extern int g_map[];\nextern int g_level;\nextern int D_001A7A00;\n"
+        self.assertEqual(release.twin_data(text, {"g_map": "D_001A79F0", "g_level": "D_PAL_001A7A78"}, r),
+                         {"D_PAL_001A7A78": "F00000001_D_001A7A78", "g_level": "F00000001_D_001A7A78"})
+
 
 class Hooks(unittest.TestCase):
     """pair_stubs: the level hooks by the calls that reach them, not by their order."""

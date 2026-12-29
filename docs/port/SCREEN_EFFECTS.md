@@ -228,7 +228,7 @@ Going Commando (NTSC-U, hidden runs on box1, gdb call counts and `OPENRAC_UI_LOG
 wrappers do not run on the screens one expects. `func_00285030` was called 0 times in the Ship Shack
 vendor (level 24: monitor, Triangle; its pages are not the pause panels, `menu_draw_pause_panels`
 `func_002CBC58` 0 calls), in the seven pause pages (level 4: Weapons, Gadgets, Quick Select, Items,
-Help, Options, Special; `func_002CBC58` ran 448 times and `menu_panel_draw` 315, but the page's panel
+Help, Options, Special; `func_002CBC58` ran 448 times and `menu_picture_draw` 315, but the page's panel
 has flags 9 and is drawn directly, never through `func_00280510`) and in space flight (level 5:
 `gfx_render_object_preview_to_texture` ran 398 times with no object, so `func_0027B9C0` never did).
 `func_00284EA8` is a general draw-list header (1,500 or more calls a run) that closes nothing then.
@@ -245,7 +245,7 @@ PAL, read from each program) and `DoGifPaging` (`func_0027C660`). RenderFrame's 
 over) right after its last DoGifPaging and then the clear colour, the black fade and the white flash. A call
 whose list is exactly { that ALPHA write at the end of the last paging, the RGBAQ write, the DMA call of the
 packet read above } is recorded as a whole-picture source-over fill (`OPENRAC_UI_LOG`:
-`screen_fade: tint`). A second shape is proved from the list itself: `gfx_write_clear_color_packets` (`func_0027B7E0`) right
+`screen_fade: tint`). A second shape is proved from the list itself: `ResetGsRegisters` (`func_0027B7E0`) right
 before the RGBAQ write (calls of `g_gfx_clear_color_packet`, whose ALPHA_1 is 0x44 and TEST/PRIM are the packet's own,
 and of `g_gs_draw_env_regs`: FBMSK 0, ZBUF 24-bit written; the same bytes in all three programs, and register 0x3D).
 That is the pause dimming and the splash fade; there the sprites' depth (0, ALWAYS, written) is recorded as a
@@ -259,7 +259,7 @@ The sprites' depth write (Z 0) is not kept: nothing in the list reads it after t
 two bars are recorded as 2D quads that are not blended and draw with the state the list has
 set (docs/port/RAC1_COVERS.md, "The letterbox binding").
 
-`gfx_append_draw_list_buffer_tag` (`func_00284F40`), the clear of the draw buffer, is a recorded clear as in rac1. The
+`clear_large_picture` (`func_00284F40`), the clear of the draw buffer, is a recorded clear as in rac1. The
 copies to the small buffer the display reads (`func_002852D8`, `func_00285338`) draw nothing.
 
 Not drawn (rac1): the debug and draw-overlay rectangles.

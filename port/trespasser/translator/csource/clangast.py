@@ -208,6 +208,7 @@ def fix_from_diagnostics(text: str, stderr: str, rel: str) -> tuple[str, list[st
             where.add(int(note["line"]) - 1)
     inserts: dict[int, list[str]] = {}
     incomplete = set()
+    cast_lines: set[int] = set()
     for k, d in enumerate(diags):
         note = diags[k + 1] if k + 1 < len(diags) else None
         if (d["kind"] == "error" and d["msg"].startswith("conflicting asm label")
@@ -435,9 +436,33 @@ def fix_from_diagnostics(text: str, stderr: str, rel: str) -> tuple[str, list[st
             if 0 <= col < len(src) and src[col] == ")":
                 lines[line] = src[:col] + pad + src[col:]
                 fixes.append(f"line {line + 1}: passed {want - have} missing argument(s) as unset")
+            continue
+        if msg.startswith("assignment to cast is illegal") and line not in cast_lines:
+            # One on a line at a time: the change moves the columns after it, and Clang is asked again.
+            written = _written_cast(lines[line], col)
+            if written:
+                lines[line] = written
+                cast_lines.add(line)
+                fixes.append(f"line {line + 1}: a cast that is written to, made a store of its type")
     for at, decls in inserts.items():
         lines[at] = " ".join(dict.fromkeys(decls)) + " " + lines[at]
     return "\n".join(lines), fixes
+
+
+def _written_cast(src: str, col: int) -> str | None:
+    """`(s8)moby->seq = x` as `(*(s8 *)&moby->seq) = x`: GCC 2.95 took a cast as the place a value is
+    written to (its cast-as-lvalue extension). For a cast that keeps the size, all the game's code has,
+    the two are the same store. None when the text at COL is not a cast of a variable or a member."""
+    m = re.compile(r"\(\s*((?:unsigned |signed )?\w+(?:\s*\*+)?)\s*\)\s*(?=[A-Za-z_])").match(src, col)
+    if m is None:
+        return None
+    end = re.compile(r"\w+").match(src, m.end()).end()
+    while member := re.compile(r"(?:\.|->)\w+").match(src, end) or (
+            (close := _bracketed(src, end)) and re.compile(r"\]").match(src, close)
+            if src[end:end + 1] == "[" else None):
+        end = member.end()
+    star = "*" if m.group(1).endswith("*") else " *"
+    return f"{src[:col]}(*({m.group(1)}{star})&{src[m.end():end]}){src[end:]}"
 
 
 def _drop_vu0_clobber(lines: list[str], line: int, col: int, reg: str) -> bool:
@@ -570,8 +595,26 @@ def drop_superseded_declarations(root: Path, rel: str, text: str, stderr: str) -
             continue
         with _header_lock(root):
             fix = _supersede(other, int(note["line"]) - 1, name, rel, defline)
-        if fix:
-            done.append(fix)
+            if fix:
+                done.append(fix)
+                done += _supersede_others(root, other, name, rel, defline)
+    return done
+
+
+def _supersede_others(root: Path, first: Path, name: str, rel: str, defline: str) -> list[str]:
+    """The same change to every other header that declares the function: a file that includes two of
+    them reads the same declaration twice (part_alloc, in structs/particle.h and game/particles.h)."""
+    declared = re.compile(rf"^(?:extern\s+)?[A-Za-z_][\w\s*]*\b{name}\s*\([^;{{]*\)\s*;\s*$")
+    done = []
+    for other in sorted((root / "include").rglob("*.h")):
+        if other.resolve() == first.resolve():
+            continue
+        text = other.read_text(encoding="utf-8", errors="surrogateescape")
+        if name not in text:
+            continue
+        for at, line in enumerate(text.split("\n")):
+            if declared.match(line) and (fix := _supersede(other, at, name, rel, defline)):
+                done.append(fix)
     return done
 
 
@@ -612,7 +655,9 @@ def _supersede(other: Path, at: int, name: str, rel: str, defline: str) -> str |
     # definition whose signature does not fit on its first line, or a static one, is dropped.
     sig = defline.split("{")[0].strip()
     whole = sig.endswith(")") and sig.count("(") == sig.count(")") and not sig.startswith("static")
-    lines[at] = f"{sig};" if whole else ""
+    # A struct first named in a parameter list is that list's own, another type than the unit's.
+    tags = "".join(f"{tag}; " for tag in dict.fromkeys(re.findall(r"\b(?:struct|union)\s+\w+", sig)))
+    lines[at] = f"{tags}{sig};" if whole else ""
     _write(other, "\n".join(lines))
     return (f"{other.name}:{at + 1}: declaration of {name} "
             + (f"replaced by {rel}'s definition" if whole else f"dropped, {rel} defines it differently"))
@@ -858,7 +903,7 @@ def finish(root: Path, rel: str, ast: dict, fixes: list[str] | None = None, cont
     return Unit(path, ast, fixes)
 
 
-def parse_unit(clang: str, root: Path, rel: str, flags: list[str], attempts: int = 12) -> tuple[Unit | None, str]:
+def parse_unit(clang: str, root: Path, rel: str, flags: list[str], attempts: int = 24) -> tuple[Unit | None, str]:
     """The AST of root/rel. Returns (None, errors) if Clang still refuses it."""
     fixes: list[str] = []
     for _ in range(attempts):
@@ -875,7 +920,7 @@ def parse_unit(clang: str, root: Path, rel: str, flags: list[str], attempts: int
     return None, "too many rounds of fixes"
 
 
-def settle_unit(clang: str, root: Path, rel: str, flags: list[str], attempts: int = 12) -> list[str]:
+def settle_unit(clang: str, root: Path, rel: str, flags: list[str], attempts: int = 24) -> list[str]:
     """Corrects root/rel until Clang takes it, or no correction helps: the changes. No tree is made."""
     fixes: list[str] = []
     for _ in range(attempts):

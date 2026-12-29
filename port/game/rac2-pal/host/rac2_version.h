@@ -126,7 +126,7 @@
 #define RAC2_ADDR_0x00263B50u 0x002638D0u /* the release's build */
 #define RAC2_ADDR_0x00263EF0u 0x00263C70u /* the release's build */
 #define RAC2_ADDR_0x00264290u 0x00264010u /* the release's build */
-#define RAC2_ADDR_0x002652B0u 0x00265030u /* versionmap: between */
+#define RAC2_ADDR_0x002652B0u 0x00265030u /* the release's build */
 #define RAC2_ADDR_0x0026EDE8u 0x0026EC50u /* code */
 #define RAC2_ADDR_0x002DC908u 0x002DD5F8u /* code */
 

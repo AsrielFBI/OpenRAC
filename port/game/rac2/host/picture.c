@@ -251,7 +251,7 @@ static void draw_now(void);
  * the splash and the no-card notice (func_0026EAC8) are the frame buffer's own contents. The window has
  * no frame buffer to write into, so the picture is kept and drawn once the frame's set-up has gone
  * out (func_0027B858); the credits' picture, in a level's program, at once (draw_now). */
-long long func_002FCB00(int data, int destination, int width, int height) {
+long long func_002FCB00(gaddr data, int destination, int width, int height) {
     /* Only a picture as wide as the screen that fits is kept; other uploads are not the menus'
      * picture. */
     if (width == PICTURE_WIDTH && height > 0 && height <= PICTURE_HEIGHT) {
@@ -261,16 +261,15 @@ long long func_002FCB00(int data, int destination, int width, int height) {
         const size_t bytes = (size_t)width * (size_t)height * 4;
 
         const int same = !picture_of_frame && picture_lines == height
-                         && memcmp(picture_pixels(), G((gaddr)data), bytes) == 0;
-        memcpy(picture_pixels(), G((gaddr)data), bytes);
+                         && memcmp(picture_pixels(), G(data), bytes) == 0;
+        memcpy(picture_pixels(), G(data), bytes);
         picture_lines = height;
         picture_new = picture_new || !same;
         picture_in_frame = 1;
         picture_of_frame = 0;
     }
 
-    const openrac_game_image image =
-        {destination >> 8, width >> 6, 0, 0, 0, width, height, (gaddr)data};
+    const openrac_game_image image = {destination >> 8, width >> 6, 0, 0, 0, width, height, data};
     openrac_game_load_image(&image);
 
     /* In a level's program the credits' picture is drawn where the transfer is. */

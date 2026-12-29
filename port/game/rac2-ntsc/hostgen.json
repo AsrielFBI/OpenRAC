@@ -364,9 +364,6 @@
       "func_002811D4": "a step of func_00280B90's packet builder: the packet cursor in $at, which it advances; func_00280B90 is the port's own (host_functions)",
       "func_00281490": "a step of func_00280B90's packet builder: its inputs in vf8-vf10 and $at; func_00280B90 is the port's own (host_functions)"
     },
-    "signatures": {
-      "func_00283B98_10": "float (float, float)"
-    },
     "results_before_calls": true,
     "enabled": true,
     "level_variants": true,
@@ -393,7 +390,7 @@
   "params_from_declarations": true,
   "jump_tables": "tables/jump_tables.json",
   "arguments_left_out": {
-    "func_L11_003973F8": {"func_300D78": ["child + 0xC0", "child + 0xF0"]}
+    "func_L11_003973F8": {"func_002833F0": ["child->rot_rows", "child->rot"]}
   },
   "overrides": "hand/overrides.tsv",
   "assembly_allow": "checks/assembly_allow.tsv",

@@ -799,6 +799,14 @@ def unalias(text: str, aliases: dict[str, str], *, macros_only: bool = False) ->
     if not aliases:
         return text
     undone = set(re.findall(r"^[ \t]*#[ \t]*undef[ \t]+(\w+)", text, re.M))
+    # So is one that the file defines over another address with no #undef: the last definition holds
+    # (rac2's `#define g_price_use_high_flag D_L17_001A7C88[7]`, for D_L17_001A7C8F, and
+    # `#define g_pad_stick_y g_hero.stick_y`).
+    for own in re.finditer(r"^[ \t]*#[ \t]*define[ \t]+(\w+)[ \t]((?:\\\n|[^\n])*)", text, re.M):
+        name, body = own.groups()
+        if (name in aliases and any(t in aliases or t.startswith(("D_", "func_")) for t in re.findall(r"\w+", body))
+                and not re.search(rf"\b(?:{name}|{aliases[name]})\b", body)):
+            undone.add(name)
     defined = set(re.findall(r"^[ \t]*#[ \t]*define[ \t]+(\w+)", text, re.M))
     if not macros_only:
         defined -= undone
@@ -1606,6 +1614,22 @@ def _to_prepare(paths: list[Path], options: dict, kept: dict | None) -> tuple[li
 _COPY: dict = {}
 
 
+def headers_say_the_units_names(text: str, own: dict[str, str], aliases: dict[str, str]) -> str:
+    """TEXT, a unit in another release's names, with the prototypes its headers give the functions it
+    has names of its own for (OWN, release.py "units"). The headers say such a function by the name every
+    other unit reads (ALIASES), so the unit's call had no prototype: a float result was read as an
+    int, and a 0 for a float parameter went in an integer register."""
+    lines = []
+    for word, new in sorted(own.items()):
+        old = aliases.get(word, word)
+        if (old == new or not re.fullmatch(r"func_\w+", old) or not re.search(rf"\b{new}\s*\(", text)
+                or re.search(rf"\b{old}\b", text)              # the unit calls the other function too
+                or re.search(rf"^\w.*\b{new}\s*\(", text, re.M)):  # it has a declaration of its own
+            continue
+        lines.append(f"#define {old} {new}\n")
+    return "".join(lines) + text
+
+
 def _set_copy_options(options: dict) -> None:
     _COPY.clear()
     _COPY.update(options)
@@ -1637,6 +1661,8 @@ def _prepare_file(path: Path) -> tuple[set[str], set[str]]:
         # them; the aliases' names are the release's already.
         text = release.text(text, rel)
     text = unalias(text, aliases or {})
+    if release is not None and path.suffix == ".c":
+        text = headers_say_the_units_names(text, release.units.get(rel, {}), aliases or {})
     if o["doubles"]:
         text = declare_doubles(text, o["doubles"])
     if o["second_w"] and path.suffix == ".c":

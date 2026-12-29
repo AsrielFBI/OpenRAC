@@ -323,7 +323,7 @@ static int trail_at(gaddr m, float x, float y, float z) {
     return 1;
 }
 
-/* moby_get_private_value_0, as the game's: its pvars' first word when +0x34 has 0x20, no record
+/* moby_get_target_info, as the game's: its pvars' first word when +0x34 has 0x20, no record
  * otherwise. It reads what it is given: pvars out of the test's RAM fault, as the port's did. */
 gaddr func_002AB1F0(gaddr moby) {
     CHECK(moby >= BASE && moby < END);

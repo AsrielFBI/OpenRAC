@@ -126,7 +126,7 @@
 #define RAC2_ADDR_0x00263B50u 0x00263B10u /* the release's build */
 #define RAC2_ADDR_0x00263EF0u 0x00263EB0u /* the release's build */
 #define RAC2_ADDR_0x00264290u 0x00264250u /* the release's build */
-#define RAC2_ADDR_0x002652B0u 0x00265270u /* versionmap: between */
+#define RAC2_ADDR_0x002652B0u 0x00265270u /* the release's build */
 #define RAC2_ADDR_0x0026EDE8u 0x0026EDE8u /* code */
 #define RAC2_ADDR_0x002DC908u 0x002DD630u /* code */
 
@@ -180,7 +180,7 @@
 #define RAC2_K_PAUSE_LIST_WHICH 0x31C /* v1.01 0x2FC; func_00341610 as func_00342520: 1 instructions */
 #define RAC2_K_PAUSE_OPTIONS_ROWS 0x8 /* v1.01 0x8; func_00341610 as func_00342520: 3 instructions */
 #define RAC2_K_PICTURE_TOP 0x0 /* v1.01 0x0; by hand: the lines the 416-line picture sits below the top of the 2D screen (NTSC: none) */
-#define RAC2_K_PLANET_INFO_COUNT_BUFFER 0x6C0 /* v1.01 0x600; by hand: func_US2_0033FDD8 formats the collected/total pair into self+0x6C0 (src/us2/game/ui/display/info_panel_draw_counters.c). */
+#define RAC2_K_PLANET_INFO_COUNT_BUFFER 0x6C0 /* v1.01 0x600; by hand: func_US2_0033FDD8 formats the collected/total pair into self+0x6C0 (src/us2/game/ui/display/planet_screen_draw_counters.c). */
 #define RAC2_K_PLANET_INFO_COUNT_LABEL 0x2C51 /* v1.01 0x2DBB; by hand: func_US2_0033FDD8 passes text ID 0x2C51 to func_00288FB8 before drawing the count label. */
 #define RAC2_K_PLANET_INFO_COUNT_TITLE 0x578 /* v1.01 0x4E8; by hand: func_US2_0033FDD8 draws the existing heading at self+0x578 after the collected/total row. */
 #define RAC2_K_PLANET_INFO_COUNT_WIDGET 0x470 /* v1.01 0x410; by hand: func_US2_0033FDD8 draws its first text widget at self+0x470; the changed one-row body does not align with all three v1.01 rows. */

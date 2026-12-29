@@ -198,7 +198,7 @@ void func_003136D0(gaddr moby) {
     g_effects--;
 }
 
-/* Barlow's and Grelbin's particle emitter (class 760, particle_l04_emitter_update): it spawns its
+/* Barlow's and Grelbin's particle emitter (class 760, particle_emitter_update_l04): it spawns its
  * fire and sends its draw callback only while its sphere test finds it in view, so a fire near the
  * side of a wide picture went out. Its test runs against the picture's sides, as the game fix
  * fix_wide_moby_effects does for the mobys' own effects. */

@@ -25,7 +25,7 @@ OPENRAC_SETTINGS_ROUTINE(
     (unsigned int data, unsigned int size),
     (data, size)
 )
-/* gfx_set_scissor_clamped: the columns and lines drawn. */
+/* VU1_setScissor: the columns and lines drawn. */
 OPENRAC_SETTINGS_ROUTINE(
     RAC2_LIST_CURSOR,
     func_002FC620,

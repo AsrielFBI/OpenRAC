@@ -1,0 +1,935 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lynder063 <krystofmalinda@protonmail.com>
+Date: Mon, 28 Dec 2026 18:01:06 +0000
+Subject: names of new records and of the hero's move
+
+The OPENRAC_HOSTGEN lines of the ship's flame and thruster name the effect record's color
+and alpha, as the record does now, and mpeg_reset_audio_dma takes the one argument its
+caller gives and passes none to snd_close_movie_sound, which takes none. The level files
+call the function that sets the hero's move by the name it has in their levels: they had
+an empty function's or another level's, and the port called that one. The pads' update gives
+the addresses of the two records, not copies of them: the port polled the copies, and no
+button reached the game. Two functions of PAL
+and one of USA v2.00 take pointers, as USA v1.01's do. Same bytes. In
+rac2-decomp too: drop this patch once the pin has it.
+---
+ src/game/gameplay/request_store_result_and_advance.c    |  4 ++--
+ src/game/ui/menus/hud_parts_construct.c                 |  4 ++--
+ src/game/vehicles/ship_spawn_engine_flame.c             |  4 ++--
+ src/game/vehicles/ship_spawn_thruster_particles.c       |  8 ++++----
+ src/levels/shared/camera/update_camera_pose_trigger.c   |  4 ++--
+ src/levels/shared/enemies/spider_bot_update.c           |  5 +++--
+ src/levels/shared/gameplay/level/level_list_add_key.c   |  6 ++++--
+ src/levels/shared/hero/hero_choose_action.c             | 16 ++++++++--------
+ src/levels/shared/hero/hero_try_grab_object.c           | 14 +++++++-------
+ src/levels/shared/hero/hero_update_frame_3.c            |  2 +-
+ src/levels/shared/hero/hero_update_frame_input.c        |  6 +++---
+ .../hero/movement/hero_choose_jump_or_roll_move.c       | 12 ++++++------
+ .../hero/movement/hero_choose_next_move_after_landing.c | 12 ++++++------
+ .../moby/groups/update_group_encounter_controller.c     |  2 +-
+ .../shared/particles/part_update_timed_sequence.c       |  3 ++-
+ src/levels/shared/vehicles/vehicle_end_ride.c           |  2 +-
+ src/levels/shared/weapons/charging_weapon_update.c      |  2 +-
+ src/levels/shared/weapons/update_spread_weapon.c        |  2 +-
+ src/pal/game/ui/menus/small_grid_construct.c            |  2 +-
+ src/pal/game/vehicles/ship_spawn_engine_flame.c         |  4 ++--
+ src/pal/game/vehicles/ship_spawn_thruster_particles.c   |  8 ++++----
+ src/pal/levels/11_joba/integrate_verlet_chain.c         | 17 -----------------
+ .../levels/shared/camera/update_camera_pose_trigger.c   | 12 ++++++------
+ src/pal/levels/shared/enemies/spider_bot_update.c       | 10 ++++++----
+ src/pal/levels/shared/enemies/spider_bot_update_2.c     | 10 ++++++----
+ src/pal/levels/shared/hero/hero_update_frame_3.c        |  4 ++--
+ .../movement/hero_choose_next_move_after_landing_2.c    | 16 ++++++++--------
+ src/pal/levels/shared/vehicles/vehicle_end_ride.c       |  4 ++--
+ .../weapons/shots/gravity_bomb_spawn_projectile.c       |  2 +-
+ src/us2/game/ui/menus/small_grid_construct.c            |  2 +-
+ .../levels/shared/camera/update_camera_pose_trigger.c   |  4 ++--
+ src/us2/levels/shared/hero/hero_try_grab_object.c       | 16 +++++++++-------
+ .../moby/groups/group_encounter_controller_update.c     |  2 +-
+ 33 files changed, 107 insertions(+), 114 deletions(-)
+
+diff --git a/src/game/gameplay/request_store_result_and_advance.c b/src/game/gameplay/request_store_result_and_advance.c
+index 531612d580..97b4e40f87 100644
+--- a/src/game/gameplay/request_store_result_and_advance.c
++++ b/src/game/gameplay/request_store_result_and_advance.c
+@@ -242,8 +242,8 @@ void ClearPadInput(PadState *pad) {
+ /* Updates both controller ports. */
+ /* rac1-decomp src/game/render/tiefunc.c: light_ties_both_halves() */
+ void pad_poll_ports(void) {
+-    poll_pad_device_state(g_pad_state);
+-    poll_pad_device_state(g_pad_device_state);
++    poll_pad_device_state(&g_pad_state);
++    poll_pad_device_state(&g_pad_device_state);
+ }
+ 
+ /* Original assembly: a `j` with a trapping `addi $a1,$zero,0` in its delay slot; the compiler emits only addiu. */
+diff --git a/src/game/ui/menus/hud_parts_construct.c b/src/game/ui/menus/hud_parts_construct.c
+index 3dd809a513..81202ca9ce 100644
+--- a/src/game/ui/menus/hud_parts_construct.c
++++ b/src/game/ui/menus/hud_parts_construct.c
+@@ -383,8 +383,8 @@ void proceedAudio(void) {
+ 
+ /* Resets the movie sound transfer and reports success. */
+ /* rac1-decomp src/game/movie/videodec.c: videoDecSetStream() */
+-int mpeg_reset_audio_dma(VideoDec *dec, int type, int number, int (*callback)(void *, void *, void *), void *arg) {
+-    snd_close_movie_sound(dec, type, number, (int)callback, (int)arg);
++int mpeg_reset_audio_dma(void *audio) {
++    snd_close_movie_sound();
+     return 1;
+ }
+ 
+diff --git a/src/game/vehicles/ship_spawn_engine_flame.c b/src/game/vehicles/ship_spawn_engine_flame.c
+index cfbebc89d6..192bded68b 100644
+--- a/src/game/vehicles/ship_spawn_engine_flame.c
++++ b/src/game/vehicles/ship_spawn_engine_flame.c
+@@ -29,8 +29,8 @@ void ship_spawn_engine_flame(void *object, int index, int alternate)
+     with what the stack held, before part_update_effect_records sets them. Retail's stack held 0x001A0000 and 0x001C0000
+     there at every spawn of a New Game flight, an alpha byte of 0, so that draw changes no pixel; the host's
+     held float bits, a puff of alpha up to 0xFD at the engine every tick. */
+- effect.unknown = 0x001A0000;
+- effect.unknown2 = 0x001C0000;
++ effect.color = 0x001A0000;
++ effect.alpha = 0x001C0000;
+ #endif
+  next = *(unsigned long long *)(o->next_frame_data + 0x10);
+  vec_fast_helper_e(first, *(unsigned long long *)(o->cur_frame_data + 0x10));
+diff --git a/src/game/vehicles/ship_spawn_thruster_particles.c b/src/game/vehicles/ship_spawn_thruster_particles.c
+index 43e41c4dcf..a482a5e6f2 100644
+--- a/src/game/vehicles/ship_spawn_thruster_particles.c
++++ b/src/game/vehicles/ship_spawn_thruster_particles.c
+@@ -24,10 +24,10 @@ void ship_spawn_thruster_particles(void *object)
+ #ifdef OPENRAC_HOSTGEN
+  /* OpenRAC: as in ship_spawn_engine_flame, the new records' colour and alpha now (+0x30, +0x38) are drawn once as
+     the stack left them; retail's alpha byte 0 there, so that first draw changes no pixel. */
+- effect.unknown = 0x001A0000;
+- effect.unknown2 = 0x001C0000;
+- spark.unknown = 0x001A0000;
+- spark.unknown2 = 0x001C0000;
++ effect.color = 0x001A0000;
++ effect.alpha = 0x001C0000;
++ spark.color = 0x001A0000;
++ spark.alpha = 0x001C0000;
+ #endif
+  next = *(unsigned long long *)(o->next_frame_data + 0x10);
+  vec_fast_helper_e(first, *(unsigned long long *)(o->cur_frame_data + 0x10));
+diff --git a/src/levels/shared/camera/update_camera_pose_trigger.c b/src/levels/shared/camera/update_camera_pose_trigger.c
+index 98ad2fd8fd..2cd1e5f0e7 100644
+--- a/src/levels/shared/camera/update_camera_pose_trigger.c
++++ b/src/levels/shared/camera/update_camera_pose_trigger.c
+@@ -48,7 +48,7 @@ extern struct {
+ extern CameraSystem g_camera_l01 NOT_SDA;
+ extern char g_str_moby_debug_format[];
+ extern void STUB_printf(void *, int, int);
+-extern void stub_empty_9(int);
++extern void hero_start_move_state_walk_or_run(int);
+ /* Updates a camera trigger object: when the hero enters its zone it switches to a set camera for a while, then gives control back. */
+ void UpdateCameraPoseTrigger(CamMoby *moby)
+ {
+@@ -136,7 +136,7 @@ void UpdateCameraPoseTrigger(CamMoby *moby)
+         if (fast_dec_word_timer(&vars->timer) || moby->active != 1) {
+             if (vars->mode) cam_set_mode_state(2);
+             else cam_set_mode_state(0);
+-            stub_empty_9(0);
++            hero_start_move_state_walk_or_run(0);
+             if (vars->lock) g_weapon_wheel_slot_six_l01.busy = 0;
+             g_cutscene_active_flag_l01[0] = 0;
+             g_camera_l01.in_water = 0;
+diff --git a/src/levels/shared/enemies/spider_bot_update.c b/src/levels/shared/enemies/spider_bot_update.c
+index 18f866f5d6..4f077387f7 100644
+--- a/src/levels/shared/enemies/spider_bot_update.c
++++ b/src/levels/shared/enemies/spider_bot_update.c
+@@ -10,6 +10,7 @@
+ #include "vector_math.h"
+ #include "game/gameplay.h"
+ #include "game/save.h"
++#include "game/hero.h"
+ #include "game/render.h"
+ #include "game/camera.h"
+ #include "game/animation.h"
+@@ -125,7 +126,7 @@ void spider_bot_update(Moby *object)
+             qcopy(object->position, hitinfo + 0x20);
+             vec_clear_128(data);
+             ForceClaimNotice(6, 0, 1);
+-            stub_empty_8(28, 1);
++            hero_set_move_state_l00(28, 1);
+             cam_switch_to_camera_27(object->position, object->rot, object);
+             object->state = SPIDER_BOT_LANDS;
+             anim_start_blended(object, 1, 0, 10);
+@@ -240,7 +241,7 @@ void spider_bot_update(Moby *object)
+         break;
+     }
+     case 8: {
+-        if (g_hero.state.current == HERO_STATE_VISIBOMB) stub_empty_8(0, 1);
++        if (g_hero.state.current == HERO_STATE_VISIBOMB) hero_set_move_state_l00(0, 1);
+         if (g_camera_l00.current->id == 27) lancer_call_setup_any();
+         g_hud_timer_a_state_l00 = 0;
+         level_store_value_pair(0, 0);
+diff --git a/src/levels/shared/gameplay/level/level_list_add_key.c b/src/levels/shared/gameplay/level/level_list_add_key.c
+index 695d3b0e7f..1af5a951bc 100644
+--- a/src/levels/shared/gameplay/level/level_list_add_key.c
++++ b/src/levels/shared/gameplay/level/level_list_add_key.c
+@@ -16,6 +16,8 @@
+ #include "game/render.h"
+ #include "globals/recorded_moby_classes.h"
+ 
++extern int hero_set_move_state_l13(int, int);
++
+ extern RecordedMobyClasses g_recorded_moby_classes;
+ 
+ /* Remembers this object in the level list so it is only added once. */
+@@ -68,7 +70,7 @@ void trigger_list_check_hero(Moby *moby)
+                 FadeToBlack(10);
+                 hero_record_death();
+             } else if (hero_state->state.current != HERO_STATE_FATAL_FALL) {
+-                stub_empty_8(0x74, 1);
++                hero_set_move_state_l13(0x74, 1);
+             }
+         }
+         /* Reaching a cuboid in the second half of the list always fades the screen to black. */
+@@ -123,7 +125,7 @@ void levitator_pad_update_l13(Moby *moby)
+             if (g_hero.state.current == HERO_STATE_LEVITATOR) {
+                 cuboid = pvars->level;
+                 if (cuboid >= 0 && IsPointInCuboid(&g_hero.motion, cuboid) != 0)
+-                    stub_empty_8(6, 1);
++                    hero_set_move_state_l13(6, 1);
+             }
+         }
+         break;
+diff --git a/src/levels/shared/hero/hero_choose_action.c b/src/levels/shared/hero/hero_choose_action.c
+index 666671d7e7..734d2f3f1e 100644
+--- a/src/levels/shared/hero/hero_choose_action.c
++++ b/src/levels/shared/hero/hero_choose_action.c
+@@ -15,17 +15,17 @@ void hero_choose_action(void)
+     g_hero.camera_id = HERO_CAMERA_FOLLOW;
+     hero_resolve_stick_direction(0, 1.0f);
+     if (g_pad_state.held & PAD_R1) {
+-        stub_empty_8(4, 0);
++        SetHeroMoveState(4, 0);
+         set_hero_animation(HERO_ANIM_CROUCH, 2, -2.0f);
+         hero_select_anim_frame(3, 0x12);
+         return;
+     }
+     if (0.3f < g_hero.stick_magnitude && g_hero.move_lock_timer == 0) {
+         if (g_hero.on_ice_ground != 0 || g_hero.wading != 0) {
+-            stub_empty_8(2, 1);
++            SetHeroMoveState(2, 1);
+         } else {
+             int amount;
+-            if (!stub_empty_8(2, 0)) return;
++            if (!SetHeroMoveState(2, 0)) return;
+             amount = 8;
+             if (g_hero.frames_since_landing > 5) amount = 14;
+             g_hero.state.step = 1;
+@@ -36,17 +36,17 @@ void hero_choose_action(void)
+     }
+     if ((PER_SEC(3) < g_hero.motion.forward_speed && g_hero.frames_since_landing > 3) ||
+         g_hero.state.current == HERO_STATE_PACK_LONG_JUMP) {
+-        if (stub_empty_8(3, 0)) {
++        if (SetHeroMoveState(3, 0)) {
+             set_hero_animation(HERO_ANIM_STOP_FROM_STEP, 0, -1.0f);
+             vec_clamp_length(g_hero.motion.momentum, PER_SEC(5));
+         }
+         return;
+     }
+     if (g_hero.frames_since_landing < 13 && (g_hero.anim_flags & MOBY_ANIM_ENDED) == 0) return;
+-    if (!stub_empty_8(0, 0)) return;
+-    if (hero_get_idle_anim(0) == HERO_ANIM_IDLE_HURT) {
+-        set_hero_animation(hero_get_idle_anim(0), 0, 15.0f);
++    if (!SetHeroMoveState(0, 0)) return;
++    if (hero_get_weapon_anim_id(0) == HERO_ANIM_IDLE_HURT) {
++        set_hero_animation(hero_get_weapon_anim_id(0), 0, 15.0f);
+     } else if (g_hero.anim_flags & MOBY_ANIM_ENDED) {
+-        set_hero_animation(hero_get_idle_anim(0), 0, -2.0f);
++        set_hero_animation(hero_get_weapon_anim_id(0), 0, -2.0f);
+     }
+ }
+diff --git a/src/levels/shared/hero/hero_try_grab_object.c b/src/levels/shared/hero/hero_try_grab_object.c
+index ada0fe1d80..030538051a 100644
+--- a/src/levels/shared/hero/hero_try_grab_object.c
++++ b/src/levels/shared/hero/hero_try_grab_object.c
+@@ -77,7 +77,7 @@ int hero_try_grab_object(int apply)
+     case HERO_AS_RATCHET: {
+         p = g_hero.damage_source_moby;
+         if (p && (p->oclass == MOBY_CLASS_ELECTRIC_ARC_LIGHT || p->oclass == MOBY_CLASS_FLEET_TURRET_SHOT)) {
+-            stub_empty_8(125, 1);
++            hero_set_move_state_l00(125, 1);
+             return 1;
+         }
+         if ((g_hero.state.current == HERO_STATE_LOOK || g_hero.state.current == HERO_STATE_LOOK_WITH_WEAPON || g_hero.item_mode) &&
+@@ -86,7 +86,7 @@ int hero_try_grab_object(int apply)
+             if (p)
+                 AdjustPlayerHealth(FloatToInt(p->scale));
+             if (!g_hero.health.hp)
+-                stub_empty_8(22, 1);
++                hero_set_move_state_l00(22, 1);
+             g_hero.invulnerable_frames = 77;
+             if (!g_hero.glow_quads_timer)
+                 g_hero.glow_quads_timer = 18;
+@@ -94,13 +94,13 @@ int hero_try_grab_object(int apply)
+             return 0;
+         }
+         if (g_hero.state.control_mode == HERO_MODE_WATER_SURFACE)
+-            stub_empty_8(114, 1);
++            hero_set_move_state_l00(114, 1);
+         else if (g_hero.state.control_mode == HERO_MODE_SWIM)
+-            stub_empty_8(115, 1);
++            hero_set_move_state_l00(115, 1);
+         else if (slot->flags & 8)
+-            stub_empty_8(140, 1);
++            hero_set_move_state_l00(140, 1);
+         else
+-            stub_empty_8(22, 1);
++            hero_set_move_state_l00(22, 1);
+         if (g_hero.state.current == HERO_STATE_SURFACE_HURT) {
+             qzero(v);
+         } else {
+@@ -114,7 +114,7 @@ int hero_try_grab_object(int apply)
+         break;
+     }
+     case HERO_AS_CLANK: {
+-        stub_empty_8(66, 1);
++        hero_set_move_state_l00(66, 1);
+         hero_flatten_push_vector(v, special, PER_SEC(5), PER_SEC(3));
+         break;
+     }
+diff --git a/src/levels/shared/hero/hero_update_frame_3.c b/src/levels/shared/hero/hero_update_frame_3.c
+index 639cddf1e1..bdd94cf489 100644
+--- a/src/levels/shared/hero/hero_update_frame_3.c
++++ b/src/levels/shared/hero/hero_update_frame_3.c
+@@ -50,7 +50,7 @@ void hero_update_frame_l18(void)
+                 if (g_hero.state.current != HERO_STATE_STAND_STILL) {
+                     if (FastDecTimer(((int)g_hero.moby->pvars) + 0x3BC) != 0) {
+                         g_hero.health.hp = 0;
+-                        SetHeroMoveState(0x91, 1);
++                        hero_set_move_state_l18(0x91, 1);
+                     }
+                     if (g_current_map_index == LEVEL_YEEDIL) {
+                         if (g_hero_frame_flag == 0) {
+diff --git a/src/levels/shared/hero/hero_update_frame_input.c b/src/levels/shared/hero/hero_update_frame_input.c
+index 9f29281b73..c6a66fccbf 100644
+--- a/src/levels/shared/hero/hero_update_frame_input.c
++++ b/src/levels/shared/hero/hero_update_frame_input.c
+@@ -152,7 +152,7 @@ void ClipHeroVelocityAtWall(s32 probe_facing)
+     }
+ }
+ 
+-extern s32 SetHeroMoveState(s32 a0, s32 a1);
++extern s32 hero_set_move_state_l18(s32 a0, s32 a1);
+ 
+ /* When g_hero.vehicle_mode is 0 or 4, calls the handler with id 0 or 0x8D respectively, probably
+    to play a sound. The handler's second argument is 2 if alternate is nonzero, else 1. */
+@@ -160,10 +160,10 @@ void snd_start_mode_sound(s32 alternate) {
+     s32 play_arg = alternate ? 2 : 1;
+     switch (g_hero.vehicle_mode) {
+     case HERO_AS_RATCHET:
+-        SetHeroMoveState(0, play_arg);
++        hero_set_move_state_l18(0, play_arg);
+         break;
+     case HERO_AS_RECEIVER_BOT:
+-        SetHeroMoveState(0x8D, play_arg);
++        hero_set_move_state_l18(0x8D, play_arg);
+         break;
+     }
+ }
+diff --git a/src/levels/shared/hero/movement/hero_choose_jump_or_roll_move.c b/src/levels/shared/hero/movement/hero_choose_jump_or_roll_move.c
+index 502ec9f6fc..d9a1f20d82 100644
+--- a/src/levels/shared/hero/movement/hero_choose_jump_or_roll_move.c
++++ b/src/levels/shared/hero/movement/hero_choose_jump_or_roll_move.c
+@@ -25,7 +25,7 @@ int hero_choose_jump_or_roll_move(void)
+     if (g_hero.state.current == HERO_STATE_DOUBLE_JUMP) return 0;
+     offset = hero_get_step_offset_from_direction();
+     if ((g_pad_state.held & PAD_R1) && offset > 0 && pad_presses_within_frames(0x40, 0x1F000, offset + 5, offset)) {
+-        stub_empty_8(11, 1);
++        hero_set_move_state_l00(11, 1);
+         return 1;
+     }
+     if (g_hero.state_timer < 7) return 0;
+@@ -33,18 +33,18 @@ int hero_choose_jump_or_roll_move(void)
+         if (hero_slot_item_id(3) == ITEM_HELI_PACK && g_item_owned_flags[ITEM_HELI_PACK] != 0 && g_hero.pack_disabled == 0 &&
+             (2.5f < g_hero.wall_probe_distance || g_hero.wall_normal_pitch < DEG(45)) &&
+             0.7f < g_hero.stick_magnitude && PER_SEC(0.9f) < g_hero.motion.forward_speed)
+-            stub_empty_8(10, 1);
++            hero_set_move_state_l00(10, 1);
+         else if (hero_slot_item_id(3) == ITEM_THRUSTER_PACK && g_hero.pack_disabled == 0 && 0.7f < g_hero.stick_magnitude &&
+                  (2.5f < g_hero.wall_probe_distance || g_hero.wall_is_crate != 0) &&
+                  PER_SEC(0.9f) < g_hero.motion.forward_speed) {
+             if (g_hero.long_jump_lockout != 0) return 1;
+-            stub_empty_8(16, 1);
++            hero_set_move_state_l00(16, 1);
+         } else if (hero_slot_item_id(3) == ITEM_THRUSTER_PACK && g_hero.pack_disabled == 0)
+-            stub_empty_8(13, 1);
++            hero_set_move_state_l00(13, 1);
+         else if (hero_slot_item_id(3) == ITEM_HELI_PACK && g_hero.pack_disabled == 0 && g_item_owned_flags[ITEM_HELI_PACK] != 0)
+-            stub_empty_8(15, 1);
++            hero_set_move_state_l00(15, 1);
+         else
+-            stub_empty_8(7, 1);
++            hero_set_move_state_l00(7, 1);
+         return 1;
+     }
+     return 0;
+diff --git a/src/levels/shared/hero/movement/hero_choose_next_move_after_landing.c b/src/levels/shared/hero/movement/hero_choose_next_move_after_landing.c
+index 93cc4cf65f..329eaa3dcc 100644
+--- a/src/levels/shared/hero/movement/hero_choose_next_move_after_landing.c
++++ b/src/levels/shared/hero/movement/hero_choose_next_move_after_landing.c
+@@ -14,22 +14,22 @@ void hero_choose_next_move_after_landing(void)
+ {
+     g_hero.camera_id = HERO_CAMERA_FOLLOW;
+     if (g_hero.on_ice_ground != 0 && PER_SEC_SQ(30) < g_hero.motion.flat_speed) {
+-        stub_empty_8(0x2E, 1);
++        hero_set_move_state_l00(0x2E, 1);
+         return;
+     }
+     hero_resolve_stick_direction(0, 1.0f);
+     if (g_pad_state.held & PAD_R1) {
+-        stub_empty_8(4, 0);
++        hero_set_move_state_l00(4, 0);
+         set_hero_animation(HERO_ANIM_CROUCH, 2, -2.0f);
+         hero_select_anim_frame(3, 0x12);
+         return;
+     }
+     if (0.3f < g_hero.stick_magnitude && g_hero.move_lock_timer == 0) {
+         if (g_hero.on_ice_ground != 0 || g_hero.wading != 0) {
+-            stub_empty_8(2, 1);
++            hero_set_move_state_l00(2, 1);
+         } else {
+             int amount;
+-            if (!stub_empty_8(2, 0)) return;
++            if (!hero_set_move_state_l00(2, 0)) return;
+             amount = 8;
+             if (g_hero.frames_since_landing > 5) amount = 14;
+             g_hero.state.step = 1;
+@@ -40,14 +40,14 @@ void hero_choose_next_move_after_landing(void)
+     }
+     if ((PER_SEC(3) < g_hero.motion.forward_speed && g_hero.frames_since_landing > 3) ||
+         g_hero.state.current == HERO_STATE_PACK_LONG_JUMP) {
+-        if (stub_empty_8(3, 0)) {
++        if (hero_set_move_state_l00(3, 0)) {
+             set_hero_animation(HERO_ANIM_STOP_FROM_STEP, 0, -1.0f);
+             vec_clamp_length(g_hero.motion.momentum, PER_SEC(5));
+         }
+         return;
+     }
+     if (g_hero.frames_since_landing < 13 && (g_hero.anim_flags & MOBY_ANIM_ENDED) == 0) return;
+-    if (!stub_empty_8(0, 0)) return;
++    if (!hero_set_move_state_l00(0, 0)) return;
+     if (hero_get_idle_anim(0) == HERO_ANIM_IDLE_HURT) {
+         set_hero_animation(hero_get_idle_anim(0), 0, 15.0f);
+     } else if (g_hero.anim_flags & MOBY_ANIM_ENDED) {
+diff --git a/src/levels/shared/moby/groups/update_group_encounter_controller.c b/src/levels/shared/moby/groups/update_group_encounter_controller.c
+index a44ca01a62..2f5acbbab0 100644
+--- a/src/levels/shared/moby/groups/update_group_encounter_controller.c
++++ b/src/levels/shared/moby/groups/update_group_encounter_controller.c
+@@ -140,7 +140,7 @@ void UpdateGroupEncounterController(Moby *object)
+                 }
+             } else {
+                 g_weapon_wheel_slot_seven_l19[1] = 0;
+-                hero_start_loader_state(0);
++                snd_start_mode_sound(0);
+                 g_warp_sequence_state = 0;
+                 if (!g_has_mapper[0] && g_game_flag_table[PROGRESS_MOTHERSHIP_REWARD]) {
+                     give_item(ITEM_MAPPER);
+diff --git a/src/levels/shared/particles/part_update_timed_sequence.c b/src/levels/shared/particles/part_update_timed_sequence.c
+index b26a5110c8..f724245fc2 100644
+--- a/src/levels/shared/particles/part_update_timed_sequence.c
++++ b/src/levels/shared/particles/part_update_timed_sequence.c
+@@ -23,6 +23,7 @@
+  * SOFTWARE.
+  */
+ #include "structs/timed_sequence.h"
++#include "game/audio.h"
+ #include "game/hero.h"
+ #include "game/moby.h"
+ #include "pvars/damosel_group_trigger.h"
+@@ -55,7 +56,7 @@ void part_update_timed_sequence(Moby *moby)
+     if ((intro_frames + hold_frames) < frame) {
+         sequence->is_active = 0;
+         cam_set_mode_state(0, frame);
+-        hero_start_loader_state(0);
++        snd_start_mode_sound(0);
+         sequence->chosen = -1;
+         return;
+     }
+diff --git a/src/levels/shared/vehicles/vehicle_end_ride.c b/src/levels/shared/vehicles/vehicle_end_ride.c
+index 0af151123e..cb88736347 100644
+--- a/src/levels/shared/vehicles/vehicle_end_ride.c
++++ b/src/levels/shared/vehicles/vehicle_end_ride.c
+@@ -28,7 +28,7 @@ void vehicle_end_ride(Moby *vehicle)
+     script_queue_keyed_request(vars->request_key, vars->request);
+     ui_set_hook(0, 0, 1);
+     g_hero.hide_hero = 0;
+-    SetHeroMoveState(0, 1);
++    hero_set_move_state_l08(0, 1);
+     g_hero.motion.platform_delta[2] = PER_SEC(10);
+     g_hero.ship_class = -1;
+     g_hero.ship_moby = 0;
+diff --git a/src/levels/shared/weapons/charging_weapon_update.c b/src/levels/shared/weapons/charging_weapon_update.c
+index 97c01f2b42..01f14051fb 100644
+--- a/src/levels/shared/weapons/charging_weapon_update.c
++++ b/src/levels/shared/weapons/charging_weapon_update.c
+@@ -55,7 +55,7 @@ void charging_weapon_update(Moby *object)
+ 
+     moby_init_first_frame(object);
+     if (g_hero.state.current == HERO_STATE_LOOK) {
+-        stub_empty_8(29, 1);
++        hero_set_move_state_l00(29, 1);
+     }
+     if (object->in_view) {
+         g_beam_damping_factor_l00 = 0.1f;
+diff --git a/src/levels/shared/weapons/update_spread_weapon.c b/src/levels/shared/weapons/update_spread_weapon.c
+index f9b5d0edfd..0882566ac3 100644
+--- a/src/levels/shared/weapons/update_spread_weapon.c
++++ b/src/levels/shared/weapons/update_spread_weapon.c
+@@ -90,7 +90,7 @@ void UpdateSpreadWeapon(Moby *self)
+             self->state = 1;
+     }
+     if (g_hero.state.current == HERO_STATE_LOOK)
+-        stub_empty_8(0x1D, 1);
++        hero_set_move_state_l00(0x1D, 1);
+     fast_dec_float_timer(vars);
+     if (g_hero.state.current == HERO_STATE_LOOK_WITH_WEAPON) {
+         u32 color;
+diff --git a/src/pal/game/ui/menus/small_grid_construct.c b/src/pal/game/ui/menus/small_grid_construct.c
+index 735b9eb4c2..77a697ad66 100644
+--- a/src/pal/game/ui/menus/small_grid_construct.c
++++ b/src/pal/game/ui/menus/small_grid_construct.c
+@@ -103,7 +103,7 @@ u8 *tab_screen_construct_pal(UiTabScreen *self) {
+ }
+ 
+ /* Stores the three entry tables used by the tabs of the menu. */
+-void tab_screen_set_tables_pal(UiTabScreen *self, s32 first, s32 second, s32 third) { *(s32 *)self->tab_rows = first; *(s32 *)&self->tab_rows[1] = second; *(s32 *)&self->tab_rows[2] = third; }
++void tab_screen_set_tables_pal(UiTabScreen *self, void *first, void *second, void *third) { *(s32 *)self->tab_rows = first; *(s32 *)&self->tab_rows[1] = second; *(s32 *)&self->tab_rows[2] = third; }
+ 
+ /* Turns the menu on or off by storing a flag. */
+ void tab_screen_set_enabled_pal(UiTabScreen *self, s32 value) { self->enabled = value; }
+diff --git a/src/pal/game/vehicles/ship_spawn_engine_flame.c b/src/pal/game/vehicles/ship_spawn_engine_flame.c
+index a701d3e9d4..0f14dbf451 100644
+--- a/src/pal/game/vehicles/ship_spawn_engine_flame.c
++++ b/src/pal/game/vehicles/ship_spawn_engine_flame.c
+@@ -31,8 +31,8 @@ void ship_spawn_engine_flame_pal(void *object, int index, int alternate)
+     with what the stack held, before part_update_effect_records sets them. Retail's stack held 0x001A0000 and 0x001C0000
+     there at every spawn of a New Game flight, an alpha byte of 0, so that draw changes no pixel; the host's
+     held float bits, a puff of alpha up to 0xFD at the engine every tick. */
+- effect.unknown = 0x001A0000;
+- effect.unknown2 = 0x001C0000;
++ effect.color = 0x001A0000;
++ effect.alpha = 0x001C0000;
+ #endif
+  next = *(unsigned long long *)(o->next_frame_data + 0x10);
+  vec_fast_helper_e(first, *(unsigned long long *)(o->cur_frame_data + 0x10));
+diff --git a/src/pal/game/vehicles/ship_spawn_thruster_particles.c b/src/pal/game/vehicles/ship_spawn_thruster_particles.c
+index 83159a7e14..21dbb96a56 100644
+--- a/src/pal/game/vehicles/ship_spawn_thruster_particles.c
++++ b/src/pal/game/vehicles/ship_spawn_thruster_particles.c
+@@ -27,10 +27,10 @@ void ship_spawn_thruster_particles_pal(void *object)
+ #ifdef OPENRAC_HOSTGEN
+  /* OpenRAC: as in ship_spawn_engine_flame, the new records' colour and alpha now (+0x30, +0x38) are drawn once as
+     the stack left them; retail's alpha byte 0 there, so that first draw changes no pixel. */
+- effect.unknown = 0x001A0000;
+- effect.unknown2 = 0x001C0000;
+- spark.unknown = 0x001A0000;
+- spark.unknown2 = 0x001C0000;
++ effect.color = 0x001A0000;
++ effect.alpha = 0x001C0000;
++ spark.color = 0x001A0000;
++ spark.alpha = 0x001C0000;
+ #endif
+  next = *(unsigned long long *)(o->next_frame_data + 0x10);
+  vec_fast_helper_e(first, *(unsigned long long *)(o->cur_frame_data + 0x10));
+diff --git a/src/pal/levels/11_joba/integrate_verlet_chain.c b/src/pal/levels/11_joba/integrate_verlet_chain.c
+index 38d711f20b..25568a9d4a 100644
+--- a/src/pal/levels/11_joba/integrate_verlet_chain.c
++++ b/src/pal/levels/11_joba/integrate_verlet_chain.c
+@@ -1,8 +1,6 @@
+ /* IntegrateVerletChain_pal, the PAL copy of IntegrateVerletChain: the same C with gravity -1/720 per
+    frame squared becomes -1/500. */
+ #include "common.h"
+-#include "pvars/sliding_part.h"
+-#include "structs/voice.h"
+ #include "structs/vector.h"
+ #include "vector_math.h"
+ #include "game/math.h"
+@@ -39,21 +37,6 @@ typedef struct RotorState {
+     /* 0x380 */ u8 disabled[10];
+ } RotorState;
+ 
+-extern void func_3739C0(int);
+-
+-static inline void stop_owned_sound(SlidingPartVars *state, char *p)
+-{
+-    int slot = state->sound;
+-
+-    if (slot != -1) {
+-        VoicePoolRow *e = VOICE_ROW(slot);
+-
+-        if ((char *)e->voice.moby == p && e->voice.state)
+-            func_3739C0(slot);
+-    }
+-    state->sound = -1;
+-}
+-
+ /* Advances the thirteen chain points one Verlet step: each moves by its damped displacement
+    from its old position plus a small downward pull, and the old position takes the point's
+    previous value. The damping blends 0.97 to 0.98 with the count at 0x378. */
+diff --git a/src/pal/levels/shared/camera/update_camera_pose_trigger.c b/src/pal/levels/shared/camera/update_camera_pose_trigger.c
+index aab62933f9..cd3a941a50 100644
+--- a/src/pal/levels/shared/camera/update_camera_pose_trigger.c
++++ b/src/pal/levels/shared/camera/update_camera_pose_trigger.c
+@@ -31,7 +31,7 @@ typedef struct TileTextureFadeDrawVars {
+    C, where switching the camera on rescales its timer to 50 Hz, and the trigger taken
+    when g_current_map_index[0] is 19 and every frame of the running camera also call
+    SetHeroMoveState_pal(0x6F, 1)
+-   (hero_set_move_state_l00_pal: that function's copy in each level, which returns a value
++   (that function's copy in each level, which returns a value
+    nobody reads). As in USA, cutscene_scale_big_heads is called with the moby although its
+    parameter went unused: it is this level's copy of moby_reset_matching_effects(object), which
+    tests kinds instead of the object's id. Retail still sets up the call: the move of the
+@@ -63,8 +63,8 @@ extern CameraSystem g_camera_l01 NOT_SDA;
+ extern char g_str_moby_debug_format[];
+ extern void STUB_printf(void *, int, int);
+ extern void hero_reset_position_and_direction_pal(void *, void *, int, int);
+-extern void stub_empty_9(int);
+-extern int hero_set_move_state_l00_pal(int, int);
++extern void hero_start_move_state_walk_or_run(int);
++extern int SetHeroMoveState_pal(int, int);
+ /* Camera trigger: when the hero enters its box it takes over the camera, then hands it back
+    when the timer runs out (PAL: timer rescaled to 50 Hz). */
+ void update_camera_pose_trigger_pal(CamMoby *moby)
+@@ -144,7 +144,7 @@ void update_camera_pose_trigger_pal(CamMoby *moby)
+                 nibble = *nibble_ptr;
+                 if ((nibble & 7) != 7) *nibble_ptr = nibble + 1;
+             } }
+-            hero_set_move_state_l00_pal(0x6F, 1);
++            SetHeroMoveState_pal(0x6F, 1);
+             if (vars->lock) g_weapon_wheel_slot_six_l01.busy = 1;
+             { int camera = vars->camera; Cuboid *base = g_cuboids_l01[0];
+             qcopy(&vars->position, base[camera].position);
+@@ -155,7 +155,7 @@ void update_camera_pose_trigger_pal(CamMoby *moby)
+         if (fast_dec_word_timer(&vars->timer) || moby->active != 1) {
+             if (vars->mode) cam_set_mode_state(2);
+             else cam_set_mode_state(0);
+-            stub_empty_9(0);
++            hero_start_move_state_walk_or_run(0);
+             if (vars->lock) g_weapon_wheel_slot_six_l01.busy = 0;
+             g_cutscene_active_flag_l01[0] = 0;
+             g_camera_l01.in_water = 0;
+@@ -163,7 +163,7 @@ void update_camera_pose_trigger_pal(CamMoby *moby)
+             moby->active = 0;
+         } else {
+             if (vars->lock) g_weapon_wheel_slot_six_l01.busy = 1;
+-            hero_set_move_state_l00_pal(0x6F, 1);
++            SetHeroMoveState_pal(0x6F, 1);
+             cam_set_pose_position(&vars->position);
+             cam_set_pose_rotation(&vars->rotation);
+         }
+diff --git a/src/pal/levels/shared/enemies/spider_bot_update.c b/src/pal/levels/shared/enemies/spider_bot_update.c
+index f30d59b48f..0aa77c1020 100644
+--- a/src/pal/levels/shared/enemies/spider_bot_update.c
++++ b/src/pal/levels/shared/enemies/spider_bot_update.c
+@@ -14,6 +14,8 @@
+ #include "game/render.h"
+ #include "game/camera.h"
+ #include "game/audio.h"
++
++extern int hero_set_move_state_l00_pal(int, int);
+ extern char g_gravity_direction_l00[] __attribute__((section(".sdata")));
+ extern int g_spider_bot_timer MACRO_ADDR;
+ extern char *g_spider_bot_effect_slot[] MACRO_ADDR;
+@@ -28,7 +30,7 @@ extern char *g_turret_target_moby_l00[] MACRO_ADDR;
+ extern CameraSystem g_camera_l00;
+ extern char g_coll_hit_normal_l00[], g_collision_hit_l00[];
+ extern float g_wobbling_ball_angles[][2];
+-extern void gravity_get_dir_at_object(char *, char *, int);
++extern void moby_forward_position_call(char *, char *, int);
+ extern void moby_get_facing_direction(char *, char *);
+ extern int CollLine(char *, char *, int, char *, int);
+ extern void level_store_value_pair_pal(int, void (*)(void));
+@@ -55,7 +57,7 @@ void spider_bot_update_l00_pal(Moby *object)
+     int i, result;
+     float (*randoms)[2];
+     if ((unsigned char)(char)object->state >= SPIDER_BOT_LANDS) {
+-        gravity_get_dir_at_object(object, g_gravity_direction_l00, 1);
++        moby_forward_position_call(object, g_gravity_direction_l00, 1);
+     } else {
+         char *p = (char *)object->position;
+         moby_get_facing_direction(p, g_gravity_direction_l00);
+@@ -124,7 +126,7 @@ void spider_bot_update_l00_pal(Moby *object)
+             qcopy(object->position, hitinfo + 0x20);
+             vec_clear_128(data);
+             ForceClaimNotice(6, 0, 1);
+-            stub_empty_8(28, 1);
++            hero_set_move_state_l00_pal(28, 1);
+             cam_switch_to_camera_27(object->position, object->rot, object);
+             object->state = SPIDER_BOT_LANDS;
+             anim_start_blended_pal(object, 1, 0, 10);
+@@ -239,7 +241,7 @@ void spider_bot_update_l00_pal(Moby *object)
+         break;
+     }
+     case 8: {
+-        if (g_hero.state.current == HERO_STATE_VISIBOMB) stub_empty_8(0, 1);
++        if (g_hero.state.current == HERO_STATE_VISIBOMB) hero_set_move_state_l00_pal(0, 1);
+         if (g_camera_l00.current->id == 27) lancer_call_setup_any();
+         g_hud_timer_a_state_l00 = 0;
+         level_store_value_pair_pal(0, 0);
+diff --git a/src/pal/levels/shared/enemies/spider_bot_update_2.c b/src/pal/levels/shared/enemies/spider_bot_update_2.c
+index a0a37aca83..8519808485 100644
+--- a/src/pal/levels/shared/enemies/spider_bot_update_2.c
++++ b/src/pal/levels/shared/enemies/spider_bot_update_2.c
+@@ -13,6 +13,8 @@
+ #include "game/render.h"
+ #include "game/camera.h"
+ #include "game/audio.h"
++
++extern int SetHeroMoveState_pal(int, int);
+ extern char g_gravity_direction_l00[] __attribute__((section(".sdata")));
+ extern int g_spider_bot_timer MACRO_ADDR;
+ extern char *g_spider_bot_effect_slot[] MACRO_ADDR;
+@@ -27,7 +29,7 @@ extern char *g_turret_target_moby_l00[] MACRO_ADDR;
+ extern CameraSystem g_camera_l00;
+ extern char g_coll_hit_normal_l00[], g_collision_hit_l00[];
+ extern float g_wobbling_ball_angles[][2];
+-extern void gravity_get_dir_at_object(char *, char *, int);
++extern void moby_forward_position_call(char *, char *, int);
+ extern void moby_get_facing_direction(char *, char *);
+ extern int CollLine(char *, char *, int, char *, int);
+ extern void level_store_value_pair_pal(int, void (*)(void));
+@@ -54,7 +56,7 @@ void spider_bot_update_l01_pal(Moby *object)
+     int i, result;
+     float (*randoms)[2];
+     if ((unsigned char)(char)object->state >= SPIDER_BOT_LANDS) {
+-        gravity_get_dir_at_object(object, g_gravity_direction_l00, 1);
++        moby_forward_position_call(object, g_gravity_direction_l00, 1);
+     } else {
+         char *moby_position = (char *)object->position;
+         moby_get_facing_direction(moby_position, g_gravity_direction_l00);
+@@ -123,7 +125,7 @@ void spider_bot_update_l01_pal(Moby *object)
+             qcopy(object->position, hitinfo + 0x20);
+             vec_clear_128(data);
+             ForceClaimNotice(6, 0, 1);
+-            stub_empty_8(28, 1);
++            SetHeroMoveState_pal(28, 1);
+             cam_switch_to_camera_27(object->position, object->rot, object);
+             object->state = SPIDER_BOT_LANDS;
+             anim_start_blended_pal(object, 1, 0, 10);
+@@ -238,7 +240,7 @@ void spider_bot_update_l01_pal(Moby *object)
+         break;
+     }
+     case 8: {
+-        if (g_hero.state.current == HERO_STATE_VISIBOMB) stub_empty_8(0, 1);
++        if (g_hero.state.current == HERO_STATE_VISIBOMB) SetHeroMoveState_pal(0, 1);
+         if (g_camera_l00.current->id == 27) lancer_call_setup_any();
+         g_hud_timer_a_state_l00 = 0;
+         level_store_value_pair_pal(0, 0);
+diff --git a/src/pal/levels/shared/hero/hero_update_frame_3.c b/src/pal/levels/shared/hero/hero_update_frame_3.c
+index efd741aeb9..220d3e3a6f 100644
+--- a/src/pal/levels/shared/hero/hero_update_frame_3.c
++++ b/src/pal/levels/shared/hero/hero_update_frame_3.c
+@@ -25,7 +25,7 @@ extern int D_001A7390_sda __attribute__((sda));
+ extern void AdvanceHeroAnimation_pal(void);
+ extern void hero_update_frame_input_pal(void);
+ extern void hero_reset_mode_flags_any(void);
+-extern int hero_set_move_state_l00_pal(int a0, int a1);
++extern int hero_set_move_state_l18_pal(int a0, int a1);
+ extern int subtitle_request_voice_line_pal(int a0, int a1);
+ extern void hero_update_state_decider_any(void);
+ extern void UpdateDelayedSounds_pal(void);
+@@ -47,7 +47,7 @@ void hero_update_frame_l18_pal(void)
+                 if (g_hero.state.current != HERO_STATE_STAND_STILL) {
+                     if (FastDecTimer(((int)g_hero.moby->pvars) + 0x3BC) != 0) {
+                         g_hero.health.hp = 0;
+-                        hero_set_move_state_l00_pal(0x91, 1);
++                        hero_set_move_state_l18_pal(0x91, 1);
+                     }
+                     if (g_current_map_index == LEVEL_YEEDIL) {
+                         if (g_hero_frame_flag == 0) {
+diff --git a/src/pal/levels/shared/hero/movement/hero_choose_next_move_after_landing_2.c b/src/pal/levels/shared/hero/movement/hero_choose_next_move_after_landing_2.c
+index dcf1dc01f8..2740ffc6f9 100644
+--- a/src/pal/levels/shared/hero/movement/hero_choose_next_move_after_landing_2.c
++++ b/src/pal/levels/shared/hero/movement/hero_choose_next_move_after_landing_2.c
+@@ -14,17 +14,17 @@ void hero_choose_next_move_after_landing_l01_pal(void)
+     g_hero.camera_id = HERO_CAMERA_FOLLOW;
+     hero_resolve_stick_direction(0, 1.0f);
+     if (g_pad_state.held & PAD_R1) {
+-        hero_set_move_state_l00_pal(4, 0);
++        SetHeroMoveState_pal(4, 0);
+         set_hero_animation_pal(HERO_ANIM_CROUCH, 2, -2.0f);
+         hero_select_anim_frame(3, 0x12);
+         return;
+     }
+     if (0.3f < g_hero.stick_magnitude && g_hero.move_lock_timer == 0) {
+         if (g_hero.on_ice_ground != 0 || g_hero.wading != 0) {
+-            hero_set_move_state_l00_pal(2, 1);
++            SetHeroMoveState_pal(2, 1);
+         } else {
+             int amount;
+-            if (!hero_set_move_state_l00_pal(2, 0)) return;
++            if (!SetHeroMoveState_pal(2, 0)) return;
+             amount = 7;
+             if (g_hero.frames_since_landing > 4) amount = 12;
+             g_hero.state.step = 1;
+@@ -35,17 +35,17 @@ void hero_choose_next_move_after_landing_l01_pal(void)
+     }
+     if ((0.060000002f < g_hero.motion.forward_speed && g_hero.frames_since_landing > 2) ||
+         g_hero.state.current == HERO_STATE_PACK_LONG_JUMP) {
+-        if (hero_set_move_state_l00_pal(3, 0)) {
++        if (SetHeroMoveState_pal(3, 0)) {
+             set_hero_animation_pal(HERO_ANIM_STOP_FROM_STEP, 0, -1.0f);
+             vec_clamp_length(g_hero.motion.momentum, 0.10000001f);
+         }
+         return;
+     }
+     if (g_hero.frames_since_landing < 11 && (g_hero.anim_flags & MOBY_ANIM_ENDED) == 0) return;
+-    if (!hero_set_move_state_l00_pal(0, 0)) return;
+-    if (hero_get_idle_anim(0) == HERO_ANIM_IDLE_HURT) {
+-        set_hero_animation_pal(hero_get_idle_anim(0), 0, 12.0f);
++    if (!SetHeroMoveState_pal(0, 0)) return;
++    if (hero_get_weapon_anim_id(0) == HERO_ANIM_IDLE_HURT) {
++        set_hero_animation_pal(hero_get_weapon_anim_id(0), 0, 12.0f);
+     } else if (g_hero.anim_flags & MOBY_ANIM_ENDED) {
+-        set_hero_animation_pal(hero_get_idle_anim(0), 0, -2.0f);
++        set_hero_animation_pal(hero_get_weapon_anim_id(0), 0, -2.0f);
+     }
+ }
+diff --git a/src/pal/levels/shared/vehicles/vehicle_end_ride.c b/src/pal/levels/shared/vehicles/vehicle_end_ride.c
+index f19399d92c..3fce021036 100644
+--- a/src/pal/levels/shared/vehicles/vehicle_end_ride.c
++++ b/src/pal/levels/shared/vehicles/vehicle_end_ride.c
+@@ -16,7 +16,7 @@
+ extern CameraSystem g_camera_l08;
+ extern CollisionHit g_collision_hit_l08;
+ extern int ui_set_hook_pal(int, int, unsigned int);
+-extern int hero_set_move_state_l00_pal(void *, int);
++extern int hero_set_move_state_l08_pal(void *, int);
+ 
+ /* Ends the hero's ride on a vehicle: frees the vehicle's effects, resets the hero's state and places the hero on the ground in front of the vehicle. */
+ void vehicle_end_ride_pal(Moby *vehicle)
+@@ -28,7 +28,7 @@ void vehicle_end_ride_pal(Moby *vehicle)
+     script_queue_keyed_request(vars->request_key, vars->request);
+     ui_set_hook_pal(0, 0, 1);
+     g_hero.hide_hero = 0;
+-    hero_set_move_state_l00_pal(0, 1);
++    hero_set_move_state_l08_pal(0, 1);
+     g_hero.motion.platform_delta[2] = PAL_SPEED(PER_SEC(10));
+     g_hero.ship_class = -1;
+     g_hero.ship_moby = 0;
+diff --git a/src/pal/levels/shared/weapons/shots/gravity_bomb_spawn_projectile.c b/src/pal/levels/shared/weapons/shots/gravity_bomb_spawn_projectile.c
+index ed1919a098..50ac00e372 100644
+--- a/src/pal/levels/shared/weapons/shots/gravity_bomb_spawn_projectile.c
++++ b/src/pal/levels/shared/weapons/shots/gravity_bomb_spawn_projectile.c
+@@ -10,7 +10,7 @@
+ #include "structs/vector.h"
+ 
+ /* Creates a Gravity Bomb projectile at the given position with the given direction and random spin. */
+-char *gravity_bomb_spawn_projectile_pal(int owner, char *position, char *direction)
++char *gravity_bomb_spawn_projectile_pal(Moby *owner, char *position, char *direction)
+ {
+     Moby *object = CreateMoby(MOBY_CLASS_GRAVITY_BOMB_PROJECTILE);
+     GravityBombVars *state;
+diff --git a/src/us2/game/ui/menus/small_grid_construct.c b/src/us2/game/ui/menus/small_grid_construct.c
+index 8ca9ad7358..363897d09f 100644
+--- a/src/us2/game/ui/menus/small_grid_construct.c
++++ b/src/us2/game/ui/menus/small_grid_construct.c
+@@ -80,6 +80,6 @@ u8 *tab_screen_construct_us2(UiTabScreen *self) {
+ }
+ 
+ /* stores three consecutive words; byte-identical across all 27 levels. */
+-void tab_screen_set_tables_us2(UiTabScreen *menu, s32 tables_first, s32 tables_second, s32 tables_third) { *(s32 *)menu->tab_rows = tables_first; *(s32 *)&menu->tab_rows[1] = tables_second; *(s32 *)&menu->tab_rows[2] = tables_third; }
++void tab_screen_set_tables_us2(UiTabScreen *menu, void *tables_first, void *tables_second, void *tables_third) { *(s32 *)menu->tab_rows = tables_first; *(s32 *)&menu->tab_rows[1] = tables_second; *(s32 *)&menu->tab_rows[2] = tables_third; }
+ 
+ void tab_screen_set_enabled_us2(UiTabScreen *menu, s32 enabled) { menu->enabled = enabled; }
+diff --git a/src/us2/levels/shared/camera/update_camera_pose_trigger.c b/src/us2/levels/shared/camera/update_camera_pose_trigger.c
+index e3c542a819..deeaeb0f1b 100644
+--- a/src/us2/levels/shared/camera/update_camera_pose_trigger.c
++++ b/src/us2/levels/shared/camera/update_camera_pose_trigger.c
+@@ -56,7 +56,7 @@ extern struct {
+ extern CameraSystem g_camera_l01 NOT_SDA;
+ extern char g_str_moby_debug_format[];
+ extern void STUB_printf(void *, int, int);
+-extern void stub_empty_9(int);
++extern void hero_start_move_state_walk_or_run(int);
+ extern int ref_L01_00394240_02(int, int); /* result unused here */
+ /* Camera trigger: when Ratchet is inside the trigger box it takes over the camera until the timer ends, then resets it (USA v2.00). */
+ void UpdateCameraPoseTrigger_us2(CamMoby *moby)
+@@ -146,7 +146,7 @@ void UpdateCameraPoseTrigger_us2(CamMoby *moby)
+         if (fast_dec_word_timer(&vars->timer) || moby->active != 1) {
+             if (vars->mode) cam_set_mode_state(2);
+             else cam_set_mode_state(0);
+-            stub_empty_9(0);
++            hero_start_move_state_walk_or_run(0);
+             if (vars->lock) g_weapon_wheel_slot_six_l01.busy = 0;
+             g_cutscene_active_flag_l01[0] = 0;
+             g_camera_l01.in_water = 0;
+diff --git a/src/us2/levels/shared/hero/hero_try_grab_object.c b/src/us2/levels/shared/hero/hero_try_grab_object.c
+index 4c65d9a92e..2842e1fddc 100644
+--- a/src/us2/levels/shared/hero/hero_try_grab_object.c
++++ b/src/us2/levels/shared/hero/hero_try_grab_object.c
+@@ -12,6 +12,8 @@
+ #include "structs/hit_info.h"
+ #include "game/render.h"
+ #include "structs/impact.h"
++
++extern int hero_set_move_state_l00_us2(int, int);
+ extern char g_impact_queue_l00[];
+ extern int g_current_game_mode_l00 __attribute__((sda));
+ extern unsigned char g_multiplier_kills __attribute__((sda));
+@@ -78,7 +80,7 @@ int hero_try_grab_object_us2(int apply)
+     case HERO_AS_RATCHET: {
+         p = g_hero.damage_source_moby;
+         if (p && (p->oclass == MOBY_CLASS_ELECTRIC_ARC_LIGHT || p->oclass == MOBY_CLASS_FLEET_TURRET_SHOT)) {
+-            stub_empty_8(125, 1);
++            hero_set_move_state_l00_us2(125, 1);
+             return 1;
+         }
+         if ((g_hero.state.current == HERO_STATE_LOOK || g_hero.state.current == HERO_STATE_LOOK_WITH_WEAPON || g_hero.item_mode) &&
+@@ -87,7 +89,7 @@ int hero_try_grab_object_us2(int apply)
+             if (p)
+                 AdjustPlayerHealth_us2(FloatToInt(p->scale));
+             if (!g_hero.health.hp)
+-                stub_empty_8(22, 1);
++                hero_set_move_state_l00_us2(22, 1);
+             g_hero.invulnerable_frames = 77;
+             if (!g_hero.glow_quads_timer)
+                 g_hero.glow_quads_timer = 18;
+@@ -95,13 +97,13 @@ int hero_try_grab_object_us2(int apply)
+             return 0;
+         }
+         if (g_hero.state.control_mode == HERO_MODE_WATER_SURFACE)
+-            stub_empty_8(114, 1);
++            hero_set_move_state_l00_us2(114, 1);
+         else if (g_hero.state.control_mode == HERO_MODE_SWIM)
+-            stub_empty_8(115, 1);
++            hero_set_move_state_l00_us2(115, 1);
+         else if (slot->flags & 8)
+-            stub_empty_8(140, 1);
++            hero_set_move_state_l00_us2(140, 1);
+         else
+-            stub_empty_8(22, 1);
++            hero_set_move_state_l00_us2(22, 1);
+         if (g_hero.state.current == HERO_STATE_SURFACE_HURT) {
+             qzero(v);
+         } else {
+@@ -115,7 +117,7 @@ int hero_try_grab_object_us2(int apply)
+         break;
+     }
+     case HERO_AS_CLANK: {
+-        stub_empty_8(66, 1);
++        hero_set_move_state_l00_us2(66, 1);
+         hero_flatten_push_vector(v, special, PER_SEC(5), PER_SEC(3));
+         break;
+     }
+diff --git a/src/us2/levels/shared/moby/groups/group_encounter_controller_update.c b/src/us2/levels/shared/moby/groups/group_encounter_controller_update.c
+index 3927aa5bbd..edecd262cf 100644
+--- a/src/us2/levels/shared/moby/groups/group_encounter_controller_update.c
++++ b/src/us2/levels/shared/moby/groups/group_encounter_controller_update.c
+@@ -133,7 +133,7 @@ void group_encounter_controller_update_us2(Moby *object)
+                 }
+             } else {
+                 g_weapon_wheel_slot_seven_l19[1] = 0;
+-                hero_start_loader_state(0);
++                snd_start_mode_sound(0);
+                 g_warp_sequence_state = 0;
+                 if (!g_has_mapper[0] && g_game_flag_table[PROGRESS_MOTHERSHIP_REWARD]) {
+                     give_item(ITEM_MAPPER);
+-- 
+2.43.0
+

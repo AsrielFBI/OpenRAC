@@ -691,7 +691,7 @@ static float list_row_step(void) {
     return list_steps[1] != 0.0f ? list_steps[1] : GREF(float, LIST_ROW_STEP);
 }
 
-/* The rows' step with the extra rows: whole lines, as tab_menu_update_list hands the text its step
+/* The rows' step with the extra rows: whole lines, as tab_screen_update_list hands the text its step
  * as an int (a step a hair under 32 would be 31, a line short each row). */
 static int list_rows_step(void) {
     return (int)list_row_step() * PAUSE_OPTIONS_ROWS / (PAUSE_OPTIONS_ROWS + extra_rows());
@@ -887,7 +887,7 @@ static gaddr video_items_of(gaddr items) {
 #define SPECIALS_LIST 2
 #define SPECIALS_GAME_ROWS 6 /* the Help list's art has a row more */
 #define GADGETS_ICON 5       /* the Help list's Gadgets row: its picture of the lists' sheet */
-#define SPRITE_FRAME 0x38u   /* the value object_set_value_float (func_003363C0) sets: the frame */
+#define SPRITE_FRAME 0x38u   /* the value sprite_set_frame (func_003363C0) sets: the frame */
 #define HELP_FRAME 0.0f
 
 static gaddr specials_items, specials_icons;
@@ -948,10 +948,10 @@ static gaddr specials_items_of(gaddr items, gaddr options) {
 }
 
 /* The pause menu's lists set up: the Options list gets the copy with the port's rows. */
-void func_00341540(gaddr list, int main_items, int options_items, int third_items) {
-    const gaddr specials = specials_items_of((gaddr)third_items, (gaddr)options_items);
+void func_00341540(gaddr list, gaddr main_items, gaddr options_items, gaddr third_items) {
+    const gaddr specials = specials_items_of(third_items, options_items);
 
-    func_00341540__game(list, main_items, (int)video_items_of((gaddr)options_items), (int)specials);
+    func_00341540__game(list, main_items, video_items_of(options_items), specials);
 }
 
 static int specials_text(int id) {

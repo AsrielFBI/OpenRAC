@@ -382,18 +382,18 @@ static void world_quad(gaddr a0, gaddr a1) {
 }
 
 /* Draws the quad record `a0` in the world, through the matrix at `a1` when it is set. */
-void func_00280B90(gaddr a0, int a1, int a2) {
+void func_00280B90(gaddr a0, gaddr a1, int a2) {
     (void)a2;
-    world_quad(a0, (gaddr)a1);
+    world_quad(a0, a1);
 }
 
-/* Draws a quad as the routine's entry above does; this entry's `a1` is a pointer already. */
+/* Draws a quad as the routine's entry above does. */
 void func_00280B90_1(gaddr a0, gaddr a1, int a2) {
     (void)a2;
     world_quad(a0, a1);
 }
 
-/* Draws a quad as the routine's entry above does; this entry's `a1` is a pointer already. */
+/* Draws a quad as the routine's entry above does. */
 void func_00280B90_7(gaddr a0, gaddr a1, int a2) {
     (void)a2;
     world_quad(a0, a1);

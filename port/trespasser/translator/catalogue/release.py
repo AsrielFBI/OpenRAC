@@ -622,8 +622,10 @@ def configured(source: Path, config_dir: Path, cfg: dict) -> Release | None:
 
 # ---------------------------------------------------------------- building the table
 
-def build_rac2(source: Path, version: str, versionmap: Path | None, uses: Counter, pair_hooks: bool = True) -> dict:
-    """A Going Commando release's table of names, built from the decompilation's catalogues."""
+def build_rac2(source: Path, version: str, versionmap: Path | None, uses: Counter, pair_hooks: bool = True,
+               port: frozenset[str] = frozenset()) -> dict:
+    """A Going Commando release's table of names, built from the decompilation's catalogues. PORT:
+    the names only the port states (port_tokens): one the release has no address for is left out."""
     us, rel = RAC2_RELEASES["us"], RAC2_RELEASES[version]
     tag = rel["tag"]
     evidence: Counter = Counter()
@@ -769,7 +771,19 @@ def build_rac2(source: Path, version: str, versionmap: Path | None, uses: Counte
         m = NAME.match(sym)
         if m:
             cores.add(core(m.group(1), int(m.group(3)) if m.group(3) else None, int(m.group(4), 16), m.group(2)))
-    for name in sorted(cores - set(names)):
+    # The catalogue's row at each place of v1.01, and each row's places in the release: a function by
+    # its address (func_00132A10) is the row there (func_001329F0), wherever the release has it.
+    us_row_at: dict[tuple[int | None, int], str] = {(None, a): n for n, a, _ in us_boot}
+    us_row_at.update((pl, n) for n, _, _, places in us_levels for pl in places)
+    r_row_place: dict[tuple[str, int | None], int] = {(n, None): a for n, a, _ in r_boot}
+    r_row_place.update(((n, lv), a) for n, _, _, places in r_levels for lv, a in places)
+
+    def at_place(level: int | None, address: int) -> int | None:
+        row = us_row_at.get((level, address))
+        return r_row_place.get((row, level)) if row else None
+
+    port_only = {n for n in port if (m := NAME.fullmatch(n)) and not m.group(2)} - cores
+    for name in sorted((cores | port_only) - set(names)):
         m = NAME.fullmatch(name)
         kind, tagged = m.group(1), m.group(2)
         level, address = (int(m.group(3)) if m.group(3) else None), int(m.group(4), 16)
@@ -784,6 +798,8 @@ def build_rac2(source: Path, version: str, versionmap: Path | None, uses: Counte
         value, how, at = None, None, level
         if name in r_values.get(home, {}):
             value, how = r_values[home][name], f"{what}: the release's build"
+        elif not tagged and kind == "func" and (v := at_place(level, address)) is not None:
+            value, how = v, "function: the catalogue's row at its address"
         elif not tagged and (v := (mapped(home, address) if kind == "D" else mapped_function(home, address))) is not None:
             value, how = v, f"{what}: versionmap ({'exact' if kind == 'D' else 'paired'})"
         elif (not tagged and kind == "D" and versionmap
@@ -801,6 +817,8 @@ def build_rac2(source: Path, version: str, versionmap: Path | None, uses: Counte
                     if kind == "func" and level is None and value >= level_base:
                         at = int(program)     # a level's copy: a function of that level
                     break
+        if value is None and name in port_only:
+            continue
         if value is None:
             names[name] = name.replace(f"{'func' if kind == 'func' else 'D'}_", f"{'func' if kind == 'func' else 'D'}_{DEAD}_", 1)
             evidence[f"{what}: no value (marked)"] += 1
@@ -1158,6 +1176,27 @@ def link_only_words(text: str, values: dict[str, dict[str, int]], readable: dict
     return out
 
 
+TWIN_DATA = re.compile(r"F[0-9a-f]{8}_D_([0-9A-F]{8})")
+
+
+def twin_data(text: str, readable: dict[str, str], release: Release) -> dict[str, str]:
+    """The executable's data a file reads under two names, which are one address in the release: PAL's
+    menu_label_draw.c has g_menu_system (D_001F2840, a MenuSystem) and g_hud_screen_data
+    (D_PAL_001F2840, bytes). One name cannot be declared with two types, so all but the first take
+    another spelling of the address (F<n>_D_<address>, one of the table's values)."""
+    spelled: dict[str, dict[str, set[str]]] = {}
+    for word in set(re.findall(r"(?<![\w])[A-Za-z_]\w*", text)):
+        name = readable.get(word, word)
+        new = release.name(name) if name.startswith("D_") else ""
+        if re.fullmatch(r"D_[0-9A-F]{8}", new):
+            spelled.setdefault(new, {}).setdefault(name, set()).update((name, word))
+    out = {}
+    for new, names in spelled.items():
+        for i, name in enumerate(sorted(names)[1:], 1):
+            out.update((word, f"F{i:08x}_{new}") for word in sorted(names[name]))
+    return out
+
+
 def names_word(text: str, word: str, address: bool) -> bool:
     """Whether TEXT has WORD: an address name (func_0026F790) as ANY reads one, so a suffix after
     an underscore is another name's; a readable one (stub_empty_17) whole."""
@@ -1255,6 +1294,10 @@ def units(source: Path, version: str, release: Release, parts: dict, sources: li
                         continue
                     out.setdefault(rel, {})[word] = new
                     evidence["function: one the release lacks, where its build linked the primary's C"] += 1
+            for word, new in twin_data(text, readable or {}, release).items():
+                if word not in out.get(rel, {}):
+                    out.setdefault(rel, {})[word] = new
+                    evidence["global: another spelling of an address its file has under two names"] += 1
             if unit_level is None:
                 continue
             found = {m.group(0) for m in SHORT.finditer(text)}
@@ -1401,6 +1444,18 @@ def used_tokens(source: Path, sources: list[str], skip: list[str] = (),
     return out
 
 
+def port_tokens(primary: Path) -> frozenset[str]:
+    """The address names the primary's port states itself (its hostgen.json, tables, hand and host
+    C, and the host C its releases share): the C can stop using one (a function that got a name of
+    the catalogue's), and the release's port still needs it in the release's names."""
+    out: set[str] = set()
+    for d in (primary, primary.parent / primary.name.partition("-")[0]):
+        for p in d.rglob("*"):
+            if p.suffix in (".c", ".h", ".cpp", ".tsv", ".json") and p.name != "derived_names.json" and "checks" not in p.parts:
+                out.update(m.group(0) for m in NAME.finditer(p.read_text(errors="replace")))
+    return frozenset(out)
+
+
 def main(argv: list[str] | None = None) -> int:
     """Run the build or name command and return the exit code."""
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
@@ -1448,10 +1503,11 @@ def write_table(args: argparse.Namespace, cfg: dict, table_path: Path, source: P
         DEAD_NOW = RAC1_RELEASES[version]["dead"]
         source_note = {"commit": None, "version": version, "table": "version_relocs.py (rac1-decomp's tools/version_check.py)"}
     else:
-        parts = build_rac2(source, version, args.map, uses)
+        stated = port_tokens(args.game.resolve().parent.parent / FACTS[version]["primary"])
+        parts = build_rac2(source, version, args.map, uses, port=stated)
         if parts["hooks"]:
             # What the catalogues alone name each hook, for the release's own C (units).
-            unpaired = build_rac2(source, version, args.map, uses, pair_hooks=False)["names"]
+            unpaired = build_rac2(source, version, args.map, uses, pair_hooks=False, port=stated)["names"]
             parts["catalogue_hooks"] = {h: unpaired.get(h, h) for h in parts["hooks"]}
         release = Release({"names": parts["names"]})
         release.readable = readable
@@ -1461,6 +1517,10 @@ def write_table(args: argparse.Namespace, cfg: dict, table_path: Path, source: P
         derived = derived_values(parts, release, RAC2_RELEASES[version]["level_base"],
                                  json.loads(primary_table.read_text()) if primary_table.is_file() else None,
                                  args.map)
+        for new in {w for words in unit_names.values() for w in words.values()}:
+            if m := TWIN_DATA.fullmatch(new):
+                derived["values"][new] = f"{int(m.group(1), 16):#010x}"
+        derived["values"] = dict(sorted(derived["values"].items()))
         # Another spelling of a name (F<hash>_FUN_<address>, F<hash>_D_<address>) that no C the release's
         # build placed uses has no value of its own: the release's address of that name, never the primary's.
         if cfg.get("derived"):
