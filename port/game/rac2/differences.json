@@ -188,6 +188,16 @@
       "refs": ["port/game/rac2-ntsc/hand/func_L14_003F4F98.c", "games/rac2/decomp src/us2/levels/14_aranos_prison/help_prompt_update.c"]
     },
     {
+      "id": "tabora-arrival",
+      "kind": "always",
+      "group": "gameplay",
+      "name": "Tabora arrival",
+      "discs": ["ntsc", "pal", "ntsc2"],
+      "original": "Arriving on Tabora with its desert spawn point saved but without its wrench upgrade (a challenge mode save whose wrench is back at its starting level), the hero is sent to the desert while the level loads the mines below it: he falls through empty space back to that point, without end.",
+      "port": "Until the wrench has Tabora's upgrade, the hero stays where he arrives, in the mines the level loads, where the upgrade is. A hero with the upgrade is sent to the desert as on the disc.",
+      "refs": ["port/game/rac2/host/tabora_arrival.c", "games/rac2/decomp src/levels/08_tabora/tabora_progress_update.c"]
+    },
+    {
       "id": "mapper-markers",
       "kind": "always",
       "group": "gameplay",
