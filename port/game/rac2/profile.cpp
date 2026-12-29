@@ -39,6 +39,10 @@ namespace {
 // The level number of Oozla, whose clouds and sun get defaults below (assumed).
 constexpr int kOozlaLevel = 1;
 
+// The levels of the two Giant Clank battles.
+constexpr int kDobboOrbit = 22;
+constexpr int kDamoselOrbit = 23;
+
 // Each program's copy of the engine's globals. Every value was read from the instructions of that
 // program's copy of the same function, as levels' copies differ only in addresses:
 // - camera_rows: BuildViewMatrices (func_00279D18) keeps it in $s2: the camera's rotation rows
@@ -97,6 +101,9 @@ struct Release {
     std::uint32_t shadow_directions;
     // The hero's record (hero_state).
     std::uint32_t hero_state;
+    // The words with the Giant Clank battles' lists of ties and of shrubs, one list for each
+    // building (scenery_hidden_by_distance).
+    std::array<std::uint32_t, 2> building_lists;
 };
 
 // USA v1.01's, as the decompilation names them.
@@ -145,6 +152,7 @@ constexpr Release kNtsc{
     {0x00216280u, 0x00212620u, 0x001B1598u},
     0x001B1B90u,
     0x00189E20u,
+    {0x001A9014u, 0x001A901Cu},
 };
 // clang-format on
 
@@ -524,14 +532,14 @@ void read_view_context(std::span<const std::uint8_t> ram, const Addresses& a, ho
     s.background_colour = background;
 }
 
-// Appends to `mobys` each live moby of the program's table (`a.moby_first` to `a.moby_end`),
-// with the parts the game draws of it; nothing when the table is not whole records inside RAM.
-void read_mobys(
-    std::span<const std::uint8_t> ram,
-    const Addresses& a,
-    const Release& r,
-    std::vector<host::LiveMoby>& mobys
-) {
+// The program's moby table in RAM, `first` to `end`; both 0 when it is not whole records there.
+struct MobyTable {
+    std::uint32_t first = 0;
+    std::uint32_t end = 0;
+};
+
+// Reads where the program's moby table is, from the words at `a.moby_first` and `a.moby_end`.
+MobyTable moby_table(std::span<const std::uint8_t> ram, const Addresses& a) {
     // The table starts at the word before moby_first (the mobys the level places); moby_first is
     // where the spawned ones begin, as in Ratchet & Clank.
     const auto ram_size = static_cast<std::uint32_t>(ram.size());
@@ -554,8 +562,21 @@ void read_mobys(
 
     // No table, or one that is not whole records inside RAM: no mobys this tick.
     if (first == 0 || end <= first || end > ram.size() || (end - first) % 0x100 != 0) {
-        return;
+        return {};
     }
+
+    return {first, end};
+}
+
+// Appends to `mobys` each live moby of the program's table (`a.moby_first` to `a.moby_end`),
+// with the parts the game draws of it; nothing when the table is not whole records inside RAM.
+void read_mobys(
+    std::span<const std::uint8_t> ram,
+    const Addresses& a,
+    const Release& r,
+    std::vector<host::LiveMoby>& mobys
+) {
+    const auto [first, end] = moby_table(ram, a);
 
     // Every 0x100-byte moby record from the table's start to its end.
     for (std::uint32_t m = first; m < end; m += 0x100) {
@@ -668,6 +689,78 @@ std::array<std::uint32_t, 14> controller_parts(
     }
 
     return parts;
+}
+
+// A building of the Giant Clank battles (barrier_pieces_update): the class of the moby that runs
+// it, its state while it stands, and its private values: its two lists' numbers, its layers (14 at
+// most), the solid piece that stands for each layer once it is hit, and whether it is hidden.
+constexpr int kBuildingClass = 3389;
+constexpr std::uint8_t kBuildingStands = 1;
+constexpr std::uint32_t kBuildingTies = 0x10;
+constexpr std::uint32_t kBuildingShrubs = 0x16;
+constexpr std::uint32_t kBuildingLayers = 0x18;
+constexpr std::uint32_t kBuildingPieces = 0x50;
+constexpr std::uint32_t kBuildingHidden = 0xCC;
+constexpr std::uint32_t kBuildingMostLayers = 14;
+// How far from its layer a tie is that a solid piece replaced, in units (barrier_pieces_update).
+constexpr float kReplacedTieReach = 2.0f;
+
+// Returns the numbers in list `list` of the table of lists the word at `table` points to: shorts,
+// the last with bit 15 set. Empty for a list below zero, which is none.
+std::vector<std::uint32_t> building_list(
+    std::span<const std::uint8_t> ram, std::uint32_t table, std::int32_t list
+) {
+    std::vector<std::uint32_t> numbers;
+    const auto lists = host::read_guest<std::uint32_t>(ram, table);
+
+    // No list, or no table yet.
+    if (list < 0 || lists == 0) {
+        return numbers;
+    }
+
+    const auto first =
+        host::read_guest<std::uint32_t>(ram, lists + static_cast<std::uint32_t>(list) * 4);
+
+    // More entries than a level has ties mean a list without an end: 1024 at most (assumed).
+    for (std::uint32_t i = 0; first != 0 && i < 1024; ++i) {
+        const auto entry = host::read_guest<std::uint16_t>(ram, first + i * 2);
+
+        numbers.push_back(entry & 0x7FFFu);
+
+        // The last entry.
+        if ((entry & 0x8000u) != 0) {
+            break;
+        }
+    }
+
+    return numbers;
+}
+
+// Returns whether the building with the private values at `vars` has a solid piece in place of the
+// tie at `place`: hit, the game hides that tie for good.
+bool tie_replaced(
+    std::span<const std::uint8_t> ram, std::uint32_t vars, const renderer::Vec3& place
+) {
+    // Each layer with a solid piece.
+    for (std::uint32_t i = 0; i < kBuildingMostLayers; ++i) {
+        const auto layer = host::read_guest<std::uint32_t>(ram, vars + kBuildingLayers + i * 4);
+
+        // Not hit, or no layer.
+        if (layer == 0
+            || host::read_guest<std::uint32_t>(ram, vars + kBuildingPieces + i * 4) == 0) {
+            continue;
+        }
+
+        const renderer::Vec3 at = vec3(ram, layer + 0x10);
+        const renderer::Vec3 apart{at[0] - place[0], at[1] - place[1], at[2] - place[2]};
+
+        // The game's own test when it replaces the tie.
+        if (renderer::dot(apart, apart) <= kReplacedTieReach * kReplacedTieReach) {
+            return true;
+        }
+    }
+
+    return false;
 }
 
 // Each disc's sounds: 52 slots of 112 bytes, 0x70 past the head of the sound state (games/rac2's
@@ -917,6 +1010,58 @@ public:
     // Yeedil's strip of ceiling (kNearTerrain).
     [[nodiscard]] std::span<const host::NearTerrain> near_terrain() const override {
         return kNearTerrain;
+    }
+
+    // The Giant Clank battles.
+    [[nodiscard]] bool small_planet(int level) const override {
+        return level == kDobboOrbit || level == kDamoselOrbit;
+    }
+
+    // A building past the horizon hides its ties and shrubs (moby_toggle_linked_by_distance) and
+    // shows them again as the camera comes round the planet.
+    [[nodiscard]] host::HiddenScenery scenery_hidden_by_distance(
+        std::span<const std::uint8_t> ram, int level
+    ) const override {
+        host::HiddenScenery hidden;
+
+        const auto matrices = host::read_guest<std::uint32_t>(
+            ram, openrac_relocate_data(m_release.scenery_matrices[0])
+        );
+
+        const auto [first, end] = moby_table(ram, addresses(level));
+
+        // Each building that stands and is hidden. Its moby has no mesh, so it is not in the state.
+        for (std::uint32_t moby = first; moby < end; moby += 0x100) {
+            // Not a building, or one that is destroyed.
+            if (host::read_guest<std::int16_t>(ram, moby + kMobyClass) != kBuildingClass
+                || host::read_guest<std::uint8_t>(ram, moby + 0x20) != kBuildingStands) {
+                continue;
+            }
+
+            const auto vars = host::read_guest<std::uint32_t>(ram, moby + kPrivateVars);
+
+            // It shows, or has no private values.
+            if (vars == 0 || host::read_guest<std::int32_t>(ram, vars + kBuildingHidden) == 0) {
+                continue;
+            }
+
+            const auto ties = host::read_guest<std::int32_t>(ram, vars + kBuildingTies);
+            const auto shrubs = host::read_guest<std::int16_t>(ram, vars + kBuildingShrubs);
+
+            // Its ties, without those a solid piece replaced. A matrix is 0x40 bytes, its place last.
+            for (const std::uint32_t tie : building_list(ram, m_release.building_lists[0], ties)) {
+                // A replaced tie stays hidden.
+                if (!tie_replaced(ram, vars, vec3(ram, matrices + tie * 0x40 + 0x30))) {
+                    hidden.ties.push_back(tie);
+                }
+            }
+
+            const auto list = building_list(ram, m_release.building_lists[1], shrubs);
+
+            hidden.shrubs.insert(hidden.shrubs.end(), list.begin(), list.end());
+        }
+
+        return hidden;
     }
 
     // The VRAM base of the frame (D_001A72DC in bytes / 256): past the two display buffers, where

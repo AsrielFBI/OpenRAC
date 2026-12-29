@@ -219,6 +219,16 @@
       "refs": ["port/game/rac2/host/map_markers.c", "games/rac2/decomp src/us2/game/ui/display/map_draw_class_markers.c"]
     },
     {
+      "id": "giant-clank-planets",
+      "kind": "always",
+      "group": "limits",
+      "name": "Giant Clank planets",
+      "discs": ["ntsc", "pal", "ntsc2"],
+      "original": "In the two Giant Clank battles (Dobbo Orbit and Damosel Orbit) the ground and buildings get simpler with distance. Buildings past the horizon are taken away, and ground in view can go missing from a high jump.",
+      "port": "With Draw distance on Unlimited the whole planet is drawn, always at full detail. Destroyed buildings stay gone. The other steps of Draw distance keep the game's own choice.",
+      "refs": ["port/game/rac2/profile.cpp", "port/game/common/frontend/world.cpp", "games/rac2/decomp src/levels/shared/hero/player_slot_has_object.c"]
+    },
+    {
       "id": "frames-between-ticks",
       "kind": "port",
       "name": "Frames between ticks",

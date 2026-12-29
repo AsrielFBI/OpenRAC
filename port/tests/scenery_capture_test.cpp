@@ -184,6 +184,7 @@ void test_tie_classes() {
     constexpr std::uint32_t kTable = 0xC00;  // Synthetic class table, header and packets.
     constexpr std::uint32_t kHeader = 0xC40;
     constexpr std::uint32_t kPackets = 0xC80;
+
     const auto captured = [&] {
         return openrac::frontend::capture_scenery(
             fixture.ram, kWords, fixture.state, 1.0f, kCounts, -1, {.tie_classes = kTable}
@@ -267,6 +268,17 @@ void test_level_words_and_tie_cap_offset() {
     CHECK(captured.scenery.matrices[0].size() == kCounts[0]);
 }
 
+// Checks that only the named records show again, and that one past the captured records is left out.
+void test_show_hidden() {
+    Fixture fixture;
+    auto scenery = fixture.capture().scenery;
+
+    CHECK(scenery.tie_hidden == std::vector<std::uint8_t>({0, 1, 1}));
+    openrac::frontend::show_hidden(scenery, {.ties = {1, 3}, .shrubs = {2, 0x7FFF}});
+    CHECK(scenery.tie_hidden == std::vector<std::uint8_t>({0, 0, 1}));
+    CHECK(scenery.shrub_hidden == std::vector<std::uint8_t>({0, 1, 0}));
+}
+
 // Checks that edits keep each original instance's lighting, colour, movement and visibility,
 // leaving added instances as loaded.
 void test_edited_list_follows_its_own_records() {
@@ -326,6 +338,7 @@ int main() {
         test_terrain_place();
         test_level_words_and_tie_cap_offset();
         test_near_terrain_hides_from_afar();
+        test_show_hidden();
         test_edited_list_follows_its_own_records();
     } catch (...) {
         CHECK(false);

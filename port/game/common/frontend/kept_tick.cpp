@@ -102,20 +102,8 @@ void light_scene(std::span<const std::uint8_t> ram, const host::GameState& state
     give_light_bank(ram);
 
     // The game's occlusion mask, which picks retail's fallback outside the baked grid.
-    std::optional<scene::Pvs::Mask> occlusion;
-
-    // A game whose profile names an occlusion mask gives it to the scene.
-    if (occlusion_address() != 0) {
-        const gaddr mask = occlusion_in_ram();
-
-        // A mask past the end of the game's memory is not read.
-        if (mask + sizeof(scene::Pvs::Mask) <= ram.size()) {
-            occlusion.emplace();
-            std::memcpy(occlusion->data(), ram.data() + mask, occlusion->size());
-        }
-    }
-
-    g->render.scene.set_game_pvs(occlusion);
+    g->render.scene.set_game_pvs(scene_occlusion(ram));
+    g->render.scene.set_full_detail(whole_planet_drawn());
 }
 
 namespace {
@@ -320,6 +308,7 @@ void keep_tick(
     }
 
     const bool was_cutscene = k.cutscene;
+
     k.backdrop = g->backdrop.drawing;
 
     // The level program's camera mode has no bearing on a menu flight.

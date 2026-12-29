@@ -864,6 +864,10 @@ gaddr light_bank_in_ram();
 // without it (frontend/world.cpp).
 gaddr occlusion_address();
 gaddr occlusion_in_ram();
+// Whether a small planet is drawn whole, at full detail (Unlimited draw distance).
+bool whole_planet_drawn();
+// The mask the scene is culled by this tick; empty for a game without one.
+std::optional<scene::Pvs::Mask> scene_occlusion(std::span<const std::uint8_t> ram);
 
 // Uploads level `number`'s geometry and makes the renderers that draw it. Below 0 the boot program
 // runs: the title world (level 0 where it was not extracted), or at -2 the flight between planets

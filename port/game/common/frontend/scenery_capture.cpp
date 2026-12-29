@@ -420,6 +420,22 @@ CapturedScenery capture_scenery(
     return std::move(capture.output);
 }
 
+void show_hidden(scene::GameScenery& scenery, const host::HiddenScenery& hidden) {
+    // Clears each number of `numbers` in `flags`; one past the captured records is left out.
+    const auto show = [](std::vector<std::uint8_t>& flags, std::span<const std::uint32_t> numbers) {
+        // Each record to show.
+        for (const std::uint32_t number : numbers) {
+            // The capture may hold fewer records, or none.
+            if (number < flags.size()) {
+                flags[number] = 0;
+            }
+        }
+    };
+
+    show(scenery.tie_hidden, hidden.ties);
+    show(scenery.shrub_hidden, hidden.shrubs);
+}
+
 void hide_near_terrain(
     scene::GameScenery& scenery,
     std::span<const host::NearTerrain> boxes,

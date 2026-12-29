@@ -2042,6 +2042,13 @@ void test_moby_lod_holds_between_ticks() {
         scene.choose_moby_lods(live, captured, level, {0.0f, 0.0f, 0.0f}, 1.0f);
         CHECK(live[0].model == kLow);
     }
+
+    // At full detail the high mesh stays at any distance.
+    std::vector<scene::Instance> live{tick};
+
+    scene.set_full_detail(true);
+    scene.choose_moby_lods(live, captured, level, {0.0f, 0.0f, 0.0f}, 1.0f);
+    CHECK(live[0].model == kHigh);
 }
 
 }  // namespace

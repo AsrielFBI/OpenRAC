@@ -18,6 +18,7 @@
 #include <format>
 #include <future>
 #include <memory>
+#include <optional>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -606,6 +607,39 @@ gaddr occlusion_in_ram() {
     // A level program that carries the engine holds the mask; else the executable does.
     return level >= 0 ? openrac_relocate_level_data(level, occlusion_address())
                       : openrac_relocate_data(occlusion_address());
+}
+
+// Whether the whole level is drawn, all at full detail: a small planet at Unlimited draw distance
+// (GameProfile::small_planet).
+bool whole_planet_drawn() {
+    return settings::get().draw_distance == 0 && g->render.profile->small_planet(g->loaded);
+}
+
+// The occlusion mask the scene is culled by: the game's, or one that shows everything where the
+// whole planet is drawn. Empty for a game without a mask.
+std::optional<scene::Pvs::Mask> scene_occlusion(std::span<const std::uint8_t> ram) {
+    // The game names no mask.
+    if (occlusion_address() == 0) {
+        return std::nullopt;
+    }
+
+    // The planet's masks leave out ground that is in view.
+    if (whole_planet_drawn()) {
+        return scene::Pvs::all_visible();
+    }
+
+    const gaddr at = occlusion_in_ram();
+
+    // A mask past the end of the game's memory is not read.
+    if (at + sizeof(scene::Pvs::Mask) > ram.size()) {
+        return std::nullopt;
+    }
+
+    scene::Pvs::Mask mask;
+
+    std::memcpy(mask.data(), ram.data() + at, mask.size());
+
+    return mask;
 }
 
 // Installs an imported model after applying its mod-owned options to its private scene copy.

@@ -169,6 +169,12 @@ struct DiagnosticsInput {
     void* game = nullptr;
 };
 
+// Scenery the game hides, by the numbers of its records.
+struct HiddenScenery {
+    std::vector<std::uint32_t> ties;
+    std::vector<std::uint32_t> shrubs;
+};
+
 // Terrain of one level that shows only from near: a piece whose sphere's centre is in the box is
 // hidden while the camera is farther from it than `reach`. World units.
 struct NearTerrain {
@@ -580,6 +586,19 @@ public:
     // The terrain the port hides from afar though the game's occlusion mask shows it: pieces of
     // rooms that hang in the sky of another place. None for a game without such pieces.
     [[nodiscard]] virtual std::span<const NearTerrain> near_terrain() const { return {}; }
+
+    // Whether `level` is a small round planet, all of it outdoors and in view from a high jump.
+    // Unlimited draw distance draws it whole and at full detail: the game's occlusion mask, baked
+    // for a camera near the ground, leaves out ground in view there.
+    [[nodiscard]] virtual bool small_planet(int /*level*/) const { return false; }
+
+    // Returns the ties and shrubs of small planet `level` that the game's own objects hide only
+    // because they are far, for Unlimited draw distance to show.
+    [[nodiscard]] virtual HiddenScenery scenery_hidden_by_distance(
+        std::span<const std::uint8_t> /*ram*/, int /*level*/
+    ) const {
+        return {};
+    }
 
     // Returns the executable's address of the shadow directions the hero's shadow is cast
     // along (relocated to the loaded program's copy when read); 0 for a game without them.

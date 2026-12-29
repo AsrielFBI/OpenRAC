@@ -7,7 +7,6 @@
 #include <array>
 #include <bit>
 #include <cstdint>
-#include <cstring>
 #include <format>
 #include <optional>
 #include <span>
@@ -211,19 +210,18 @@ std::optional<scene::GameScenery> scenery_matrices(
         captured.scenery, g->render.profile->near_terrain(), g->loaded, state.camera_position
     );
 
+    // A planet drawn whole shows what the game's own objects hide only because it is far.
+    if (whole_planet_drawn()) {
+        show_hidden(
+            captured.scenery,
+            g->render.profile->scenery_hidden_by_distance(ram, openrac_game_loaded_level())
+        );
+    }
+
     const auto& result = captured.scenery;
     const std::uint32_t tie_cap = captured.tie_cap;
     const float shrub_cap = captured.shrub_cap;
-    std::optional<scene::Pvs::Mask> mask;
-
-    // A game whose profile names an occlusion mask culls by it.
-    if (occlusion_address() != 0) {
-        // A mask past the end of the game's memory is not read.
-        if (const gaddr m = occlusion_in_ram(); m + sizeof(scene::Pvs::Mask) <= ram.size()) {
-            mask.emplace();
-            std::memcpy(mask->data(), ram.data() + m, mask->size());
-        }
-    }
+    const std::optional<scene::Pvs::Mask> mask = scene_occlusion(ram);
 
     log_scenery_culls(result, mask.has_value(), tie_cap, shrub_cap);
     log_scenery_left_out(result, mask, tie_cap, shrub_cap);

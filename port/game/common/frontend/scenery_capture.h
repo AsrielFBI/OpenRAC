@@ -66,6 +66,9 @@ void order_as_loaded(
     std::span<const scene::Instance> loaded
 );
 
+// Shows again the ties and shrubs of `hidden` in `scenery`, captured in the game's records' order.
+void show_hidden(scene::GameScenery& scenery, const host::HiddenScenery& hidden);
+
 // Marks as far each captured terrain fragment in one of `boxes` of `level` while the camera at
 // `eye` (world units) is beyond that box's reach, at every draw distance.
 void hide_near_terrain(

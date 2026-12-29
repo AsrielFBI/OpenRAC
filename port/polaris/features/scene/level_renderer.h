@@ -476,6 +476,10 @@ public:
     // The game's occlusion mask this tick (std::nullopt when the game has none).
     void set_game_pvs(const std::optional<Pvs::Mask>& mask) { m_pvs.game = mask; }
 
+    // Whether the ground, the ties and the mobys keep their full meshes at every distance, for a
+    // level small enough to be in view as a whole. Without it the draw distance's scale decides.
+    void set_full_detail(bool on) { m_full_detail = on; }
+
     // The light bank the mobys are lit from this frame (16 sets of 16 floats, as the game holds
     // it); until set, the level's exported sets.
     void set_light_sets(const std::vector<float>& sets) {
@@ -865,12 +869,17 @@ private:
     std::array<float, 4> m_terrain_morph_depth{};
     renderer::Vec3 m_terrain_morph_padding{};
     float m_terrain_morph_scale = 1.f;
+    bool m_full_detail = false;  // set_full_detail
     void choose_terrain_lods(
         const renderer::Vec3& eye, float scale, float reach, const renderer::Mat4& view
     );
     void bind_terrain_morph(const renderer::Shader& shader, Layer layer) const;
     void set_terrain_morph_enabled(const renderer::Shader& shader, Layer layer) const;
     bool choose_tie_lods(Scenery& scenery, const renderer::Vec3& eye, float scale) const;
+    // How many times farther than the game's a tie's LOD transitions are at draw distance `scale`.
+    [[nodiscard]] float tie_lod_reach(float scale) const;
+    // The factor set_full_detail puts on every LOD distance: past any level.
+    static constexpr float kFullDetailReach = 1.0e6f;
 
     // The scenery layers, in the order m_scenery, m_moved and GameScenery::matrices index them.
     static constexpr std::array<Layer, 2> kSceneryLayers{Layer::Ties, Layer::Shrubs};

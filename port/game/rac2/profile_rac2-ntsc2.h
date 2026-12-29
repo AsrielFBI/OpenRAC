@@ -52,6 +52,7 @@ constexpr Release kNtsc2{
     {0x00216200u, 0x002125D0u, 0x001B1518u},  // the release's build, versionmap: exact
     0x001B1B10u,  // the release's build
     0x00189E20u,  // versionmap: exact
+    {0x001A9014u, 0x001A901Cu},  // the release's names, both battles
 };
 
 }  // namespace
