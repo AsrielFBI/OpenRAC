@@ -7,10 +7,12 @@
 // behaviour (section 24.2 of CODING_CONVENTIONS.md): the defaults of host::GameState, and the
 // numbers this test writes.
 
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <span>
+#include <utility>
 #include <vector>
 
 #include "game/common/profile.h"
@@ -207,6 +209,39 @@ void test_a_moby_with_the_sign_bit_set_is_skipped() {
     }
 }
 
+// His ship (class 3412) is drawn as the hull ship_load loaded over its class: hull 0 the class's
+// own, 1 and 2 the export's 6031 and 6032. Any other moby keeps its class.
+void test_the_ship_is_drawn_with_the_loaded_hull() {
+    constexpr std::uint32_t kShipHull = 0x0016C598;
+    constexpr std::int16_t kShip = 3412;
+
+    auto ram = memory(0.5f, 400.0f, 0, kTable, kTable + 2 * kMobyBytes);
+
+    put_moby(ram, kTable);
+    std::memcpy(ram.data() + kTable + 0xAA, &kShip, sizeof(kShip));
+    put_moby(ram, kTable + kMobyBytes);
+
+    // Each hull number and the class it is drawn as, -1 for the ship's own.
+    constexpr std::array<std::pair<std::uint32_t, int>, 5> kHulls = {
+        {{0, -1}, {1, 6031}, {2, 6032}, {3, -1}, {0xFFFFFFFF, -1}}
+    };
+
+    // The three hulls of the disc, then numbers it does not have.
+    for (const auto& [hull, drawn] : kHulls) {
+        put_word(ram, kShipHull, hull);
+
+        const host::GameState s = read(ram);
+
+        CHECK(s.mobys.size() == 2u);
+
+        // The ship is the first moby, the other class the second.
+        if (s.mobys.size() == 2u) {
+            CHECK(s.mobys[0].model_class == drawn);
+            CHECK(s.mobys[1].model_class == -1);
+        }
+    }
+}
+
 // Returns how far the profile moves the joints of Marcadia's turret back along their x axis, each
 // in the model's units, in a view `wider` times the game's.
 std::vector<float> turret_pull(std::int16_t oclass, std::uint8_t state, float wider) {
@@ -258,6 +293,7 @@ int main() {
     test_the_table_starts_at_the_word_before_only_when_aligned();
     test_a_bad_table_gives_no_mobys();
     test_a_moby_with_the_sign_bit_set_is_skipped();
+    test_the_ship_is_drawn_with_the_loaded_hull();
     test_the_ridden_turrets_guns_follow_the_wider_view();
 
     return openrac::test::result();

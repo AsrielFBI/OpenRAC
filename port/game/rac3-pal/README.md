@@ -757,7 +757,8 @@ level's own program, not the loader the disc boots (`lighting.program_normal_tab
 Commando's format 20 it has every input of the enhanced renderer's bake.
 (7) adds his wrench (pack 31, class 71), the banks of what he holds and his
 ship's three hulls and 32 paint jobs (class 3412), where Veldin's copies of Going Commando's
-loaders read them (`wads.RAC3_PAL`). (8) adds the chrome and glass maps the metal packets are drawn
+loaders read them (`wads.RAC3_PAL`); the profile draws the hull whose number the game keeps at
+`0x0016C598` (`profile.cpp` `ship_class`), hulls 1 and 2 as classes 6031 and 6032. (8) adds the chrome and glass maps the metal packets are drawn
 with, from the GS RAM lump's stash as Going Commando's (`games.py` `maps_in_textures`: the core
 index's offsets are its, 0 and 0x4000, CLUTs 0 and 0x400). (9) adds the mobys' glow vertices, their
 light sets and their bangles as classes of their own (`moby_glow_tail`, `moby_lights`,

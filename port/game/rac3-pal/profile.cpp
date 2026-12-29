@@ -342,6 +342,23 @@ std::int32_t hero_class(std::span<const std::uint8_t> ram, const ClassTables& ta
     return look > 0 && look < kHeroLooks ? kHeroLookClasses + look : -1;
 }
 
+// His ship's hull (its nose) is loaded over class 3412: ship_load (frontbin func_00398BB8) reads hull
+// n of 3 (ship_config bits 0-1) and keeps n at 0x0016C598 (+0x18 of 0x0016C580, on both discs), for
+// the hull he has and for each one the Ship Upgrades menu previews. The export has hull 0 as the
+// class and the others as classes of their own (extractor/moby_class.py, SHIP_BODY_CLASSES), as Going
+// Commando's.
+constexpr int kShipClass = 3412;
+constexpr std::int32_t kShipHullClasses = 6030;
+constexpr std::int32_t kShipHulls = 3;
+constexpr std::uint32_t kShipHull = 0x0016C598;
+
+// Returns the class his ship is drawn as: the loaded hull's, or -1 for hull 0, the class's own.
+std::int32_t ship_class(std::span<const std::uint8_t> ram) {
+    const std::int32_t hull = host::read_guest<std::int32_t>(ram, kShipHull);
+
+    return hull > 0 && hull < kShipHulls ? kShipHullClasses + hull : -1;
+}
+
 // The palette a moby is drawn with. A class's textures can have several CLUTs (class header byte
 // 0xB: its textures in the high nibble, the palettes of each in the low), stored before its
 // texture table (+0x20). Byte +0x7E with bit 7 set picks palette (+0x7E >> 4) & 7, which MobyProc
@@ -434,6 +451,12 @@ std::optional<host::LiveMoby> read_live_moby(
         live.model_class = hero_class(ram, tables);
     } else {
         live.model_class = drawn_class(ram, m, live.class_id, tables);
+
+        // His ship takes the hull the game loaded over its class.
+        if (live.class_id == kShipClass && live.model_class < 0) {
+            live.model_class = ship_class(ram);
+        }
+
         // Ratchet's byte is his own (his packs' textures, not his class's palettes).
         live.palette = moby_palette(ram, m);
     }
