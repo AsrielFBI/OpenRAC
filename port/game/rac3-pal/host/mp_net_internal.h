@@ -353,6 +353,9 @@ typedef struct {
     int kinds;      /* accepts the extended DME kind envelope */
     int index;      /* the DME client index every member gives it */
     int wide_teams; /* Accepts the extra Team Deathmatch colours. */
+    int map_start;  /* Understands the host's list of starting consoles. */
+    int loaded;     /* Reported both local heroes, or the only one, for this match. */
+    int has_scores; /* A snapshot supplied this late console's scores before its heroes. */
 } member;
 
 /* Keep the observation windows in step with mp_fixes.c. The port extends the
@@ -555,9 +558,10 @@ static inline int mp_net_relay_size(int kind, size_t length) {
                                                             : length < RELAY_MAX;
 }
 
+/* Returns whether only the elected host may publish this kind. */
 static inline int mp_net_host_only(int kind) {
     return kind == RELAY_OBJECT_WIDE || kind == RELAY_MATCH_END_WIDE || kind == RELAY_ROOM_STATE
-           || kind == RELAY_WORLD;
+           || kind == RELAY_WORLD || kind == RELAY_MAP_START;
 }
 
 #define CONN_MY_INDEX 0x404
@@ -590,14 +594,27 @@ struct state_window {
     unsigned numbered; /* for those that sent one. */
 };
 
+/* One map's load reports survive a host election and a link resume. */
+typedef struct {
+    int64_t deadline_ms; /* Steady time of the first load plus the wait. */
+    int64_t retry_ms;    /* Next report while waiting for the host's answer. */
+    int64_t held_ms;     /* Last chance to recover a missing release or player binding. */
+    int32_t loaded_ms;   /* This console's first report, on the room clock. */
+    int32_t release_ms;  /* Time the host gave the map, on the room clock. */
+    uint32_t starters;   /* One bit per DME client, zero before the host decides. */
+} MapStart;
+
 struct net_dme_state {
     gaddr conn; /* the room's connection, in the game's memory */
     gaddr args; /* the callbacks' argument blocks */
     gaddr buf;  /* a received packet, for DME's receive path */
     int connected, joined, join_due, error;
     int heroes_ready, held_start;
+    int delivering; /* This poll can still change the roster before the host decides. */
+    MapStart start; /* The current match's start, cleared on return to staging. */
+
     int playing; /* The match on this map has started here. */
-    int running; /* The map runs its AI units, so it has seen all its heroes (mp_fixes.c). */
+    int running; /* The map's first AI unit update ran (mp_fixes.c). */
 
     /* The next host frame after an extended score block must be its
      * channel 5 end. Scoped to one match of this DME generation. */
@@ -878,7 +895,7 @@ void mp_net_obj_reset(void);
 void mp_net_obj_end_match(void);
 /* Retire one client's creations, retaining persistent objects for the host. */
 void mp_net_obj_depart(int client, int32_t session);
-/* Retry map attachment and return whether every admitted slot has its hero. */
+/* Retries map attachment and returns whether the heroes needed for play are here. */
 int mp_net_obj_reconcile(void);
 /* Base of the current map's hero pointer array, or zero outside an online map. */
 gaddr mp_net_map_players(void);

@@ -370,6 +370,12 @@ int mp_validate_body(int kind, int flags, const uint8_t* p, size_t n, int width)
                            && memchr(p + 29, 0, 5)));
         case RELAY_REPLAY:
             return n == 0;
+        /* Two room times, or a separate capability announcement. */
+        case RELAY_MAP_READY:
+            return (n == 1 && !p[0]) || n == 2 * sizeof(uint32_t);
+        /* Both room times and a nonempty starting list within the negotiated width. */
+        case RELAY_MAP_START:
+            return n == 3 * sizeof(uint32_t) && relay_le(p + 8) && !(relay_le(p + 8) >> width);
         case RELAY_KINDS:
             /* Extra colours have a separate announcement in wide rooms. */
             return !n
@@ -544,12 +550,18 @@ int mp_validate_sender(int kind, const uint8_t* body, size_t bytes, int client, 
         return !bytes || host || body[0] == RELAY_WIDE_TEAMS;
     }
 
+    /* An announcement may precede the settings. Only a seated client can report a map. */
+    if (kind == RELAY_MAP_READY) {
+        return bytes == 1 || sender_slot(client, -1, 0);
+    }
+
     /* A late player asks the host, and only the host answers. */
     if (kind == RELAY_WORLD_REQUEST) {
         return room.host == srv.session && mp_net_match_locked();
     }
 
-    if (kind == RELAY_WORLD) {
+    /* Only the elected host can set the starting list or supply the running match. */
+    if (kind == RELAY_WORLD || kind == RELAY_MAP_START) {
         return host;
     }
 

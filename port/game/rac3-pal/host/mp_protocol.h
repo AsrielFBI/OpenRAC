@@ -302,6 +302,10 @@ enum rac3_mp_relay_kind {
     /* The host's answer to one member: LE u32 request number, u8 part, u8 parts, then that part of
      * the snapshot (mp_world.h). */
     RELAY_WORLD = 12,
+    /* Zero byte for support, or the staging deadline and this console's load time in room ms. */
+    RELAY_MAP_READY = 13,
+    /* The host's staging deadline, map release time and bit per starting client, all LE u32. */
+    RELAY_MAP_START = 14,
 };
 
 #endif /* OPENRAC_RAC3_MP_PROTOCOL_H */

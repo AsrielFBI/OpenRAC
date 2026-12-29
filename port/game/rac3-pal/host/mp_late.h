@@ -18,6 +18,37 @@
 #define MP_LATE_HEADER 6
 #define MP_LATE_PART 1024
 
+/* Time the first loaded console gives the room and the interval between reports. */
+enum {
+    kMapWaitMs = 10000,
+    kMapRetryMs = 1000
+};
+
+/* The camera lead in milliseconds and slot states (seen in game code: level_main_loop_mp). */
+enum {
+    kMapReleaseLeadMs = 550,
+    kMapLoading = 7,
+    kMapInGame = 8
+};
+
+/* The source of the map release. Mixed rooms use the original settings. */
+typedef enum {
+    kDiscStart,
+    kAwaitStart,
+    kHostStart
+} MapRelease;
+
+/* Returns whether every console in the match understands a partial start. */
+int mp_late_supports_start(void);
+
+/* Takes a load report or the elected host's starting list after relay validation. */
+void mp_late_start_message(member* sender, int kind, const uint8_t* bytes, size_t length);
+
+/* Reports local seats and lets the host start after the server vote. The client mask `attached`
+ * tells it which remote players need no replay.
+ * Returns the release to use on this poll. The steady time `now` is in milliseconds. */
+MapRelease mp_late_start(uint32_t attached, int local_ready, int checked, int64_t now);
+
 /* Returns whether this console hosts a running match that takes new players now. */
 int mp_late_open(void);
 
@@ -34,7 +65,7 @@ void mp_late_end(void);
  * match that runs. */
 int mp_late_loading(int slot, const member* m);
 
-/* The first hero of late member `m` arrived. All of its players start with no score. */
+/* Starts both players of late member `m` at zero once all its heroes have arrived. */
 void mp_late_arrived(member* m);
 
 /* Takes the first settings of a room. With `started` this console joins a running match. */
@@ -53,10 +84,10 @@ void mp_late_frame(void);
 /* The host's side: answers request `number` (LE u32) of session `from` with the match. */
 void mp_late_request(int32_t from, const uint8_t* number);
 
-/* The newcomer's side: takes one part of the match. */
+/* Takes one part of the match and applies the world and scores when all parts arrive. */
 void mp_late_receive(const uint8_t* part, size_t length);
 
-/* A match began or ended: forgets everything about the last one. */
+/* Clears the world at a match boundary and the starting list on return to staging. */
 void mp_late_reset(void);
 
 #endif /* OPENRAC_RAC3_MP_LATE_H */

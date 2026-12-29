@@ -193,14 +193,45 @@ static int obj_new(int32_t id, int32_t type, int32_t owner, int32_t creator, int
 
 static void gs_log(const char* who);
 
-/* func_00171B78 leaves an unowned object with its creator. Only the elected host
- * replicates GameSettings, including the map barrier after func_00199A20. */
+/* Returns whether the inbox can still change the settings or who publishes them. */
+static int settings_pending(void) {
+    /* A loader can wake with both the election and the new host's settings behind gameplay. */
+    for (const net_event* event = dme.first; event; event = event->next) {
+        /* Replay requests made before the election may already be obsolete. */
+        if (event->party && event->bytes[0] == PARTY_HOST_CHANGED) {
+            return 1;
+        }
+
+        /* Of the two validated object types only GameSettings exceeds the four words of the
+         * object header plus PlayerData (MP_PROTOCOL.md, RELAY_OBJECT). */
+        if (event->from == room.host && event->kind == RELAY_OBJECT
+            && event->len > 4 * sizeof(int32_t) + PLAYER_BYTES) {
+            return 1;
+        }
+    }
+
+    return 0;
+}
+
+/* Returns whether this session can publish the object. Only the elected host replicates
+ * GameSettings. An unowned object stays with its creator (seen in game code: func_00171B78). */
 static int publisher(int i, int32_t session) {
+    const int settings = objs[i].type == gs_wide.type;
+
+    /* The server can transfer the settings without removing the previous host. */
+    if (settings && session != room.host) {
+        return 0;
+    }
+
+    /* The server can replace a blocked host before it reads the requests for missing players. */
+    if (settings && session == srv.session && room.started && !dme.playing && settings_pending()) {
+        return 0;
+    }
+
     const int client = mp_net_room_index_of(session);
     const int authority = objs[i].owner < 0 ? objs[i].creator : objs[i].owner;
 
-    return client >= 0 && client == authority && objs[i].generation == dme.generation
-           && (objs[i].type != gs_wide.type || room.host == session);
+    return client >= 0 && client == authority && objs[i].generation == dme.generation;
 }
 
 /* func_00170AE0 advances the shared shadow on broadcast only. A revision on both
@@ -463,13 +494,238 @@ static int player_bound(int slot, const member* m, gaddr p) {
     return 0;
 }
 
-/* Repeat the state-17 sweep while func_L39_0061C118's constructor is installed. The map
- * itself still runs func_L39_0066B7C8 exactly once when the actual hero count agrees. */
+/* Hero counts for the first unit update and the consoles with every seat attached. */
+typedef struct {
+    int seats;         /* Occupied settings slots, including reserved seats. */
+    int attached;      /* Valid hero bindings on this map. */
+    int locals;        /* This console's valid bindings. */
+    int loading;       /* Missing heroes of known late consoles. */
+    int pending;       /* Map pointers awaiting a binding or removal. */
+    uint32_t complete; /* Clients with every local hero here. */
+} MapHeroes;
+
+/* Tries the map constructor again for a player whose data arrived after the first sweep. */
+static int attach_hero(int slot, const member* m, int me, gaddr entry) {
+    const gaddr p = net_player(slot);
+
+    /* Ask again even after release. A missing player object can outlast the start message. */
+    if (!m || !player_bound(slot, m, p)) {
+        /* One replay interval covers all missing slots. */
+        if (m && m->index != me && (!m->late || m->loaded)
+            && mp_net_host_ms() >= dme.retry_players) {
+            rac3_mp_net_room_send(m->id, RELAY_REPLAY, (const uint8_t*)"", 0);
+        }
+
+        return 0;
+    }
+
+    /* The game can already have attached this player (seen in game code: level_main_loop_mp). */
+    if (m->index != me && !GREF(int16_t, p + 0x1A0) && !GREF(int16_t, p + 0x1A6)
+        && !GREF(gaddr, entry)) {
+#ifdef RAC3_PAL
+        GFN(void (*)(int), 0x00199878u)((int)p);
+#else
+        GFN(void (*)(int), 0x001999B8u)((int)p);
+#endif
+
+        /* A replay can arrive between the game's own attachment passes. */
+        if (mp_net_log()) {
+            rac3_mp_log(
+                "[info] rac3: hero attach session=%d client=%d slot=%d hero=%08x\n",
+                m->id,
+                m->index,
+                slot,
+                GREF(gaddr, entry)
+            );
+        }
+    }
+
+    const gaddr hero = GREF(gaddr, entry);
+
+    /* Match both NetPlayer and slot (seen in game code: func_L39_0061C118). */
+    return hero && GREF(gaddr, hero + 0x2558) == p && GREF(int32_t, hero + 0x2544) == slot;
+}
+
+/* The settings arrays read by state 17 (seen in game code: level_main_loop_mp). */
+enum {
+    kMapClients = 0xE0,
+    kMapSlotStates = 0xF0
+};
+
+/* Counts both seats before admitting a console, regardless of the order their objects came in. */
+static MapHeroes map_heroes(gaddr players, int me) {
+    MapHeroes heroes = {0};
+    uint32_t missing = 0;
+
+    /* The same walk includes the settings companion and map pointers past eight. */
+    for (int slot = 0; slot < GAME_CLIENTS; slot++) {
+        const int client = GREF(int16_t, rac3_mp_wide_settings(kMapClients, slot));
+        const gaddr entry = rac3_mp_wide_address(players + 4u * slot, MAP_PLAYERS_TABLE);
+
+        /* The unit gate also counts pointers awaiting removal. */
+        if (client < 0 || client >= room.capacity) {
+            heroes.pending += GREF(gaddr, entry) != 0;
+            continue;
+        }
+
+        heroes.seats++;
+        const member* m = mp_net_room_member_at(client);
+        const uint32_t bit = 1u << client;
+
+        /* A single missing seat keeps this client out of the initial list. */
+        if (!attach_hero(slot, m, me, entry)) {
+            missing |= bit;
+            heroes.pending += GREF(gaddr, entry) != 0;
+            heroes.loading += m && client != me && mp_late_loading(slot, m);
+            continue;
+        }
+
+        heroes.complete |= bit;
+        heroes.attached++;
+        heroes.locals += client == me;
+    }
+
+    heroes.complete &= ~missing;
+
+    return heroes;
+}
+
+/* The state-17 timer is D_001D633C_sda, at the same distance from the settings pointer
+ * on both discs (seen in game code: level_main_loop_mp, mp/hostgen.json and the NTSC-U
+ * mp/release_names.json). */
+enum {
+    kMapTimer = SETTINGS + 0x40Cu,
+    kMapTimerTicks = 0x1518
+};
+
+/* Checks the legacy host's slots when the first player left during loading. */
+static int all_slots_loaded(void) {
+    /* Without a player in slot zero, the disc writes the other slots (seen in game code:
+     * level_main_loop_mp). The release still needs every remaining occupied slot. */
+    for (int slot = 1; slot < GAME_CLIENTS; slot++) {
+        /* Empty slots keep their previous state. */
+        if (GREF(int16_t, rac3_mp_wide_settings(kMapClients, slot)) >= 0
+            && GREF(int16_t, rac3_mp_wide_settings(kMapSlotStates, slot)) != kMapInGame) {
+            return 0;
+        }
+    }
+
+    return 1;
+}
+
+/* Applies the host's time even when the settings object and the start message arrive separately. */
+static void release_map(gaddr gs, int ready, int checked) {
+    int16_t* state = &GREF(int16_t, gs + kMapSlotStates);
+    int32_t* time = &GREF(int32_t, gs + 0x170);
+
+    /* Slot zero signals release. Keep the host's time through a delayed settings replay
+     * (seen in game code: level_main_loop_mp). */
+    if (dme.start.starters && (!dme.playing || !dme.running) && *state >= kMapLoading) {
+        *time = dme.start.release_ms;
+        *state = kMapInGame;
+    }
+
+    /* A match that runs is never held again, whoever joins it. */
+    if (dme.playing) {
+        return;
+    }
+
+    /* A legacy host elected after slot zero left can schedule the time in a different slot. */
+    if (room.host == srv.session && GREF(int16_t, gs + kMapClients) < 0 && *state == kMapLoading
+        && *time >= 0 && ready && all_slots_loaded()) {
+        *state = kMapInGame;
+    }
+
+    /* A missing object or a pending server vote may hold this release only before play. */
+    if (*state == kMapInGame || dme.held_start) {
+        dme.playing = ready && checked;
+        dme.held_start = !dme.playing;
+        *state = dme.playing ? kMapInGame : kMapLoading;
+    }
+}
+
+/* Admits a late console once both its load report and every hero have arrived. */
+static void collect_late_players(uint32_t complete) {
+    /* The first score reset belongs to the running map. */
+    if (!dme.playing) {
+        return;
+    }
+
+    /* The remaining late consoles stay out of the successor list. */
+    for (int n = 0; n < room.count; n++) {
+        member* peer = &room.m[n];
+
+        /* Legacy newcomers have only their player data to report a load. */
+        const int reported = !dme.start.starters || !peer->map_start || peer->loaded;
+
+        /* Both seats of one console arrive together even if their objects arrived separately. */
+        if (peer->late && reported && (complete & (1u << peer->index))) {
+            mp_late_arrived(peer);
+        }
+    }
+}
+
+/* Keeps gameplay moving while late players finish, without trimming the settings roster. */
+static int map_ready(gaddr gs, const MapHeroes* heroes, int me, int64_t now) {
+    /* Check both settings and the pad count at net+12 (seen in game code: level_main_loop_mp). */
+    const int local_ready = me >= 0 && (heroes->complete & (1u << me))
+                            && heroes->locals == GREF(int32_t, NET_BLOCK + 12);
+
+    /* Challenges arrive directly from the link. Hash the rules only after DME applies the settings
+     * that preceded the challenge, even if the backlog takes several polls. */
+    const int checked = local_ready && (!room.integrity.pending || !settings_pending())
+                        && mp_net_integrity_ready(gs);
+    const MapRelease release = mp_late_start(heroes->complete, local_ready, checked, now);
+
+    /* The disc's timer must not let one console start alone or skip the server's vote.
+     * A negotiated start takes its release from the elected host. */
+    if (!dme.playing && (release == kAwaitStart || room.integrity.waiting)) {
+        GREF(int32_t, kMapTimer) = kMapTimerTicks;
+    }
+
+    /* A legacy release or a lost list gives replay one bounded window to supply missing objects. */
+    const int can_replay = release == kDiscStart || room.host != srv.session;
+
+    /* A slow loader gets the full retry interval once it can report its own map. */
+    if (local_ready && can_replay && !dme.start.held_ms
+        && (dme.held_start || GREF(int16_t, gs + kMapSlotStates) == kMapInGame)) {
+        dme.start.held_ms = now + kMapWaitMs;
+    }
+
+    /* A successor must decide for the whole room even if it held the previous host's release. */
+    const int expired = can_replay && dme.start.held_ms && now >= dme.start.held_ms;
+
+    /* In a mixed room the host can still take its disc timeout immediately. */
+    const int disc_timeout = release == kDiscStart && room.host == srv.session
+                             && GREF(int16_t, gs + kMapSlotStates) == kMapInGame;
+    const int released = release == kHostStart || expired || disc_timeout || dme.playing;
+    const int expected = heroes->seats - heroes->loading;
+    const int complete = !heroes->pending && heroes->attached == expected;
+    const int ready = local_ready && (released || complete);
+
+    /* Before release the disc waits for the roster. The first unit update counts every non-null
+     * pointer, including a removal still pending (seen in game code: mp_l39_match_update). */
+    const int count = released ? heroes->attached + heroes->pending : expected;
+
+    /* Once the unit update runs, restore the occupied count for the match. */
+    const int players_here = dme.running ? heroes->seats : count;
+
+    /* Mirror player_count into the network block (seen in game code: mp_l39_match_update). */
+    GREF(int32_t, gs + 0x178) = players_here;
+    GREF(int32_t, NET_BLOCK + 0x130) = players_here;
+    release_map(gs, ready, checked && (release != kAwaitStart || expired));
+    collect_late_players(heroes->complete);
+
+    return ready;
+}
+
 int mp_net_obj_reconcile(void) {
     const gaddr gs = GREF(gaddr, SETTINGS);
     const gaddr players = mp_net_map_players();
 
+    /* No constructor is installed while the map changes. */
     if (!dme.joined || !gs || !players || !GREF(gaddr, ATTACH_CALLBACK)) {
+        /* A previous map can still have hits queued. */
         if (dme.heroes_ready) {
             rac3_mp_hits_reset();
         }
@@ -482,129 +738,27 @@ int mp_net_obj_reconcile(void) {
 
     const int me = mp_net_room_index_of(srv.session);
     const int64_t now = mp_net_host_ms();
-    int count = 0, attached = 0, locals = 0, extra = 0, loading = 0;
+    const MapHeroes heroes = map_heroes(players, me);
+    const int ready = map_ready(gs, &heroes, me, now);
 
-    for (int slot = 0; slot < GAME_CLIENTS; slot++) {
-        const int client = GREF(int16_t, rac3_mp_wide_settings(0xE0, slot));
-        const gaddr entry = rac3_mp_wide_address(players + 4u * slot, MAP_PLAYERS_TABLE);
-
-        if (client < 0) {
-            extra += GREF(gaddr, entry) != 0;
-            continue;
-        }
-
-        count++;
-        member* m = mp_net_room_member_at(client);
-        const gaddr p = net_player(slot);
-        const int bound = m && player_bound(slot, m, p);
-
-        /* The match goes on without a late player until that console has loaded the map. */
-        if (m && !bound && client != me && mp_late_loading(slot, m)) {
-            loading++;
-            count--;
-            continue;
-        }
-
-        if (!bound) {
-            if (m && client != me && now >= dme.retry_players) {
-                rac3_mp_net_room_send(m->id, RELAY_REPLAY, (const uint8_t*)"", 0);
-            }
-
-            continue;
-        }
-
-        if (client != me && !GREF(int16_t, p + 0x1A0) && !GREF(int16_t, p + 0x1A6)
-            && !GREF(gaddr, entry)) {
-#ifdef RAC3_PAL
-            GFN(void (*)(int), 0x00199878u)((int)p);
-#else
-            GFN(void (*)(int), 0x001999B8u)((int)p);
-#endif
-            if (mp_net_log()) {
-                rac3_mp_log(
-                    "[info] rac3: hero attach session=%d client=%d slot=%d hero=%08x\n",
-                    m->id,
-                    client,
-                    slot,
-                    GREF(gaddr, entry)
-                );
-            }
-        }
-
-        const gaddr hero = GREF(gaddr, entry);
-
-        if (hero && GREF(gaddr, hero + 0x2558) == p && GREF(int32_t, hero + 0x2544) == slot) {
-            attached++;
-            locals += client == me;
-
-            /* The hero of a late player is here now, and counts like any other. */
-            if (m->late) {
-                mp_late_arrived(m);
-            }
-        }
-    }
-
-    /* The map runs no AI unit until it has as many heroes as this says (seen in game code:
-     * func_L39_0061CC70). A player who still loads has none, and with it counted a console that
-     * joins late would never get there. Later this only counts the players. */
-    const int players_here = dme.running ? count + loading : count;
-
-    GREF(int32_t, gs + 0x178) = players_here;
-    GREF(int32_t, NET_BLOCK + 0x130) = players_here;
-    const int ready =
-        count > 0 && attached == count && !extra && locals == GREF(int32_t, NET_BLOCK + 12);
-
+    /* Keep diagnostics at the object retry rate except on a change. */
     if (now >= dme.retry_players || ready != dme.heroes_ready) {
+        /* Attachments can finish before or after the room's start. */
         if (mp_net_log()) {
             rac3_mp_log(
                 "[info] rac3: heroes gen=%u client=%d attached=%d expected=%d extra=%d\n",
                 dme.generation,
                 me,
-                attached,
-                count,
-                extra
+                heroes.attached,
+                heroes.seats,
+                heroes.pending
             );
         }
 
-        dme.retry_players = now + 1000;
-    }
-    /* Hold a received release locally until all constructors have run. The deadline stays
-     * the host's. Never manufacture a smaller count just to open the unit gate. */
-    const int checked = ready && mp_net_integrity_ready(gs);
-
-    /* A match that runs is never held again, whoever joins it. */
-    if (checked && GREF(int16_t, gs + 0xF0) == 8) {
-        dme.playing = 1;
-    }
-
-    if (!checked && !dme.playing && (room.host != srv.session || ready)
-        && GREF(int16_t, gs + 0xF0) == 8) {
-        dme.held_start = 1;
-        GREF(int16_t, gs + 0xF0) = 7;
-    } else if (checked && dme.held_start) {
-        GREF(int16_t, gs + 0xF0) = 8;
-        dme.held_start = 0;
-    }
-
-    /* When slot zero left during loading, func_L39_00575CC8 can still mark all
-     * the successor's slots loaded, but none of them is the release sentinel.
-     * Only mirror the transition once the game has actually scheduled the start. */
-    if (checked && room.host == srv.session && GREF(int16_t, gs + 0xE0) < 0
-        && GREF(int16_t, gs + 0xF0) == 7 && GREF(int32_t, gs + 0x170) >= 0) {
-        int loaded = 0;
-
-        for (int i = 0; i < GAME_CLIENTS; i++) {
-            loaded += GREF(int16_t, rac3_mp_wide_settings(0xE0, i)) >= 0
-                      && GREF(int16_t, rac3_mp_wide_settings(0xF0, i)) == 8;
-        }
-
-        if (loaded == count) {
-            GREF(int16_t, gs + 0xF0) = 8;
-        }
+        dme.retry_players = now + kMapRetryMs;
     }
 
     dme.heroes_ready = ready;
-
     return ready;
 }
 

@@ -730,13 +730,17 @@ static void finished(void) {
     GREF(int, SETTINGS + 4) = 0;
 }
 
+/* Checks both client indices while the elected host takes over the room. */
 static void host_change(int args) {
-    assert(GREF(int, args) == 1 && GREF(int, args + 4) == 0);
+    /* The callback's second word names the successor. */
+    assert(GREF(int, args) == mp_net_room_index_of(room.former_host));
+    assert(GREF(int, args + 4) == mp_net_room_index_of(room.host));
     events[event_count++] = 102;
 }
 
+/* Checks the game's separate host bit on promotion and demotion. */
 static int medius_host(int host) {
-    assert(host == 1);
+    assert(host == (room.host == srv.session));
     events[event_count++] = 101;
     return 0;
 }
@@ -2540,7 +2544,7 @@ static void test_late_team(void) {
     uint8_t join[90] = {2, CHANNEL_ROOM_JOIN_REQUEST, 2};
 
     GREF(int16_t, at(GS_CLIENT, 1)) = -1;
-    GREF(int16_t, gs() + SETTINGS_STATE) = STATE_IN_GAME;
+    GREF(int16_t, gs() + SETTINGS_STATE) = kMapInGame;
     match_state = 0x60000;
     GREF(int32_t, match_state + MATCH_OVER) = 0;
     GREF(int32_t, match_state + MATCH_START) = 0;
@@ -3125,6 +3129,7 @@ static void test_advert_fields(void) {
     }
 }
 
+/* Checks split-screen edits, the countdown and the return to staging. */
 static void staging_edits(void) {
     setup();
     GREF(gaddr, SETTINGS) = 0x50000;
@@ -3198,6 +3203,10 @@ static void staging_edits(void) {
     assert(!room.loading);
     reader start = {srv.out, srv.out_len};
 
+    /* The last support announcement goes out before LOADING flushes the link. */
+    assert(mp_net_rd_i32(&start) == 7 && mp_net_rd_u8(&start) == PACKET_RELAY);
+    assert(mp_net_rd_i32(&start) == 0 && mp_net_rd_u8(&start) == RELAY_MAP_READY);
+    assert(mp_net_rd_u8(&start) == 0);
     expect_control(&start, PARTY_STATE, 1, 0);
     expect_control(&start, PARTY_LOADING, 0, 120);
     expect_control(&start, PARTY_LOADING, 0, 0);
@@ -3322,6 +3331,707 @@ static void late_scores(void) {
     mp_net_party_gone();
     GREF(gaddr, SETTINGS) = 0;
     width = 8;
+}
+
+/* The loading tests model one console per slot unless a test assigns a second seat. */
+enum {
+    kFirstSession = 10,
+    kThreeConsoles = 3,
+    kFirstPairMask = 3,
+    kCountdownMs = 4000,
+    kRelayHeader = 5, /* Session and kind */
+    kStartBytes = 12,
+    kScoreFields = 8
+};
+
+/* Binds a player and its map pointer as the game's constructor would. */
+static void bind_seat(int slot) {
+    const int client = GREF(int16_t, at(GS_CLIENT, slot));
+    const gaddr player = net_player(slot);
+    const gaddr entry = mp_net_map_players() + sizeof(gaddr) * slot;
+
+    /* Each fake hero has space for its slot and NetPlayer pointer (func_L39_0061C118). */
+    const gaddr hero = 0x80000u + 0x3000u * slot;
+    /* The wire and local fixtures register the two types in opposite orders. */
+    const int player_type = 1 - gs_wide.type;
+
+    /* State two keeps PlayerData with its creator through an election. */
+    const int object = obj_new(slot + 1, player_type, client, client, 2);
+
+    assert(object >= 0);
+    GREF(int, objs[object].data + PLAYER_SLOT) = slot;
+    GREF(int, player) = client;
+    GREF(gaddr, player + 4) = objs[object].data;
+    GREF(int16_t, player + 0x1A2) = 1;
+    GREF(gaddr, entry) = hero;
+    GREF(int, hero + 0x2544) = slot;
+    GREF(gaddr, hero + 0x2558) = player;
+}
+
+/* Sets up the first map with a staging stamp and a separate entry for every DME client. */
+static void load_room(int consoles) {
+    setup();
+    overlay = MAP_FIRST;
+    room.started = 1;
+    room.count = consoles;
+    /* The narrow room always has the disc's eight slots. */
+    room.capacity = consoles > kRac3DiscTeams ? consoles : kRac3DiscTeams;
+    width = room.capacity;
+    server_clock.offset = kCountdownMs + kMapWaitMs - mp_net_host_ms();
+    GREF(gaddr, SETTINGS) = openrac_guest_static(OBJ_BYTES);
+    GREF(gaddr, ATTACH_CALLBACK) = 1;
+    GREF(int, NET_BLOCK + 12) = 1;
+    GREF(int32_t, gs() + GS_MATCH_START) = kCountdownMs;
+    GREF(int32_t, gs() + GS_MAP_START) = -1;
+    GREF(int16_t, at(GS_STATE, 0)) = kMapLoading;
+    memset(G(mp_net_map_players()), 0, width * sizeof(gaddr));
+    memset(cleared_scores, 0, sizeof cleared_scores);
+    srv.out_len = srv.partial = 0;
+
+    /* No data from a previous test belongs to this map. */
+    for (int n = 0; n < width; n++) {
+        GREF(gaddr, net_player(n) + 4) = 0;
+        GREF(int16_t, at(GS_CLIENT, n)) = -1;
+
+        /* The disc always has at least eight physical slots. */
+        if (n < consoles) {
+            room.m[n] = (member){.id = kFirstSession + n, .index = n, .map_start = 1};
+            GREF(int16_t, at(GS_CLIENT, n)) = (int16_t)n;
+        }
+    }
+
+    dme.reported[1] = room.m[1].id;
+}
+
+/* Ends the party before the next test installs a different map. */
+static void end_load_room(void) {
+    /* The fixture installed its own player data without a game destructor. */
+    for (int slot = 0; slot < width; slot++) {
+        GREF(gaddr, net_player(slot) + 4) = 0;
+    }
+
+    memset(G(mp_net_map_players()), 0, width * sizeof(gaddr));
+    GREF(gaddr, ATTACH_CALLBACK) = 0;
+    GREF(gaddr, SETTINGS) = 0;
+    overlay = MENU_PROGRAM;
+    match_state = 0;
+    mp_net_party_gone();
+    srv.out_len = srv.partial = 0;
+    assert(!dme.start.starters && !dme.start.deadline_ms && !mp_late_waiting());
+}
+
+/* Queues a load at the countdown boundary, ten seconds before this fixture's local load. */
+static void queue_load_report(int client) {
+    /* Packet 7 carries a big-endian session, kind, then two little-endian room times. */
+    uint8_t frame[13] = {0, 0, 0, (uint8_t)room.m[client].id, RELAY_MAP_READY};
+
+    put32(frame + 5, kCountdownMs);
+    put32(frame + 9, kCountdownMs);
+    assert(mp_net_enqueue(PACKET_RELAY, (reader){frame, sizeof frame}));
+}
+
+/* Delivers the first report before this console loads. */
+static void report_first(int client) {
+    queue_load_report(client);
+    dme_deliver();
+    assert(room.m[client].loaded);
+}
+
+/* Starts immediately when all seats on all consoles are bound before the deadline. */
+static void test_all_maps_loaded(void) {
+    load_room(kThreeConsoles);
+
+    /* These players all finish together. The host reports through reconciliation. */
+    for (int n = 0; n < room.count; n++) {
+        bind_seat(n);
+    }
+
+    /* A report alone cannot start without the other console's vote. */
+    const int64_t first = kCountdownMs + kMapWaitMs - server_clock.offset;
+
+    note_loaded(&room.m[1], kCountdownMs + kMapWaitMs, first);
+    assert(mp_net_obj_reconcile() && !dme.playing && !dme.start.starters);
+    note_loaded(&room.m[2], kCountdownMs + kMapWaitMs, first);
+    assert(mp_net_obj_reconcile() && dme.playing);
+    assert(dme.start.starters == (1u << room.count) - 1);
+    assert(GREF(int16_t, at(GS_STATE, 0)) == kMapInGame);
+    assert(GREF(int, gs() + GS_PLAYERS) == room.count);
+    end_load_room();
+}
+
+/* Starts a console short at exactly the deadline, on both sides of the disc's slot limit. */
+static void test_missing_map(int consoles, int mode) {
+    load_room(consoles);
+    /* Leave a hole below the highest bit, including client 23 in a full room. */
+    const int missing = 1;
+    const int players = consoles - 1;
+    const uint32_t present = ((1u << consoles) - 1) & ~(1u << missing);
+    const int64_t first = kCountdownMs + kMapWaitMs - server_clock.offset;
+
+    /* Only the missing player is on the second team. */
+    GREF(int32_t, gs() + GS_MODE) = mode;
+    GREF(uint8_t, gs() + GS_TEAM_PLAY) = 1;
+    GREF(int16_t, at(GS_TEAM, missing)) = 1;
+
+    /* All load reports carry the same first time, including a retry after a delayed poll. */
+    for (int n = 0; n < consoles; n++) {
+        /* The missing console never sends PlayerData or a report. */
+        if (n != missing) {
+            bind_seat(n);
+            note_loaded(&room.m[n], kCountdownMs + kMapWaitMs, first);
+        }
+    }
+
+    assert(dme.start.deadline_ms == first + kMapWaitMs);
+    assert(mp_late_start(present, 1, 1, first + kMapWaitMs - 1) == kAwaitStart);
+    assert(mp_late_start(present, 1, 1, first + kMapWaitMs) == kHostStart);
+    assert(mp_net_obj_reconcile() && dme.playing && room.m[missing].late);
+    assert(dme.start.starters == present && GREF(int, gs() + GS_PLAYERS) == players);
+    assert(GREF(int, NET_BLOCK + 0x130) == players);
+    assert(GREF(int16_t, at(GS_CLIENT, missing)) == missing);
+    assert(GREF(int16_t, at(GS_TEAM, missing)) == 1);
+    dme.running = 1;
+    assert(mp_net_obj_reconcile() && GREF(int, gs() + GS_PLAYERS) == consoles);
+    end_load_room();
+}
+
+/* Keeps both split-screen seats and clears their scores once both heroes arrive. */
+static void test_two_late_consoles(void) {
+    /* Two starters, one split console and a fourth console that never comes. */
+    load_room(4);
+    const int second_seat = width - 1;
+    const int split = 2;
+    const int skin = 5;
+
+    GREF(int16_t, at(GS_CLIENT, second_seat)) = split;
+    GREF(int16_t, at(GS_SKIN, second_seat)) = skin;
+    GREF(int16_t, at(GS_TEAM, second_seat)) = 1;
+    put_name(at(GS_NAME, second_seat), "B", RAC3_ROOM_NAME);
+    bind_seat(0);
+    bind_seat(1);
+    report_first(1);
+    assert(mp_net_obj_reconcile() && dme.start.starters == kFirstPairMask);
+    assert(room.m[split].late && room.m[room.count - 1].late);
+    bind_seat(second_seat);
+    assert(mp_net_obj_reconcile() && room.m[split].late && !cleared_scores[split]);
+    bind_seat(split);
+    assert(mp_net_obj_reconcile() && room.m[split].late && !cleared_scores[split]);
+    report_first(split);
+    assert(mp_net_obj_reconcile() && !room.m[split].late);
+    assert(mp_net_obj_reconcile() && dme.playing && room.m[room.count - 1].late);
+    assert(cleared_scores[split] == kScoreFields && cleared_scores[second_seat] == kScoreFields);
+    assert(!cleared_scores[0] && !cleared_scores[1]);
+    assert(GREF(int16_t, at(GS_SKIN, second_seat)) == skin);
+    assert(GREF(int16_t, at(GS_TEAM, second_seat)) == 1);
+    assert(!strcmp((const char*)G(at(GS_NAME, second_seat)), "B"));
+    end_load_room();
+}
+
+/* Waits for another console or its departure even with two local controllers. */
+static void test_last_console(void) {
+    load_room(2);
+    GREF(int16_t, at(GS_CLIENT, width - 1)) = 0;
+    GREF(int, NET_BLOCK + 12) = 2;
+    bind_seat(0);
+    bind_seat(width - 1);
+    assert(!mp_net_obj_reconcile());
+    dme.start.deadline_ms = 1;
+    assert(!mp_net_obj_reconcile() && !dme.start.starters);
+    remove_session(room.m[1].id);
+    GREF(int16_t, at(GS_CLIENT, 1)) = -1;
+    assert(mp_net_obj_reconcile() && dme.playing && dme.start.starters == 1);
+    end_load_room();
+}
+
+/* Starts on the original deadline while the former host keeps slot zero. */
+static void test_stuck_host(void) {
+    load_room(kThreeConsoles);
+    room.host = room.m[1].id;
+    GREF(int16_t, at(GS_CLIENT, 0)) = 1;
+    GREF(int16_t, at(GS_CLIENT, 1)) = 0;
+    bind_seat(1);
+    bind_seat(2);
+    report_first(2);
+    assert(!mp_net_obj_reconcile() && !dme.start.starters);
+    const int64_t deadline = dme.start.deadline_ms;
+
+    /* Only the server can make client zero the host, in epoch one. */
+    elect_host(srv.session, 1);
+    assert(room.host == srv.session && room.epoch == 1 && dme.start.deadline_ms == deadline);
+    assert(mp_net_obj_reconcile() && room.m[1].late && dme.playing);
+    assert(GREF(int16_t, at(GS_CLIENT, 0)) == 1);
+    assert(GREF(int16_t, at(GS_STATE, 0)) == kMapInGame);
+    assert(GREF(int, gs() + GS_PLAYERS) == 2);
+    end_load_room();
+}
+
+/* Offers only loaded successors and keeps authority until the server answers. */
+static void test_polling_host(void) {
+    load_room(kThreeConsoles);
+    srv.party_full_ms = 0;
+    report_first(1);
+    report_first(2);
+    send_successors();
+    reader offer = {srv.out, srv.out_len};
+
+    /* Party header, decline flag and count, followed by two session ids. */
+    assert(mp_net_rd_i32(&offer) == 4 + 2 * sizeof(int32_t));
+    assert(mp_net_rd_u8(&offer) == PACKET_PARTY);
+    assert(mp_net_rd_u8(&offer) == PARTY_HOST_CHANGED);
+    assert(mp_net_rd_u8(&offer) == 0 && mp_net_rd_u8(&offer) == 2);
+    assert(mp_net_rd_i32(&offer) == room.m[1].id);
+    assert(mp_net_rd_i32(&offer) == room.m[2].id);
+    expect_control(&offer, PARTY_HOST_CHANGED, 1, 0);
+    assert(!offer.n && room.host == srv.session);
+    end_load_room();
+}
+
+/* Leaves an older peer on the disc handshake and bounds the hold after its host releases. */
+static void test_mixed_map_start(void) {
+    load_room(kThreeConsoles);
+    room.m[2].map_start = 0;
+    bind_seat(0);
+    bind_seat(1);
+    report_first(1);
+    assert(!mp_net_obj_reconcile() && !dme.start.starters);
+    room.host = room.m[1].id;
+    GREF(int16_t, at(GS_STATE, 0)) = kMapInGame;
+    assert(!mp_net_obj_reconcile() && dme.held_start && dme.start.held_ms);
+    dme.start.held_ms = 1;
+    assert(mp_net_obj_reconcile() && dme.playing && !dme.held_start);
+    assert(GREF(int, gs() + GS_PLAYERS) == 2);
+    end_load_room();
+}
+
+/* Keeps the original deadline through a link loss and requires another load report on return. */
+static void test_loader_resume(void) {
+    load_room(kThreeConsoles);
+    const int previous = srv.rooms;
+
+    srv.rooms = 1;
+    bind_seat(0);
+    bind_seat(1);
+    report_first(1);
+    const int64_t deadline = dme.start.deadline_ms;
+    uint8_t resume[] = {PARTY_RESUME, 0, 0, 0, (uint8_t)room.m[1].id, 0};
+
+    /* A held place with old player data is not a second console. */
+    assert(mp_net_enqueue(PACKET_PARTY, (reader){resume, sizeof resume}));
+    dme_deliver();
+    assert(room.m[1].away && !room.m[1].loaded && !mp_net_obj_reconcile());
+    resume[sizeof resume - 1] = 1;
+    assert(mp_net_enqueue(PACKET_PARTY, (reader){resume, sizeof resume}));
+    dme_deliver();
+    assert(!room.m[1].away && !room.m[1].loaded && !mp_net_obj_reconcile());
+    report_first(1);
+    assert(mp_net_obj_reconcile() && dme.start.starters == kFirstPairMask);
+    assert(dme.start.deadline_ms == deadline);
+    srv.rooms = previous;
+    end_load_room();
+}
+
+/* Keeps a pending integrity vote separate from both the local load and the disc timer. */
+static void test_map_vote(void) {
+    load_room(kThreeConsoles);
+    bind_seat(0);
+    bind_seat(1);
+    report_first(1);
+    room.integrity.waiting = 1;
+    GREF(int32_t, kMapTimer) = 1;
+    assert(!mp_net_obj_reconcile() && room.m[0].loaded && !dme.start.starters);
+    assert(GREF(int32_t, kMapTimer) == kMapTimerTicks);
+
+    /* Ending the server's loading interval is independent of the vote and the missing hero. */
+    room.loading = 1;
+    room.controls = 1;
+    mp_net_party_frame();
+    assert(!room.loading && !dme.playing);
+    room.integrity.waiting = 0;
+    assert(mp_net_obj_reconcile() && dme.playing && dme.start.starters == kFirstPairMask);
+    end_load_room();
+}
+
+/* Recovers a missing starter's player data after the first unit update. */
+static void test_missing_start_object(void) {
+    load_room(kThreeConsoles);
+    bind_seat(0);
+    report_first(1);
+    assert(mp_net_obj_reconcile() && dme.playing && dme.start.starters == kFirstPairMask);
+    assert(GREF(int, gs() + GS_PLAYERS) == 1 && !room.m[1].late);
+    dme.running = 1;
+    bind_seat(1);
+    assert(mp_net_obj_reconcile() && !cleared_scores[1]);
+    assert(GREF(int, gs() + GS_PLAYERS) == room.count);
+    end_load_room();
+}
+
+/* Requests the running world after losing every copy of the list but receiving the settings. */
+static void test_missing_start_list(void) {
+    load_room(kThreeConsoles);
+    room.host = room.m[1].id;
+    GREF(int16_t, at(GS_STATE, 0)) = kMapInGame;
+    assert(!mp_net_obj_reconcile() && dme.held_start && !dme.start.held_ms);
+    bind_seat(0);
+    assert(!mp_net_obj_reconcile() && dme.start.held_ms);
+    dme.start.held_ms = 1;
+    assert(mp_net_obj_reconcile() && dme.playing && !dme.held_start && mp_late_waiting());
+    end_load_room();
+}
+
+/* Recovers the original list even if another console loaded after the lost start. */
+static void test_lost_map_start(void) {
+    load_room(kThreeConsoles);
+    bind_seat(0);
+    bind_seat(1);
+    report_first(1);
+    assert(mp_net_obj_reconcile() && dme.start.starters == kFirstPairMask);
+    const int32_t release = dme.start.release_ms;
+
+    /* Drop the broadcast. The directed retry must still exclude the last console. */
+    srv.out_len = 0;
+    bind_seat(2);
+    report_first(2);
+    reader response = {srv.out, srv.out_len};
+
+    assert(mp_net_rd_i32(&response) == 6 + kStartBytes);
+    assert(mp_net_rd_u8(&response) == PACKET_RELAY);
+    assert(mp_net_rd_i32(&response) == room.m[2].id);
+    assert(mp_net_rd_u8(&response) == RELAY_MAP_START);
+    assert(response.n == kStartBytes && get32(response.p) == kCountdownMs);
+    assert(get32(response.p + 4) == release && get32(response.p + 8) == kFirstPairMask);
+    end_load_room();
+}
+
+/* Delivers a start for clients one and two after checking the sender, room width and countdown. */
+static void receive_map_start(int release) {
+    /* Only clients one and two started. A different sender or countdown has no authority. */
+    uint8_t frame[5 + kStartBytes] = {0, 0, 0, (uint8_t)room.m[1].id, RELAY_MAP_START};
+
+    /* The first word names the match, the second the time, and the last the starters. */
+    put32(frame + 5, kCountdownMs - 1);
+    put32(frame + 9, release);
+
+    /* A decision needs a nonempty mask that fits the negotiated room. */
+    assert(!mp_validate_body(RELAY_MAP_START, 0, frame + 5, kStartBytes, width));
+    put32(frame + 13, 1 << width);
+    assert(!mp_validate_body(RELAY_MAP_START, 0, frame + 5, kStartBytes, width));
+    put32(frame + 13, kFirstPairMask << 1);
+    assert(!mp_validate_sender(RELAY_MAP_START, frame + 5, kStartBytes, 2, 0));
+    assert(mp_net_enqueue(PACKET_RELAY, (reader){frame, sizeof frame}));
+    dme_deliver();
+    assert(!dme.start.starters);
+    put32(frame + 5, kCountdownMs);
+    assert(mp_net_enqueue(PACKET_RELAY, (reader){frame, sizeof frame}));
+    dme_deliver();
+}
+
+/* Recovers the running clock through a world request, even with a missing hero. */
+static void test_loaded_after_start(void) {
+    /* Clients zero and three are late. Only the host's hero arrived before the snapshot. */
+    load_room(4);
+    room.host = room.m[1].id;
+    bind_seat(0);
+    bind_seat(1);
+    GREF(int16_t, at(GS_STATE, 0)) = kMapInGame;
+    assert(!mp_net_obj_reconcile() && dme.held_start);
+
+    const int release = kCountdownMs + kMapWaitMs;
+
+    receive_map_start(release);
+    assert(mp_net_obj_reconcile() && dme.playing && mp_late_waiting());
+    assert(GREF(int, gs() + GS_MAP_START) == release && !dme.held_start);
+    assert(cleared_scores[0] == kScoreFields && !cleared_scores[1]);
+    match_state = openrac_guest_static(MATCH_CAPTURES + sizeof(gaddr));
+    srv.out_len = 0;
+
+    /* Let the map settle before the world request. */
+    for (int n = 0; n < SETTLE_FRAMES; n++) {
+        mp_late_frame();
+    }
+
+    /* The request number follows the frame size, packet, session and kind. */
+    assert(srv.out_len == 14 && srv.out[9] == RELAY_WORLD_REQUEST);
+    uint8_t part[MP_LATE_PART] = {0};
+
+    struct output out = {.bytes = part + MP_LATE_HEADER, .capacity = PART_DATA};
+
+    memcpy(part, srv.out + 10, sizeof(late.number));
+    part[5] = 1;
+    GREF(int, match_state + MATCH_START) = release;
+    write_scores(&out);
+    GREF(int, match_state + MATCH_START) = 0;
+    mp_late_receive(part, MP_LATE_HEADER + out.length);
+    assert(!mp_late_waiting() && GREF(int, match_state + MATCH_START) == release);
+
+    /* The last player's row came with the snapshot. Its hero must leave that row alone. */
+    const int last = room.count - 1;
+    const int writes = cleared_scores[last];
+
+    bind_seat(last);
+    report_first(last);
+    assert(mp_net_obj_reconcile() && !room.m[last].late && writes == kScoreFields);
+    assert(cleared_scores[last] == writes);
+    end_load_room();
+}
+
+/* Six consoles on the first map. The settings id is outside the fixture's player ids. */
+enum {
+    kConsoles = 6,
+    kGuest = 3,
+    kPeerSession = 20,
+    kSettingsId = ROOM_MAX + 1,
+    kSleepMs = 45000
+};
+
+/* GameSettings fields sampled by manifest 1 (seen in game code: MpMatchSettings). */
+enum {
+    kSettingsBytes = 0x1A4,
+    kLevel = 0x17C,
+    kEndlessAmmo = 0x19B
+};
+
+/* Swaps the fixture's registrations so GameSettings has type one for the wire tests. */
+static void swap_map_types(void) {
+    const int player_type = gs_wide.type;
+
+    /* Only GameSettings has a destructor in the loading tests. */
+    gs_wide.type = 1 - player_type;
+    obj_type[gs_wide.type] = obj_type[player_type];
+    obj_type[player_type].on_destroy = 0;
+    obj_type[player_type].size = PLAYER_BYTES;
+}
+
+/* Queues the host's settings with a change to one sampled rule after release. */
+static void queue_map_settings(int host, int revision) {
+    /* The relay prefix precedes the id, type, owner and creator. The revision follows the data. */
+    uint8_t frame[kRelayHeader + 16 + kSettingsBytes + 4] = {0};
+    uint8_t* object = frame + kRelayHeader;
+    uint8_t* data = object + 16;
+
+    /* Big-endian words, with an unowned settings object. */
+    state_word(frame, room.m[host].id);
+    frame[kRelayHeader - 1] = RELAY_OBJECT;
+    state_word(object, kSettingsId);
+    state_word(object + 4, gs_wide.type);
+    state_word(object + 8, UINT32_MAX);
+    state_word(object + 12, host);
+    state_word(data + kSettingsBytes, revision);
+    memcpy(data, G(gs()), kSettingsBytes);
+
+    /* The successor first takes over the loading settings. Revision one releases slot zero. */
+    if (revision) {
+        put16(data + GS_STATE, kMapInGame);
+        data[kEndlessAmmo] = revision > 1;
+    }
+
+    assert(mp_net_enqueue(PACKET_RELAY, (reader){frame, sizeof frame}));
+}
+
+/* Delivers the loader's backlog through the host's decision before any local hero exists. */
+static void wake_loader(int local) {
+    load_room(kConsoles);
+    overlay = MENU_PROGRAM;
+    room.m[1].id = dme.reported[1] = kPeerSession;
+    srv.session = room.m[local].id;
+    swap_map_types();
+
+    /* The room clock advanced during the stop. The first report still names the countdown. */
+    server_clock.offset += kSleepMs - kMapWaitMs;
+
+    /* The staged settings survive both the overlay change and an election (object state four). */
+    const int object = obj_new(kSettingsId, gs_wide.type, -1, 0, 4);
+
+    assert(object >= 0);
+    memcpy(G(objs[object].data), G(gs()), kSettingsBytes);
+    GREF(gaddr, SETTINGS) = objs[object].data;
+    GREF(int16_t, gs() + kLevel) = MAP_FIRST;
+    uint32_t starters = 0;
+
+    /* Each loaded peer asked for the missing player before the server decided who hosts. */
+    for (int n = 0; n < room.count; n++) {
+        /* The sleeping console has sent no load report. */
+        if (n == local) {
+            continue;
+        }
+
+        const uint8_t request[] = {0, 0, 0, (uint8_t)room.m[n].id, RELAY_REPLAY};
+
+        assert(mp_net_enqueue(PACKET_RELAY, (reader){request, sizeof request}));
+        queue_load_report(n);
+        starters |= 1u << n;
+    }
+
+    /* The server transfers authority to client one only when client zero slept. */
+    const int host = local == 0 ? 1 : 0;
+
+    /* The server announces epoch one before the successor publishes the inherited settings. */
+    if (host) {
+        const uint8_t change[] = {PARTY_HOST_CHANGED, 0, 0, 0, kPeerSession, 0, 0, 0, 1};
+
+        assert(mp_net_enqueue(PACKET_PARTY, (reader){change, sizeof change}));
+        queue_map_settings(host, 0);
+    }
+
+    /* The relay header precedes the countdown, release and starting mask. */
+    uint8_t start[kRelayHeader + kStartBytes] =
+        {0, 0, 0, (uint8_t)room.m[host].id, RELAY_MAP_START};
+
+    put32(start + 5, kCountdownMs);
+    put32(start + 9, kCountdownMs + kMapWaitMs);
+    put32(start + 13, (int32_t)starters);
+    assert(mp_net_enqueue(PACKET_RELAY, (reader){start, sizeof start}));
+    queue_map_settings(host, 1);
+    dme_deliver();
+    assert(room.host == room.m[host].id && !publisher(object, srv.session));
+    assert(!srv.out_len);
+    assert(!room.m[local].loaded && room.m[local].late && mp_late_waiting());
+    assert(dme.start.starters == starters && !dme.playing);
+}
+
+/* Checks that the periodic vote uses the host's new rules and the load report names this map. */
+static void check_loader_reply(void) {
+    /* Packet 15 has one shared and one regional digest, each sixteen bytes. */
+    uint8_t expected[32];
+    reader frames = {srv.out, srv.out_len};
+    int answered = 0;
+    int reported = 0;
+
+    assert(GREF(uint8_t, gs() + kEndlessAmmo) == 1);
+    integrity_hash(expected, room.integrity.challenge, overlay, gs());
+
+    /* The load report, integrity reply and local PlayerData may share one write. */
+    while (frames.n) {
+        const size_t length = (size_t)mp_net_rd_i32(&frames);
+
+        assert(length && length <= frames.n);
+        reader frame = {frames.p, length};
+        const int packet = mp_net_rd_u8(&frame);
+
+        /* The answer follows the opcode, match and round. */
+        if (packet == PACKET_INTEGRITY) {
+            assert(frame.n == 9 + sizeof expected);
+            assert(!memcmp(frame.p + 9, expected, sizeof expected));
+            answered++;
+        } else if (packet == PACKET_RELAY) {
+            /* Every client needs this report, including a successor. */
+            const int target = mp_net_rd_i32(&frame);
+
+            reported += !target && mp_net_rd_u8(&frame) == RELAY_MAP_READY
+                        && get32(frame.p) == kCountdownMs;
+        }
+
+        frames.p += length;
+        frames.n -= length;
+    }
+
+    assert(answered == 1 && reported);
+}
+
+/* Delivers the first snapshot between a blocked unit create and live movement. */
+static void catch_up_loader(void) {
+    /* The request has one word after the target session and relay kind. */
+    reader request = {srv.out, srv.out_len};
+
+    assert(mp_net_rd_i32(&request) == 10 && mp_net_rd_u8(&request) == PACKET_RELAY);
+    assert(mp_net_rd_i32(&request) == room.host && mp_net_rd_u8(&request) == RELAY_WORLD_REQUEST);
+    assert(request.n == sizeof late.number);
+
+    /* The host echoes that word before the part index and count. */
+    uint8_t frame[kRelayHeader + MP_LATE_PART] = {0, 0, 0, (uint8_t)room.host, RELAY_WORLD};
+    uint8_t* part = frame + kRelayHeader;
+
+    struct output out = {.bytes = part + MP_LATE_HEADER, .capacity = PART_DATA};
+    memcpy(part, request.p, request.n);
+    part[5] = 1;
+    GREF(int, match_state + MATCH_START) = dme.start.release_ms;
+    write_scores(&out);
+    GREF(int, match_state + MATCH_START) = 0;
+
+    /* More than one poll's budget of old unit messages precedes the answer. */
+    const unsigned backlog = 300;
+
+    /* The map has no handler for the old creates. The snapshot supplies the current units. */
+    for (unsigned n = 0; n < backlog; n++) {
+        queue_app(kPeerSession, CLAIM_FLAGS, CHANNEL_UNIT_MESSAGE, 0);
+    }
+
+    const size_t bytes = kRelayHeader + MP_LATE_HEADER + out.length;
+
+    assert(mp_net_enqueue(PACKET_RELAY, (reader){frame, bytes}));
+    queue_app(kPeerSession, PART_FLAGS, CHANNEL_PLAYER_STATE_STREAM, 1);
+    mp_net_dme_step();
+    assert(mp_late_waiting() && dme.queued && dme.queued < backlog);
+    mp_net_dme_step();
+    assert(!mp_late_waiting() && !dme.queued && dme.playing);
+    assert(dme.dropped_channel[CHANNEL_UNIT_MESSAGE] == backlog);
+    assert(GREF(int, match_state + MATCH_START) == dme.start.release_ms);
+    assert(dme.dispatched[CHANNEL_PLAYER_STATE_STREAM] == 1);
+}
+
+/* Finishes loading with old gameplay ahead of the last settings change and a direct challenge. */
+static void finish_loader(int local) {
+    /* The handler table ends before the settings pointer (seen in game code: func_00198D98). */
+    const gaddr handlers = SETTINGS - 0x1058u;
+    const gaddr movement = handlers + sizeof(gaddr) * CHANNEL_PLAYER_STATE_STREAM;
+    const gaddr unit = handlers + sizeof(gaddr) * CHANNEL_UNIT_MESSAGE;
+    const gaddr saved = GREF(gaddr, unit);
+
+    overlay = MAP_FIRST;
+    match_state = openrac_guest_static(MATCH_CAPTURES + sizeof(gaddr));
+    GREF(gaddr, movement) = 1;
+    GREF(gaddr, unit) = 0;
+
+    /* Every hero is present before the first poll on the loaded map. */
+    for (int n = 0; n < room.count; n++) {
+        bind_seat(n);
+    }
+
+    /* The loader wakes with a full window of stale movement ahead of the host's settings. */
+    for (int n = 0; n < MOVEMENT_BACKLOG; n++) {
+        queue_app(kPeerSession, PART_FLAGS, CHANNEL_PLAYER_STATE_STREAM, n);
+    }
+
+    /* Reliable match commands still count while old movement waits for the map. */
+    queue_app(kPeerSession, CLAIM_FLAGS, CHANNEL_MATCH_STATE, 0);
+
+    /* The second revision precedes the periodic challenge for sample three on the same link. */
+    queue_map_settings(mp_net_room_index_of(room.host), 2);
+    uint8_t challenge[1 + sizeof room.integrity.challenge] = {1, 1, 3, 0, 0, 0, 1, 0, 0, 0, 2};
+
+    on_frame(PACKET_INTEGRITY, &(reader){challenge, sizeof challenge});
+    mp_net_dme_step();
+    assert(dme.heroes_ready && dme.playing && room.m[local].loaded && mp_late_waiting());
+    check_loader_reply();
+    assert(dme.dispatched[CHANNEL_MATCH_STATE] == 1);
+    assert(!dme.queued && !dme.dispatched[CHANNEL_PLAYER_STATE_STREAM]);
+
+    /* Keep load report retries out of the write that carries the request. */
+    dme.start.retry_ms = INT64_MAX;
+    srv.out_len = 0;
+
+    /* The first poll already counted towards the map's settling interval. */
+    for (int n = 1; n < SETTLE_FRAMES; n++) {
+        mp_net_dme_step();
+    }
+
+    catch_up_loader();
+    GREF(gaddr, unit) = saved;
+    GREF(gaddr, movement) = 0;
+    end_load_room();
+    swap_map_types();
+}
+
+/* Recovers the guest omitted from the starting list while it was loading. */
+static void test_stalled_guest_recovers(void) {
+    wake_loader(kGuest);
+    finish_loader(kGuest);
+}
+
+/* Recovers the former host as a member without publishing settings after the election. */
+static void test_stalled_host_recovers(void) {
+    wake_loader(0);
+    assert(room.epoch == 1 && room.host == kPeerSession && room.former_host == srv.session);
+    finish_loader(0);
 }
 
 /* Returns the address of the map's moby table pointer (see moby_table). */
@@ -6155,7 +6865,7 @@ static void replay_test(void) {
     assert(!mp_resume_active() && room.count == 2);
     assert(sent_tags(tags) == 3 && !memcmp(tags, lost, 3));
 
-    /* The numbers go on from there: 1, the three and the room's own frame make 5. The server gets
+    /* The numbers go on from there: 1, the three and the room's own two frames make 6. The server gets
      * one more before the link breaks again: its queue is full, and the death that finds it so is
      * kept with what follows. */
     srv.out_len = 0;
@@ -6169,7 +6879,7 @@ static void replay_test(void) {
     srv.state = srv.rooms = 1;
     assert(mp_resume_hello(99) && mp_resume_offer((reader){token, 8}, 1));
     assert(mp_resume_hello(10) && mp_resume_offer((reader){token, 8}, 1));
-    mp_resume_delivered(6);
+    mp_resume_delivered(7);
     srv.out_len = 0;
     mp_net_on_party(&(reader){info, sizeof info});
     mp_net_on_party(&(reader){seats, sizeof seats});
@@ -7659,6 +8369,23 @@ int main(int argc, char** argv) {
     staging_edits();
     late_hero();
     late_scores();
+    test_all_maps_loaded();
+    test_missing_map(kThreeConsoles, RULES_SIEGE);
+    test_missing_map(kRac3DiscTeams + 1, RULES_CTF);
+    test_missing_map(ROOM_MAX, kRac3Deathmatch);
+    test_two_late_consoles();
+    test_last_console();
+    test_stuck_host();
+    test_polling_host();
+    test_mixed_map_start();
+    test_loader_resume();
+    test_map_vote();
+    test_missing_start_object();
+    test_missing_start_list();
+    test_lost_map_start();
+    test_loaded_after_start();
+    test_stalled_guest_recovers();
+    test_stalled_host_recovers();
     test_late_turret_rebuild();
     test_late_closed_turret();
     test_late_turret_rejoin();

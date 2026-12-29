@@ -208,10 +208,25 @@ void mp_net_party_successors(void) {
     room.successors_due = room.in && room.host == srv.session;
 }
 
+/* Asks the server to elect a successor while keeping this console's place. */
+static void decline_host(void) {
+    mp_net_srv_begin(PACKET_PARTY, PARTY_HOST_CHANGED);
+    mp_net_srv_u8(1);
+    mp_net_srv_u8(0);
+    mp_net_srv_end();
+}
+
 /* Offers live successors in stable slot order, as in the server's fallback election. */
 static void send_successors(void) {
+    const member* self = mp_net_room_member(srv.session);
+    const int64_t now = mp_net_host_ms();
+
+    const int handoff = room.started && !dme.playing && self && !self->loaded
+                        && dme.start.deadline_ms && now >= dme.start.deadline_ms
+                        && now >= dme.start.retry_ms && mp_late_supports_start();
+
     /* A burst of joins, departures or reconnects needs only the last roster. */
-    if (!room.successors_due || !mp_net_party_can_refresh()) {
+    if ((!room.successors_due && !handoff) || !mp_net_party_can_refresh()) {
         return;
     }
 
@@ -223,8 +238,19 @@ static void send_successors(void) {
         const member* m = mp_net_room_member_at(i);
 
         /* A newcomer still loading cannot take over the match. */
-        if (m && m->id != room.host && !m->away && !m->excluded && !m->late) {
+        if (m && m->id != room.host && !m->away && !m->excluded && !m->late
+            && (!handoff || m->loaded)) {
             next[n++] = m->id;
+        }
+    }
+
+    /* A host still polling can yield once two other consoles can play together. */
+    if (handoff) {
+        dme.start.retry_ms = now + kMapRetryMs;
+
+        /* Keep the previous offer until there are enough players to start. */
+        if (n < 2) {
+            return;
         }
     }
 
@@ -240,6 +266,11 @@ static void send_successors(void) {
 
     mp_net_srv_end();
     room.successors_due = 0;
+
+    /* Only the server's HOST_CHANGED reply transfers authority. */
+    if (handoff) {
+        decline_host();
+    }
 }
 
 /* func_0019A6F8 refuses new players at START. Preserve this boundary even while
@@ -327,6 +358,13 @@ void mp_net_loading(int active) {
     }
 }
 
+/* Announces support independently of typed DME and wide teams. */
+static void announce_start(int32_t to) {
+    const uint8_t support = 0;
+
+    rac3_mp_net_room_send(to, RELAY_MAP_READY, &support, sizeof support);
+}
+
 void mp_net_party_frame(void) {
     const gaddr gs = GREF(gaddr, RAC3_MADDR(0x00241640u));
 
@@ -365,6 +403,8 @@ void mp_net_party_frame(void) {
             }
 
             room.m[i].late = 0;
+            room.m[i].loaded = 0;
+            room.m[i].has_scores = 0;
 
             if (!room.m[i].away && room.m[i].excluded) {
                 room.m[i].excluded = 0;
@@ -383,6 +423,11 @@ void mp_net_party_frame(void) {
     if (changed) {
         mp_net_scores_clear();
         mp_late_reset();
+
+        /* Repeat the staging announcement before blocking in the loader. */
+        if (started && room.count > 1) {
+            announce_start(0);
+        }
     }
 
     if (changed || moved) {
@@ -390,7 +435,10 @@ void mp_net_party_frame(void) {
     }
 
     if (changed || room.loading) {
-        mp_net_loading(started && !dme.heroes_ready);
+        const member* self = mp_net_room_member(srv.session);
+
+        /* The server needs each console's own load time even if another map never arrives. */
+        mp_net_loading(started && !dme.heroes_ready && !(self && self->loaded));
     }
 
     mp_net_results_tick();
@@ -403,6 +451,11 @@ void mp_net_party_frame(void) {
  * Older peers ignore the optional byte and still recognize typed DME. */
 static void announce_kinds(int32_t to) {
     const uint8_t controls = 1;
+
+    /* Older peers ignore the separate announcement and still hear the original kinds. */
+    if (room.count > 1) {
+        announce_start(to);
+    }
 
     /* Leave the original announcement intact for peers that reject unknown values. */
     if (room.capacity > kRac3DiscTeams) {
@@ -516,6 +569,10 @@ static void admit_roster(void) {
 
                 if (restoring) {
                     room.m[i].excluded = previous.m[k].excluded && locked;
+                    room.m[i].map_start = previous.m[k].map_start;
+                    room.m[i].late = previous.m[k].late;
+                    room.m[i].has_scores = previous.m[k].has_scores;
+                    room.m[i].loaded = previous.m[k].loaded && !room.m[i].away;
                 } else {
                     room.m[i] = previous.m[k];
                 }
@@ -970,10 +1027,7 @@ static void elect_host(int32_t id, int32_t epoch) {
         && (!next || next->excluded || next->away || mp_late_waiting() || !dme.joined
             || !dme.cb_host || !GREF(gaddr, RAC3_MADDR(0x00241640u)))) {
         if (srv.stream) {
-            mp_net_srv_begin(PACKET_PARTY, PARTY_HOST_CHANGED);
-            mp_net_srv_u8(1);
-            mp_net_srv_u8(0);
-            mp_net_srv_end();
+            decline_host();
         }
 
         if (mp_net_log()) {
@@ -1115,6 +1169,11 @@ void mp_net_on_party(reader* r) {
             if (m && id != srv.session) {
                 /* A held slot stays in the guest roster. Ignore its packets until it returns. */
                 m->away = !back;
+
+                /* A returning loader must report its seats again before the host counts it. */
+                if (!back && !dme.playing) {
+                    m->loaded = 0;
+                }
 
                 if (!srv.rooms || (back && !mp_net_match_locked())) {
                     m->excluded = !back || mp_net_match_locked();

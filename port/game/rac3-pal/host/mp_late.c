@@ -20,7 +20,11 @@
 #define SETTINGS_ACCOUNT 0x150u
 #define SETTINGS_MODE 0x180u
 #define SETTINGS_TEAM_PLAY 0x19Du
-#define STATE_IN_GAME 8
+
+/* The room time for leaving staging (seen in game code: net_handle_join_request). */
+enum {
+    kCountdownOffset = 0x174u
+};
 
 /* The match's modes (seen in game code: mp_match_update). */
 enum {
@@ -109,7 +113,7 @@ int mp_late_open(void) {
 
     /* The match must run here, with everything this console could tell a newcomer. */
     if (room.host != srv.session || !gs || !match || !dme.playing || mp_late_waiting()
-        || GREF(int16_t, gs + SETTINGS_STATE) != STATE_IN_GAME) {
+        || GREF(int16_t, gs + SETTINGS_STATE) != kMapInGame) {
         return 0;
     }
 
@@ -293,12 +297,241 @@ void mp_late_end(void) {
 
     door.admitting = 0;
     GREF(int32_t, NET_MODE) = door.mode;
-    GREF(int16_t, settings() + SETTINGS_STATE) = STATE_IN_GAME;
+    GREF(int16_t, settings() + SETTINGS_STATE) = kMapInGame;
 
     /* The slot is free again. */
     if (door.keep_slot) {
         *slot_value(SETTINGS_CLIENT, 0) = -1;
     }
+}
+
+/* ---- Starting the map ---- */
+
+/* Returns this match's staging deadline. It stays the same across a host change. */
+static int32_t countdown(void) {
+    return GREF(int32_t, settings() + kCountdownOffset);
+}
+
+/* Converts a steady reading to the same room clock as the staging countdown. */
+static int64_t room_ms(int64_t now) {
+    return now + server_clock.offset - room.origin;
+}
+
+/* Keeps the first report's time even if the host itself was still in the loader. */
+static void note_loaded(member* sender, int32_t loaded_ms, int64_t now) {
+    /* A retry or a report from before this match cannot start another wait. */
+    if (sender->loaded || sender->away || loaded_ms < countdown()
+        || loaded_ms > room_ms(now) + CLOCK_MAX_RTT_MS) {
+        return;
+    }
+
+    sender->loaded = 1;
+    const int64_t elapsed = room_ms(now) - loaded_ms;
+
+    /* Allow for the time a report spent queued during a blocking load. */
+    const int64_t deadline = now + kMapWaitMs - (elapsed > 0 ? elapsed : 0);
+
+    /* Reports from different sessions can arrive out of order. */
+    if (!dme.start.deadline_ms || deadline < dme.start.deadline_ms) {
+        dme.start.deadline_ms = deadline;
+    }
+}
+
+/* Sends the same decision to a console that missed it, or to the whole room at the start. */
+static void send_start(int32_t target) {
+    /* Three little-endian words, as in RELAY_MAP_START. */
+    uint8_t message[12];
+
+    put32(message, countdown());
+    put32(message + 4, dme.start.release_ms);
+    put32(message + 8, (int32_t)dme.start.starters);
+    rac3_mp_net_room_send(target, RELAY_MAP_START, message, sizeof message);
+}
+
+/* Applies the host's decision once. A console that already picked its pads keeps them. */
+static void accept_start(uint32_t starters, int32_t release_ms) {
+    dme.start.starters = starters;
+    dme.start.release_ms = release_ms;
+
+    /* A split-screen console keeps both seats and catches up in one world request. */
+    for (int n = 0; n < room.count; n++) {
+        member* peer = &room.m[n];
+
+        /* Staging already assigned the team, skin and identity of every reserved seat. */
+        if (!peer->excluded && !(starters & (1u << peer->index))) {
+            peer->late = 1;
+            late.joined |= peer->id == srv.session;
+        }
+    }
+
+    mp_net_party_successors();
+}
+
+void mp_late_start_message(member* sender, int kind, const uint8_t* bytes, size_t length) {
+    /* Support lasts for this session, including a resume. */
+    sender->map_start = 1;
+
+    /* Announcements have no match. A replay from a previous countdown has no vote. */
+    if (length == 1 || !settings() || !room.started || get32(bytes) != countdown()) {
+        return;
+    }
+
+    /* The staging deadline and the first load time are the two words in a report. */
+    if (kind == RELAY_MAP_READY) {
+        note_loaded(sender, get32(bytes + 4), mp_net_host_ms());
+
+        /* Reports repeat until this client has the decision, even if the host already plays. */
+        if (room.host == srv.session && dme.start.starters) {
+            send_start(sender->id);
+        }
+
+        return;
+    }
+
+    /* The release word follows the countdown. A replay may arrive long after that time. */
+    const int32_t release_ms = get32(bytes + 4);
+
+    /* The sender was checked against the current election at delivery. Never rewind a live map. */
+    if (!dme.playing && !dme.start.starters && !late.joined && release_ms >= countdown()
+        && release_ms <= room_ms(mp_net_host_ms()) + kMapReleaseLeadMs + CLOCK_MAX_RTT_MS) {
+        /* The last word lists the consoles that were in at release. */
+        accept_start((uint32_t)get32(bytes + 8), release_ms);
+    }
+}
+
+/* Reports the console's own load independently of the disc's all-hero notification. */
+static void report_loaded(member* self, int64_t now) {
+    /* Reuse the original time on retries and after an election. */
+    if (!self->loaded) {
+        dme.start.loaded_ms = (int32_t)room_ms(now);
+        note_loaded(self, dme.start.loaded_ms, now);
+    }
+
+    /* Every potential successor needs the same first load time. */
+    if (self->loaded && now >= dme.start.retry_ms) {
+        /* The staging deadline and load time, in room milliseconds. */
+        uint8_t message[8];
+
+        put32(message, countdown());
+        put32(message + 4, dme.start.loaded_ms);
+        rac3_mp_net_room_send(0, RELAY_MAP_READY, message, sizeof message);
+        dme.start.retry_ms = now + kMapRetryMs;
+
+        /* A host on the original handshake can replay the settings but has no starting list. */
+        if (!late.joined && room.host != srv.session && now >= dme.start.deadline_ms
+            && !dme.held_start) {
+            rac3_mp_net_room_send(room.host, RELAY_REPLAY, (const uint8_t*)"", 0);
+        }
+    }
+}
+
+int mp_late_supports_start(void) {
+    /* A missing announcement leaves this room on its original handshake. */
+    for (int n = 0; n < room.count; n++) {
+        const member* peer = &room.m[n];
+
+        /* A held reservation outside the match has no settings slots. */
+        if (peer->id != srv.session && !peer->excluded && !peer->map_start) {
+            return 0;
+        }
+    }
+
+    return 1;
+}
+
+/* Counts one report per console even when a remote hero needs a replay here. */
+static void host_start(uint32_t attached, int64_t now) {
+    uint32_t starters = 0;
+    int loaded = 0;
+    int expected = 0;
+
+    /* A party member can own two nonadjacent settings slots. */
+    for (int n = 0; n < room.count; n++) {
+        const member* peer = &room.m[n];
+
+        /* A held reservation outside the match cannot join this round. */
+        if (peer->excluded) {
+            continue;
+        }
+
+        expected++;
+        const uint32_t bit = 1u << peer->index;
+
+        /* A reconnect has a reservation until it reports again. */
+        if (!peer->away && peer->loaded) {
+            starters |= bit;
+            loaded++;
+        }
+    }
+
+    /* Before the deadline wait for every hero. Afterwards only a lone member can start solo. */
+    const int complete = loaded == expected && (attached & starters) == starters;
+
+    /* A lost remote object must not veto the report from its own console. */
+    if (!complete && (loaded < 2 || now < dme.start.deadline_ms)) {
+        return;
+    }
+
+    /* Keep the disc's camera lead and publish the list before the settings release. */
+    accept_start(starters, (int32_t)(room_ms(now) + kMapReleaseLeadMs));
+    send_start(0);
+
+    /* Future late joins learn who plays from the settings. Slot zero signals release separately. */
+    for (int slot = 1; slot < GAME_CLIENTS; slot++) {
+        const int client = *slot_value(SETTINGS_CLIENT, slot);
+
+        /* A reserved seat stays in the settings even while its owner loads. */
+        if (client >= 0 && client < room.capacity) {
+            const int starts = (starters & (1u << client)) != 0;
+
+            /* The remaining players keep the loading state until their map arrives. */
+            *slot_value(SETTINGS_STATE, slot) = starts ? kMapInGame : kMapLoading;
+        }
+    }
+}
+
+MapRelease mp_late_start(uint32_t attached, int local_ready, int checked, int64_t now) {
+    member* self = mp_net_room_member(srv.session);
+
+    /* Repeat through the second snapshot in case the first report from a late player was lost. */
+    if (self && local_ready && late.joined && late.snapshots < SNAPSHOTS) {
+        report_loaded(self, now);
+    }
+
+    /* The list can reach a slow loader before its own constructor runs. */
+    if (dme.start.starters) {
+        return kHostStart;
+    }
+
+    /* A player admitted mid-match follows the ordinary settings into the map. */
+    if (!self || !room.started || dme.playing || late.joined) {
+        return kDiscStart;
+    }
+
+    /* A load report is independent of the server's initial game data vote. */
+    if (local_ready) {
+        report_loaded(self, now);
+    }
+
+    /* No partial starts with a client that would never request the running world. */
+    if (!mp_late_supports_start()) {
+        return kDiscStart;
+    }
+
+    /* The host released the settings but every copy of the list was lost. Recover the running
+     * world instead of guessing which of the other consoles started. */
+    if (checked && room.host != srv.session && dme.start.held_ms && now >= dme.start.held_ms) {
+        late.joined = 1;
+        return kDiscStart;
+    }
+
+    /* Finish this poll's reports, departures and elections before fixing the starting list. */
+    if (checked && self->loaded && srv.session == room.host && !dme.delivering) {
+        host_start(attached, now);
+    }
+
+    /* A lost list must be replayed even if all the heroes arrived in the meantime. */
+    return dme.start.starters ? kHostStart : kAwaitStart;
 }
 
 /* ---- Late players on every console ---- */
@@ -310,8 +543,12 @@ int mp_late_loading(int slot, const member* m) {
     /* The state of the first slot is also that of the match, and this console may hold its start. */
     const int held = slot == 0 && dme.held_start;
 
-    return m->late ? state != STATE_IN_GAME || slot == 0
-                   : late.joined && state != STATE_IN_GAME && !held;
+    /* The starting list also covers a late player in the release slot. */
+    if (m->late) {
+        return dme.start.starters || state != kMapInGame || slot == 0;
+    }
+
+    return late.joined && state != kMapInGame && !held;
 }
 
 void mp_late_arrived(member* m) {
@@ -321,8 +558,8 @@ void mp_late_arrived(member* m) {
 
     m->late = 0;
 
-    /* The late flag belongs to the console. Both of its slots can hold old scores. */
-    for (int slot = 0; dme.playing && slot < GAME_CLIENTS; slot++) {
+    /* A world snapshot may have supplied the scores before the remote heroes arrived. */
+    for (int slot = 0; dme.playing && !m->has_scores && slot < GAME_CLIENTS; slot++) {
         /* The two slots need not be adjacent. */
         if (*slot_value(SETTINGS_CLIENT, slot) != m->index) {
             continue;
@@ -429,6 +666,14 @@ void mp_late_receive(const uint8_t* part, size_t length) {
     }
 
     mp_world_apply(late.data, late.length);
+
+    /* A snapshot includes every occupied remote row, even for a hero still missing here. */
+    for (int n = 0; n < room.count; n++) {
+        member* peer = &room.m[n];
+
+        peer->has_scores = peer->late && peer->id != srv.session;
+    }
+
     late.snapshots++;
     late.number++;
     late.ask_ms = mp_net_host_ms() + ASK_AGAIN_MS;
@@ -466,8 +711,10 @@ void mp_late_reset(void) {
     memset(&door, 0, sizeof door);
     mp_world_reset();
 
-    /* The next match in this room starts for everybody at once. */
+    /* Each new countdown needs its own reports and release. */
     if (!room.started) {
+        dme.start = (MapStart){0};
+        dme.held_start = 0;
         mp_late_settings(0);
     }
 }

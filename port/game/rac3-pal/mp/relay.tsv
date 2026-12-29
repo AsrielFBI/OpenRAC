@@ -56,3 +56,8 @@ kind	class	channel	variant	bytes	publisher	condition
 9	-	-	kinds	0	member	empty
 9	-	-	controls	1	host	value 1
 9	-	-	teams	1	member	value 2 and width > 8
+11	-	-	world request	4	member	LE32 request number to host
+12	-	-	world	7..1024	host	LE32 request number, part below count and snapshot bytes
+13	-	-	map support	1	member	value 0
+13	-	-	map ready	8	member	LE32 staging deadline and load time
+14	-	-	map start	12	host	LE32 staging deadline, release time and nonempty client mask within width

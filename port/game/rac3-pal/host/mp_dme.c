@@ -845,8 +845,15 @@ static int momentary(const net_event* e) {
     return e->state_generation && !mp_replay_lasting(e->channel);
 }
 
-/* Whether the match of `e` ended before its turn came. */
+/* Returns whether a later match or the host's first snapshot supersedes this packet. */
 static int outdated(const net_event* e) {
+    /* A console omitted from the start can have old unit creates ahead of its snapshot.
+     * Keep match commands, including the host's end message, and all room traffic. */
+    if (dme.start.starters && mp_late_waiting() && e->kind == RELAY_ROOM_PACKET
+        && e->channel < CHANNEL_ROOM_JOIN_REQUEST && e->channel != CHANNEL_MATCH_STATE) {
+        return 1;
+    }
+
     return momentary(e) && state_over(e->state_generation);
 }
 
@@ -1782,6 +1789,11 @@ static void deliver_event(net_event* e, member* m) {
     }
 
     switch (e->kind) {
+        /* Map reports and the decision share the same countdown stamp. */
+        case RELAY_MAP_READY:
+        case RELAY_MAP_START:
+            mp_late_start_message(m, e->kind, r.p, r.n);
+            break;
         case RELAY_ROOM_PACKET:
             deliver_room_packet(e, m);
             break;
@@ -1845,6 +1857,7 @@ static int advance_dependency(const net_event* held) {
         const int startup =
             !dme.heroes_ready
             && (e->kind == RELAY_OBJECT || e->kind == RELAY_REPLAY || e->kind == RELAY_OBJECT_WIDE
+                || e->kind == RELAY_MAP_READY || e->kind == RELAY_MAP_START
                 || (e->channel == CHANNEL_SLOT_UPDATE && e->bytes[0] == 2));
         int create = 0;
 
@@ -2787,8 +2800,11 @@ int mp_net_dme_step(void) {
         dme_status(0);
     }
 
+    /* A slow host may have a full set of load reports behind the first player object. */
+    dme.delivering = 1;
     mp_net_obj_reconcile();
     dme_deliver();
+    dme.delivering = 0;
 
     /* The room's writes into the settings go out with this update's changes. */
     if (dme.joined) {

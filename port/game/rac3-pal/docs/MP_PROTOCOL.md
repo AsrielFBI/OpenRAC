@@ -83,7 +83,7 @@ Counts per layer:
 | 3 Medius | 28 | 54 | 0 | 82 |
 | 4 DME | 0 | 23 | 0 | 23 |
 | 5 In game | 5 | 17 | 0 | 22 |
-| 6 Port relay | 3 | 8 | 0 | 11 |
+| 6 Port relay | 3 | 12 | 0 | 15 |
 
 | Layer | Id | Name | Mark | Section |
 |---|---|---|---|---|
@@ -324,8 +324,10 @@ Counts per layer:
 | 6 Port relay | 8 | `RELAY_REPLAY` | C | [4.6](#l6) |
 | 6 Port relay | 9 | `RELAY_KINDS` | C | [4.6](#l6) |
 | 6 Port relay | 10 | `RELAY_TYPED` | C | [4.6](#l6) |
-| 11 | `RELAY_WORLD_REQUEST` | u32 request number | A [late player](#late-joins) asks the host for the match. |
-| 12 | `RELAY_WORLD` | u32 request number, u8 part, u8 parts, then a part of the match | The host's answer, to that player only. |
+| 6 Port relay | 11 | `RELAY_WORLD_REQUEST` | C | [4.6](#l6) |
+| 6 Port relay | 12 | `RELAY_WORLD` | C | [4.6](#l6) |
+| 6 Port relay | 13 | `RELAY_MAP_READY` | C | [4.6](#l6) |
+| 6 Port relay | 14 | `RELAY_MAP_START` | C | [4.6](#l6) |
 | 6 Port relay | — | `GAME_ADVERT` | V | [4.6](#l6) |
 
 ---
@@ -748,7 +750,7 @@ server. The [watch option](MP_ROOMS.md#6-bots) uses the host's existing player a
 Only members advertising client bit 4 (16) in family `rac3-60-1` receive packet 15 challenges.
 The server starts a match generation on the transition to STARTED, clears it on
 STAGING and sends an initial challenge while the map loads. The game replies on
-the game link when the map and heroes are ready. The first check holds the map
+the game link when the map and local heroes are ready. The first check holds the map
 release. Subsequent checks run every 30 seconds without pausing play.
 
 | Opcode | Direction | Payload after opcode (big endian) |
@@ -804,8 +806,8 @@ one. The port sends each signal: `mp_dme.c` relays the wide companion, then the
 when the match map unloads (the overlay leaves 40 through 55 while the START
 sentinel stays up through Game Over), `mp_net_party_frame` reports the match
 over, and the host sends PARTY STATE (15) with STAGING u8 0 and flags u8 0.
-PARTY LOADING (16) with i16 zero also follows hero attachment and normal play;
-it is not a match end and does not retire the vote.
+PARTY LOADING (16) with u16 zero also follows local hero attachment and normal play.
+It leaves the match and its vote active.
 The checks compare client reports. They cannot establish that a client ran
 unmodified code.
 
@@ -954,7 +956,7 @@ This exchange carries no match results or server location.
 | 13 | `PARTY_ADVERT` | - | C→S | Host sets the opaque bytes `PARTY_LIST` shows (≤ 512). Port `mp_net_lobby_send_advert`: after LOBBY_GAME_CREATE_REQUEST's `PARTY_INFO`, and when a LOBBY_GAME_REPORT changes the game | advert bytes to the end ([format](#l6-advert)) | yes | V |
 | 14 | `PARTY_SLOTS` | - | S→members | Stable session-to-client assignments. The reader accepts an optional final room capacity byte. | count u8, repeated (id s32, slot u8), optional capacity u8 | yes | C |
 | 15 | `PARTY_STATE` | - | C→S | Host freezes admission at START and reopens in staging on supporting servers. | state u8 (0 staging, 1 started), flags u8 (0) | yes | C |
-| 16 | `PARTY_LOADING` | - | C→S | A server with STATE also accepts a loading interval. | seconds u16 (120 at START, 0 when heroes are ready) | yes | C |
+| 16 | `PARTY_LOADING` | - | C→S | A server with STATE also accepts a loading interval. | seconds u16 (120 at START, 0 when local heroes are ready) | yes | C |
 | 17 to 25 | [Room policy and moderation](#room-policy-and-moderation) | - | Both | Negotiated separately in the offer byte. | See packet layouts below | yes | C |
 
 <a id="l1-error"></a>**`PACKET_ERROR` reasons** (`Opcodes.Error`, server → client, after packet id 4)
@@ -1068,7 +1070,7 @@ This estimates the server leg only. While the game thread is loading, a serializ
 sends TIME(0) after two seconds of idle time. It cannot split a partially written frame.
 This also covers a server without LOADING or a refused override. On a supporting server
 LOADING 120 is flushed before blocking at START or entering the overlay loader.
-LOADING 0 ends the interval at hero attachment or on return to the menus. Repeated
+LOADING 0 ends the interval at local hero attachment or on return to the menus. Repeated
 polls and same-load callbacks issue no extra requests.
 The room clock normally matches the legacy low 31 bits. A room created within one day
 of their wrap moves the origin forward by 2^30 ms for the life of that room. Clients
@@ -1761,7 +1763,7 @@ owner client (-1 none), +0x08 **creator client index**, +0x0C name, +0x1C data, 
 | 0x100 | 2·8 | — | reservation[slot] (local) | 3 the host's, 1-8 from joins |
 | 0x110 / 0x130 | 4·8 each | 6 | per-mode values A / B [slot] | from the join request +0x08 / +0x18 (I: ratings) |
 | 0x150 | 4·8 | 4 | account id[slot] | -1 empty |
-| 0x170 | 4·1 | 4 | map start time | net time + 550 ms once all reached state 8 |
+| 0x170 | 4·1 | 4 | map start time | net time + 550 ms at the [map start](#starting-the-map) |
 | 0x174 | 4·1 | 4 | match start time | START: net time + 4000 ms; staging starts the map at it |
 | 0x178 | 4·1 | 4 | player count | → net+0x130 on update |
 | 0x17C | 2·1 | 2 | map level | create option 0x10 + 0x27 (40-55) |
@@ -1783,7 +1785,7 @@ integers the port adds are big-endian (`mp_net_srv_i32`), the game's own bytes i
 Kinds 1 and 10 allow at most 0x600 bytes after the kind, including the flag byte
 in kind 10. A full-size game packet uses kind 1. Other frames allow 2,048 bytes
 including the kind. These counts exclude the outer session id. Only the current
-host may send kinds 4, 5 and 6. The receiver checks authority after preceding
+host may send kinds 4, 5, 6, 12 and 14. The receiver checks authority after preceding
 membership changes have run. The send kind still
 determines which queued movements can be replaced. Destinations −1 and 0xFFFE mean all
 other members. A directed send resolves a stable client index to a session id. A missing
@@ -1802,6 +1804,10 @@ target is an error. The game server supplies the source session id.
 | 9 | `RELAY_KINDS` | empty or one byte `01` | Announces typed DME. Only a host with evidence of STATE support adds the optional byte. An empty announcement still enables kind 10. |
 | 9 | `RELAY_KINDS` | one byte `02` | A separate message from each member in rooms wider than eight announces support for up to twelve Team Deathmatch colours. |
 | 10 | `RELAY_TYPED` | u8 send flags, then the kind 1 payload | When every recipient has announced kind 9 or the server negotiated RELAY_STATE and translates for older receivers. The receiver continues to accept kind 1. |
+| 11 | `RELAY_WORLD_REQUEST` | u32 request number | A [late player](#late-joins) asks the host for the match. |
+| 12 | `RELAY_WORLD` | u32 request number, u8 part, u8 parts, then a part of the match | The host's answer, to that player only. |
+| 13 | `RELAY_MAP_READY` | one byte `00`, or LE s32 staging deadline and load time | Announces support, or reports this console's map to all members. |
+| 14 | `RELAY_MAP_START` | LE s32 staging deadline, LE s32 release time, LE u32 starting clients | The host's [map start](#starting-the-map), broadcast or repeated to one client. |
 
 The relay must pass the separate colour announcement from each member. A missing
 announcement from the host or a seated client limits staging to eight colours. The host
@@ -1928,8 +1934,8 @@ while their callbacks can look them up. `0x00199BE8` runs pending removals, incl
 the map destructor `L39_00666E48`, before other ownership is released. END, leave and
 link loss invalidate callbacks, objects, shadows, reports, traffic and counters. Late
 PlayerData repeats the attachment check from `L39_00575CC8` through `0x00199878`.
-A client defers the received start until the bound heroes match the admitted settings
-slots. `L39_0061CC70` still requires exact equality to start networked units.
+For the [map start](#starting-the-map), the host names the starting consoles. The first
+unit update in `L39_0061CC70` still requires the exact number of heroes on this map.
 
 **Staging.** Kind 6 records are 30 bytes each. The client byte uses bit 7 for local
 ordinal 1, followed by READY u8, LE s16 team and skin, clan[8] and name[16]. After all
@@ -2019,7 +2025,8 @@ There is no "start game" lobby message: the match starts in the room (slot state
    changes go out as **0x03** from DME's tick.
 7. START: the host sets slot 0 state 7 and +0x174 = now + 4 s, sends OBJECT_GAME_SETTINGS whole and releases
    it (**0x0D**, 0x00199A20); each console loads the map, creates its **OBJECT_PLAYER_DATA** (0x0019A180)
-   and reports state 8 (ch 17); the host sets +0x170.
+   and reports state 8 (ch 17). The host sets +0x170. The port also exchanges
+   [map reports](#starting-the-map) independently of channel 17.
 8. Leaving: **0x12** (dme_leave_session) → client-status kind 1 on the others; dme_disconnect.
    Host migration: a **0x16** with state 5 makes its sender host (0x00171D18 → callback 0x00197460:
    net+0x16C, net+0x168, net+0x169).
@@ -2716,6 +2723,52 @@ and other events of a moment (channels 0, 3, 9, 13, 14, 15 and 19) are not sent 
 keeps at most 128 KB, and the server 120 seconds.
 A frame of a player who is away now is older than that player's own break, so it counts, except those of a moment.
 Nothing of a late joiner counts. Frames of a player who left meanwhile are dropped.
+
+### Starting the map
+
+The staging countdown at GameSettings +0x174 identifies the match. All times in kinds 13 and 14
+are milliseconds on the room clock. These kinds extend relay protocol 1. `RELAY_KINDS` stays
+unchanged. A member announces support with kind 13 at admission. A load report also announces
+support. A host missing any active member's announcement keeps the disc handshake, including
+its state-17 timeout. Older clients ignore the new kinds. After a settings release an updated
+client allows up to ten seconds for missing objects, then proceeds with the heroes present.
+It still needs its own players and clearance from the initial game data check. If every copy
+of kind 14 was lost in a room with support, it asks the host for the running world.
+
+1. Each console reports once all its own heroes have a matching PlayerData and map pointer.
+   It repeats the original report every second until it has the decision. A report for another
+   countdown is ignored. The first load sets the deadline, even if the host reads it after loading.
+2. The host starts as soon as all consoles have reported and all their heroes are attached.
+   After `kMapWaitMs` (10 seconds) it can start with two or more reports. A missing copy
+   of a remote hero is requested again. A lone console can start once everyone else has left.
+   A disconnected member with a held place must report again on return. Neither a departure
+   nor a repeated report restarts the clock.
+3. The host sends kind 14 before releasing slot zero. Each bit names a DME client index in
+   the room, including indices 8 through 23 in wide rooms. Both split-screen seats have one bit.
+   Bots count by session. Siege, Capture the Flag and Deathmatch have no team balance check here.
+   The host sets +0x170 to the room time plus the game's 550 ms lead. A repeated report gets the
+   same list and time even after play starts. Slot zero remains the release signal even when
+   its player is late. The start list determines that player's status.
+4. An omitted console keeps its slots, names, teams and skins. It enters through step 5 of
+   [Late joins](#late-joins) after loading. This also applies when new joins are closed. Both
+   players start at zero. Reports repeat through the second world snapshot. The first unit
+   update counts the map's hero pointers. After that the count includes reserved seats again.
+   Returning to staging discards the decision and load times.
+
+**Server requirements.** Forward kinds 13 and 14 on the room relay, restricting 14 to the elected
+host. A host still polling offers loaded successors and declines once two are ready at the
+deadline. Only the server can transfer authority. For a host blocked inside its loader, the
+server must track the first reports per STARTED match and run the same deadline even during
+LOADING or TIME heartbeats. With two loaded sessions and an unloaded host, elect a connected
+loaded successor through PARTY_HOST_CHANGED with a fresh epoch. Preserve the former host's
+session and slots. Deliver the reports to the successor and accept its settings. Clients keep
+reporting while they wait for the election. A server without this election can still leave the
+room waiting for a blocked host.
+
+Where packet 15 is enabled, close the initial round for the loaded participants by the same
+deadline, apply the normal vote rules and send opcode 3 on success. Give late loaders the
+usual fresh initial check. Waiting for every loading member's integrity reply until the full
+load window expires also delays the map release.
 
 ### Late joins
 
