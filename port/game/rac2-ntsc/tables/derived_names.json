@@ -1,7 +1,7 @@
 {
  "about": "Names and the addresses the decompilation's own build derived for them from the retail bytes. Written by port/trespasser/translator/catalogue/derived.py; do not edit.",
  "source": {
-  "commit": "3e9062a007f89bf9b0f321ade2a74d80ffcec63b",
+  "commit": "8f68ea99e011015d9c5cb0a9850c29e322ea911b",
   "program": "boot",
   "table": "build/boot/placed.json"
  },
@@ -127643,7 +127643,6 @@
   "ref_KR_L20_0043E778_00",
   "ref_KR_L22_002D4FB0_00",
   "ref_L00_002D33C0_01",
-  "ref_L00_0030CFE0_01",
   "ref_L00_0032A258_00",
   "ref_L00_003DD6A8_10",
   "ref_L00_003DD6A8_12",
@@ -127655,7 +127654,6 @@
   "ref_L00_003DD6A8_41",
   "ref_L00_00424F98_03",
   "ref_L01_00394240_02",
-  "ref_L01_003D4270_00",
   "ref_L01_00412E00_00",
   "ref_L03_002AD540_03",
   "ref_L03_003C4240_03",

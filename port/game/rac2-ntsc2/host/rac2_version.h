@@ -84,7 +84,7 @@
 #define RAC2_ADDR_0x001B1618u 0x001B1598u /* the release's build */
 #define RAC2_ADDR_0x001B1628u 0x001B15A8u /* the release's build */
 #define RAC2_ADDR_0x001B1638u 0x001B15B8u /* the release's build */
-#define RAC2_ADDR_0x001B1694u 0x001B1614u /* versionmap: between */
+#define RAC2_ADDR_0x001B1694u 0x001B1614u /* the release's build */
 #define RAC2_ADDR_0x001B187Cu 0x001B17FCu /* the release's build */
 #define RAC2_ADDR_0x001B1890u 0x001B1810u /* the release's build */
 #define RAC2_ADDR_0x001B1894u 0x001B1814u /* the release's build */

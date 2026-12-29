@@ -5,13 +5,13 @@
   "function: called": 31,
   "function: changed": 104,
   "function: found": 28,
-  "function: near": 73,
+  "function: near": 76,
   "function: not found": 3,
-  "function: same": 886,
+  "function: same": 887,
   "global: aligned": 6,
   "global: between": 8,
   "global: exact": 120,
-  "global: the release's build": 155
+  "global: the release's build": 156
  },
  "functions": {
   "func_001158F8": [
@@ -482,7 +482,7 @@
   "func_L08_003F6E18": [
    "func_L08_003F82B0",
    "near",
-   "libraries.tsv Moby_TaboraWrench_Update"
+   "host C"
   ],
   "func_L08_0040E9B8": [
    "func_L08_0040FF80",

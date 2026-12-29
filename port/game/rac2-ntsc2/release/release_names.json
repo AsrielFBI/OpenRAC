@@ -1,7 +1,7 @@
 {
  "about": "The release view of the decompilation: each v1.01 address name and the release's name for it, and the values the release's build derived, in those names. Written by port/trespasser/translator/catalogue/release.py build; do not edit.",
  "source": {
-  "commit": "3e9062a007f89bf9b0f321ade2a74d80ffcec63b",
+  "commit": "8f68ea99e011015d9c5cb0a9850c29e322ea911b",
   "version": "us2",
   "table": "build/us2/*/placed.json"
  },
@@ -30,7 +30,7 @@
   "function: one the release lacks, where its build linked the primary's C": 72,
   "function: one the release lacks, where its build linked the release's own C": 16,
   "global: another spelling of an address its file has under two names": 5,
-  "short name: left as it is": 11,
+  "short name: left as it is": 10,
   "short name: the release's build": 38
  },
  "names": {
@@ -28483,8 +28483,8 @@
    "ui_show_help_short_l00": "func_L00_0030EFB8"
   },
   "src/us2/game/0033E8B0-cc.c": {
-   "D_US2_001A7BBA": "F00000001_D_001A7BBA",
-   "D_US2_001A7BBB": "F00000001_D_001A7BBB"
+   "D_US2_001A7BBB": "F00000001_D_001A7BBB",
+   "D_US2_001A7BBA": "F00000001_D_001A7BBA"
   },
   "src/us2/levels/02_maktar_nebula/L02_003FE240-g8.c": {
    "ui_show_meter_l00": "func_L00_0030D9F8"
@@ -162595,7 +162595,6 @@
   "ref_KR_L20_0043E778_00",
   "ref_KR_L22_002D4FB0_00",
   "ref_L00_0030CFE0_00",
-  "ref_L00_0030CFE0_01",
   "ref_L00_0032A258_00",
   "ref_L00_003DD6A8_12",
   "ref_L00_003DD6A8_25",
@@ -162603,7 +162602,6 @@
   "ref_L00_003FFBA0_00",
   "ref_L00_00424F98_03",
   "ref_L00_0042E9A8_09",
-  "ref_L01_003D4270_00",
   "ref_L01_00412E00_00",
   "ref_L03_003C4240_03",
   "ref_L03_003C4578_00",

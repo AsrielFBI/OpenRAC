@@ -1,7 +1,7 @@
 {
  "about": "The release view of the decompilation: each v1.01 address name and the release's name for it, and the values the release's build derived, in those names. Written by port/trespasser/translator/catalogue/release.py build; do not edit.",
  "source": {
-  "commit": "3e9062a007f89bf9b0f321ade2a74d80ffcec63b",
+  "commit": "8f68ea99e011015d9c5cb0a9850c29e322ea911b",
   "version": "pal",
   "table": "build/pal/*/placed.json"
  },
@@ -30,7 +30,7 @@
   "function: one the release lacks, where its build linked the primary's C": 947,
   "function: one the release lacks, where its build linked the release's own C": 152,
   "global: another spelling of an address its file has under two names": 13,
-  "short name: left as it is": 28,
+  "short name: left as it is": 27,
   "short name: the release's build": 21
  },
  "names": {
@@ -29192,12 +29192,12 @@
  },
  "units": {
   "src/data/boot/data.c": {
-   "D_00269B48": "F00000001_D_00259B48",
-   "g_pause_page_options": "F00000001_D_00259B48",
+   "D_00269EE0": "F00000001_D_00259EE0",
+   "g_pause_panel_special": "F00000001_D_00259EE0",
    "D_0026A058": "F00000001_D_0025A058",
    "g_pause_page_third": "F00000001_D_0025A058",
-   "D_00269EE0": "F00000001_D_00259EE0",
-   "g_pause_panel_special": "F00000001_D_00259EE0"
+   "D_00269B48": "F00000001_D_00259B48",
+   "g_pause_page_options": "F00000001_D_00259B48"
   },
   "src/data/boot/lit.c": {
    "D_001A9490": "F00000001_D_001A9490",
@@ -165805,7 +165805,6 @@
   "ref_KR_L22_002D4FB0_00",
   "ref_L00_002CB3A8_00",
   "ref_L00_002D33C0_01",
-  "ref_L00_0030CFE0_01",
   "ref_L00_003D4548_02",
   "ref_L00_003DBF50_16",
   "ref_L00_003DD6A8_10",
@@ -165817,7 +165816,6 @@
   "ref_L00_00424F98_03",
   "ref_L00_0042E9A8_09",
   "ref_L01_00394240_02",
-  "ref_L01_003D4270_00",
   "ref_L03_002AD540_03",
   "ref_L03_003C4578_00",
   "ref_L12_0041A0D0_00",
