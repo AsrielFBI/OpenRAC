@@ -36,6 +36,7 @@ using openrac::assets::f32;
 using openrac::assets::u32;
 using openrac::assets::u64;
 using openrac::assets::u8;
+using openrac::assets::rac5::LitVertex;
 using openrac::assets::rac5::MeshKind;
 using openrac::assets::rac5::MeshPacket;
 using openrac::assets::rac5::MeshState;
@@ -86,10 +87,11 @@ struct Frames {
     bool in_layer = false;
     std::unordered_map<u64, Block> blocks;
     openrac::game::rac5::Repeats<LitMesh> lit;
-    LitMesh character;           // the last one that was drawn
-    std::vector<Vertex> moving;  // the packet that is drawn now, with its last place
-    std::vector<Strip> last;     // the last frame's strips, for their memory
-    std::size_t reused = 0;      // how many of them are in use again
+    std::vector<LitVertex> vertices;  // the packet that is lit now
+    LitMesh character;                // the last one that was drawn
+    std::vector<Vertex> moving;       // the packet that is drawn now, with its last place
+    std::vector<Strip> last;          // the last frame's strips, for their memory
+    std::size_t reused = 0;           // how many of them are in use again
     openrac::game::rac5::MeshMotion motion;
     openrac::game::rac5::ShotWatch shots;
     bool new_shot = true;     // the last frame's camera cut to another shot
@@ -103,6 +105,7 @@ struct Frames {
 
 Frames& frames() {
     static Frames all;
+
     return all;
 }
 
@@ -118,14 +121,38 @@ void report(const char* why, gaddr at) {
 // The hash of nothing.
 constexpr u64 kFirstHash = 0xCBF29CE484222325ull;
 
+// The hash of `word` after what `hash` stands for.
+u64 hash_after(u64 hash, u64 word) {
+    hash = (hash ^ word) * 0x100000001B3ull;
+
+    return hash ^ hash >> 29;
+}
+
 // A number for the bytes at `data`, a word of eight at a time, after what `hash` stands for.
 u64 content_of(ByteView data, u64 hash = kFirstHash) {
-    for (std::size_t at = 0; at + 8 <= data.size(); at += 8) {
-        u64 word = 0;
+    std::array<u64, 4> words{};
+    std::size_t at = 0;
 
-        std::memcpy(&word, data.data() + at, sizeof(word));
-        hash = (hash ^ word) * 0x100000001B3ull;
-        hash ^= hash >> 29;
+    // Every mesh is read whole for every picture. Four hashes side by side take the time of one.
+    if (data.size() >= sizeof(words)) {
+        std::array<u64, 4> hashes{hash, hash + 1, hash + 2, hash + 3};
+
+        for (; at + sizeof(words) <= data.size(); at += sizeof(words)) {
+            std::memcpy(words.data(), data.data() + at, sizeof(words));
+
+            for (std::size_t n = 0; n < hashes.size(); n++) {
+                hashes[n] = hash_after(hashes[n], words[n]);
+            }
+        }
+
+        for (const u64 one : hashes) {
+            hash = hash_after(hash, one);
+        }
+    }
+
+    for (; at + sizeof(u64) <= data.size(); at += sizeof(u64)) {
+        std::memcpy(words.data(), data.data() + at, sizeof(u64));
+        hash = hash_after(hash, words[0]);
     }
 
     return hash;
@@ -145,6 +172,19 @@ const Block& mesh_at(MeshKind kind, gaddr data, u32 bytes) {
     }
 
     return block;
+}
+
+// Whether the memory of `strip` is about what it needs. A small strip that got the memory of a large
+// one gives it back, or in time every strip would have as much as the largest.
+bool worth_keeping(const Strip& strip) {
+    constexpr std::size_t kSpare = 4;
+    const std::size_t used = strip.positions.size() + strip.coordinates.size()
+                             + strip.divisors.size() + strip.colours.size() + strip.previous.size();
+    const std::size_t room = strip.positions.capacity() + strip.coordinates.capacity()
+                             + strip.divisors.capacity() + strip.colours.capacity()
+                             + strip.previous.capacity();
+
+    return room <= used * kSpare;
 }
 
 // An empty strip with `look`. The last frame had about the same strips in the same order: it has the
@@ -359,6 +399,7 @@ void light_mesh(
     const rac5_draw_state& draw, MeshKind kind, const std::vector<MeshPacket>& packets, LitMesh& lit
 ) {
     const MeshState state = shading_of(draw, kind);
+    std::vector<LitVertex>& vertices = frames().vertices;
 
     lit.resize(packets.size());
 
@@ -374,15 +415,27 @@ void light_mesh(
 
         lit[number].reserve(packet.vertices.size());
 
-        for (const auto& from : packet.vertices) {
-            const ShadedVertex shaded = openrac::assets::rac5::shade_mesh_vertex(kind, state, from);
+        // Under a projected texture a vertex has another place on it, and a third number there.
+        if (state.projected) {
+            for (const auto& from : packet.vertices) {
+                const ShadedVertex shaded =
+                    openrac::assets::rac5::shade_mesh_vertex(kind, state, from);
 
-            lit[number].push_back(
-                {{shaded.position[0], shaded.position[1], shaded.position[2]},
-                 {shaded.uv[0], shaded.uv[1]},
-                 packed(shaded.colour),
-                 shaded.uv[2]}
-            );
+                lit[number].push_back(
+                    {{shaded.position[0], shaded.position[1], shaded.position[2]},
+                     {shaded.uv[0], shaded.uv[1]},
+                     packed(shaded.colour),
+                     shaded.uv[2]}
+                );
+            }
+
+            continue;
+        }
+
+        openrac::assets::rac5::light_mesh_vertices(kind, state, packet.vertices, vertices);
+
+        for (const LitVertex& vertex : vertices) {
+            lit[number].push_back({vertex.position, vertex.uv, packed(vertex.colour)});
         }
     }
 }
@@ -392,6 +445,7 @@ void draw_packets(const rac5_draw_state& draw, MeshKind kind, gaddr data, const 
     Frames& all = frames();
     const bool moves = can_move(draw, kind);
     const bool even_fog = kind == MeshKind::Skinned || kind == MeshKind::Shrub;
+
     const auto light = [&](LitMesh& lit) {
         light_mesh(draw, kind, block.packets, lit);
     };
@@ -584,6 +638,7 @@ int rac5_draw_in_view(float screen[4][4]) {
     }
 
     const openrac_frame_viewport place = place_of(screen);
+
     const bool found = std::ranges::any_of(frames().views, [&place](const View& view) {
         return same_place(view.place, place) && same_camera(view, rac5_draw);
     });
@@ -646,6 +701,7 @@ void rac5_draw_particles(
     for (int i = 0; i < triangles; i++) {
         const int first = shape == RAC5_TRIANGLES ? i * 3 : shape == RAC5_FAN ? 0 : i;
         const int second = shape == RAC5_TRIANGLES ? first + 1 : i + 1;
+
         std::vector<Vertex> triangle{
             placed[static_cast<std::size_t>(first)],
             placed[static_cast<std::size_t>(second)],
@@ -773,11 +829,17 @@ void rac5_draw_frame_dropped(void) {
 
     all.under.clear();
     all.over.clear();
-    all.last.clear();
-    all.reused = 0;
+
+    // The game drops the frame that was handed over as well: that leaves the memory where it is.
+    if (!all.views.empty()) {
+        all.last.clear();
+        all.reused = 0;
+    }
 
     for (View& view : all.views) {
-        std::ranges::move(view.strips, std::back_inserter(all.last));
+        for (Strip& strip : view.strips) {
+            all.last.push_back(worth_keeping(strip) ? std::move(strip) : Strip{});
+        }
     }
 
     all.views.clear();
@@ -787,6 +849,7 @@ void rac5_draw_frame_dropped(void) {
 
 void rac5_draw_forget_meshes(void) {
     rac5_draw_frame_dropped();
+    frames().last.clear();
     frames().blocks.clear();
     frames().motion.forget();
     frames().lit.clear();

@@ -52,8 +52,26 @@ private:
     // One byte for each pixel, by rows.
     using Plane = std::vector<u8>;
 
+    // A part of the picture: from `left` and `top` to before `right` and `bottom`.
+    struct Box {
+        int left = 0;
+        int top = 0;
+        int right = 0;
+        int bottom = 0;
+
+        // Whether no pixel is in it.
+        [[nodiscard]] bool empty() const { return left >= right || top >= bottom; }
+
+        // Grows to hold `other` as well.
+        void take(const Box& other);
+
+        // Returns it moved, without what is then outside the picture.
+        [[nodiscard]] Box moved(int across, int down) const;
+    };
+
     Plane m_cover;                    // 1 where the body is.
     std::array<Plane, 3> m_colour{};  // The parts of the colour there, else 0.
+    Box m_box;                        // Everything outside is 0. A body is a small part of it.
     int m_mask;                       // The bits of a part that are kept.
     bool m_empty = true;              // Nothing was drawn.
 };

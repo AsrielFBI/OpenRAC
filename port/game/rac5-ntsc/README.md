@@ -39,8 +39,8 @@ game.
 1. **Play it through by hand,** from the title to the end and into the second round, and fix what is found. It needs a
    disc and a player, no code.
 2. **Measure the speed** in full scenes (a big fight, a flight, a match with two views), on a modest computer too: how
-   much of a picture's time the processor spends on the meshes ([PROFILING.md](../../../docs/port/PROFILING.md)). No
-   careful measurement is written down yet; the numbers belong in [DRAWING.md](docs/DRAWING.md).
+   much of a picture's time the processor spends on the meshes ([PROFILING.md](../../../docs/port/PROFILING.md)). One
+   scene of the first level is measured, on a fast computer ([DRAWING.md](docs/DRAWING.md#speed)); the numbers belong there.
 3. **A renderer of its own,** if the numbers ask for it: a bucket of the renderer that keeps the meshes on the graphics
    card and does the work of [rac5_shading.h](../../assets/geometry/rac5_shading.h) in a shader. Today the port keeps each
    mesh as long as its bytes stay the same, and the processor lights and places it for every frame

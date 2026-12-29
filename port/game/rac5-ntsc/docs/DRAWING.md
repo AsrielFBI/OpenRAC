@@ -140,7 +140,7 @@ software model makes of the same view, 94.9 % of the pixels of the level are wit
 moved between the two, and what is not drawn yet is part of the difference. Of the main menu 91.9 % and 98.2 %: the
 rest is along the edges of letters and frames, which are finer in a larger picture. Of two pictures of the title's film 92.8 % and 99.1 %: the rest is
 along edges, as the console squeezes the film's 448 lines into 320 on a 4:3 screen. Nothing was compared with a
-console, no speed was measured, and no film was looked at on a wide screen.
+console, and no film was looked at on a wide screen.
 
 On 24 December 2026, with Polaris merged (develop `b724f4a27`) and the same options, the comparisons above gave the same
 numbers, and 73 pictures of the level, the fight and the pause menu were byte for byte those of `cff10fb5a`. With all levels in
@@ -148,6 +148,24 @@ the program, 72 of them still are; the other, of the flight, differs by at most 
 where the game has none.
 
 A film's picture lasts two vertical blanks, as it should: 877 pictures in the front end, 2,634 of the level's.
+
+### Speed
+
+The game's step runs 30 times a second, on the window's thread. While it runs the window shows no picture between two of
+the game's, so a long step is seen as a drop of the frame rate.
+
+Measured on 28 December 2026 in one scene, the first level from a save: the hero walks and strikes for 2,000 frames, by a
+script, without a visible window. Windows 10, RTX 3090, 16 threads; four runs of each version in turn, their averages:
+
+| | Before the shadows and the light were made faster | After |
+|---|---|---|
+| pictures a second | 167 | 209 |
+| the game's step: half of them within | 11.7 ms | 7.1 ms |
+| nine of ten within | 15.2 ms | 8.5 ms |
+| between two pictures: 99 of 100 within | 19.9 ms | 12.4 ms |
+
+In this scene the shadows' pictures were the heaviest part, about a third of the step: each was worked on whole, though a
+body covers little of it. No other level, no match with two views and no modest computer was measured.
 
 ## What the renderer does for it
 
