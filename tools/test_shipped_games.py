@@ -32,13 +32,14 @@ class ShippedGames(unittest.TestCase):
 
     def test_each_is_built_from_what_an_installer_may_carry(self):
         # A build with no disc leaves out what comes from the disc's assembly, and its calls do
-        # nothing. asm_interface.json says what the disc's code told the translator.
+        # nothing. asm_interface.json says what the disc's code told the translator, and what
+        # "params_from_code" found there: without it a build with no disc drops those arguments.
         for program, _game, _version in SHIPPED:
             with self.subTest(program):
                 config = json.loads((ROOT / "port/game" / program / "hostgen.json").read_text(encoding="utf-8"))
                 asm = config.get("asm") or {}
-                if asm.get("enabled") and config.get("from_assembly"):
-                    self.assertIn("interface", asm, "code from the disc's assembly, and no asm_interface.json")
+                if asm.get("enabled") and (config.get("from_assembly") or asm.get("params_from_code")):
+                    self.assertIn("interface", asm, "what the disc's code says is used, and no asm_interface.json")
 
     def test_each_plays_from_the_launcher_the_same_way(self):
         for program, game, version in SHIPPED:

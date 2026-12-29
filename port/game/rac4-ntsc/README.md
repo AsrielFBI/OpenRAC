@@ -36,6 +36,19 @@ A strict test run: `OPENRAC_STRICT=1 OPENRAC_UNCAPPED=1 OPENRAC_AUDIO_TICKED=1`,
 | `host/sound.c` | the synchronous 989snd command at `0x00158A30`, answered by the native sound service with no IOP wait |
 | `host/movie.c` | the movie entry at `0x004EEEB0`, played by the shared player (so `--skip-movies` works) |
 
+## Builds without the disc
+
+`asm_interface.json` (and [rac4-pal's](../rac4-pal/asm_interface.json)) keeps the arguments that the disc's code shows a
+function takes and its C does not name, so that a build without the disc, as the released ones are, hands them on too.
+After a new decompilation pin, a change to the tables or to hostgen.json's `"asm"`, write both again, each with its
+disc; hostgen stops when one is out of date:
+
+```sh
+python3 port/trespasser/translate.py --game port/game/rac4-ntsc/hostgen.json \
+    --source games/rac4/decomp --out <work> --retail-image <iso> \
+    --asm-interface-out port/game/rac4-ntsc/asm_interface.json
+```
+
 ## Native boundaries
 
 - Memory card: every call of the library (`0x00139EC8` to `0x0013AD98`) uses the shared card service. Binding only `sceMcInit` leaves the card state at `0x00171B0C` stuck at 0.

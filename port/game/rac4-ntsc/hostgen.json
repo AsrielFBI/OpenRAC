@@ -175,6 +175,7 @@
   ],
   "asm": {
     "enabled": true,
+    "interface": "asm_interface.json",
     "wide": "mp/wide.json",
     "wide_c": "mp/wide_c.tsv",
     "forward_unprototyped": true,
