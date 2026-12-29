@@ -2105,12 +2105,22 @@ void func_L01_00346668(gaddr position, float a, float b, float c, float d) {
  * clear (func_L01_004CA8C8 and func_L01_00403C48, below). */
 static int g_frame_clear;
 
+/* Set with it for a frame that draws its HUD as well (func_L01_00403C48). */
+static int g_frame_hud;
+
 /* Wraps the level's darkening, as func_0038B200, leaving out the clear of a frame of mobys. */
 void func_L01_004059C8(int r, int g, int b, int a) {
     /* The black at full strength is the frame's clear, not a fill (below). Only the first: a fill
      * the frame's own callbacks draw later goes over its picture. */
     if (g_frame_clear && (r | g | b) == 0 && a >= 0x80) {
         g_frame_clear = 0;
+
+        /* The mobys go here, under what the frame draws next. */
+        if (g_frame_hud) {
+            anchor_at(rac3_ui2d_level().cursor);
+            openrac_frame_world(OPENRAC_DRAW_MOBYS);
+        }
+
         return;
     }
 
@@ -2140,12 +2150,18 @@ void func_L01_004CA8C8(void) {
 /* The frame of a moby's own screen (game mode 7: the Hacker's puzzle, class 0x1AE0): black at full
  * strength, then DrawFrame with the mobys and effects alone (layer mask 0xF0). The puzzle's tunnel,
  * its targets and its beam are those mobys and effects; the black sent as a fill went over them,
- * and only the puzzle's panels, drawn later, were seen. Left out as the upgrade's above. */
+ * and only the puzzle's panels, drawn later, were seen. Left out as the upgrade's above.
+ *
+ * The world's marker goes in its place: DrawTfrag, which puts it in a level's frame, does not run in
+ * this one, and without a marker the whole 2D went under the mobys. The tunnel then hid the pause
+ * prompt, the help box and the pause's darkening. */
 void func_L01_00403C48__game(void);
 
 void func_L01_00403C48(void) {
     g_frame_clear = 1;
+    g_frame_hud = 1;
     func_L01_00403C48__game();
+    g_frame_hud = 0;
     g_frame_clear = 0;
 }
 
