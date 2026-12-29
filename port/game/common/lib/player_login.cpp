@@ -114,11 +114,15 @@ std::string guest_id(std::string_view server) {
     return to_hex(second.finish());
 }
 
-// Bound the synchronous request even if the launcher exits during login.
+// Set for the launcher worker's thread, which no frame of the game waits for.
+thread_local bool on_worker = false;
+
+// Bounds a request even if the launcher exits during login. An edit of the friends list takes the
+// launcher several round trips to the hub (measured: 3.5 s to accept a request at 150 ms).
 std::string reply(int fd, std::string_view ticket) {
     using namespace std::chrono;
     std::string text;
-    const auto until = steady_clock::now() + seconds(3);
+    const auto until = steady_clock::now() + seconds(on_worker ? 10 : 3);
     while (text.size() <= 8192 && steady_clock::now() < until) {
         char c = 0;
 #ifdef _WIN32
@@ -239,6 +243,8 @@ private:
     // Sleeps between requests. Only the worker touches a record while it is in flight.
     void run() {
         std::list<Request> active;
+
+        on_worker = true;
 
         // Stop before picking up another request at shutdown.
         for (;;) {

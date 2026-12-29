@@ -120,6 +120,8 @@ int rac3_front_waits(void);
 
 /* Shows the message `text` (English, shown in the game's language) with one button. */
 void rac3_front_tell(const char* title, const char* text);
+/* Shows what the launcher answered to an edit of the friends, blocks or clan. Once a frame. */
+void rac3_front_social_tick(void);
 
 /* Keeps a command for the next manager update; what cannot wait for one is done at once. */
 void rac3_front_command(const openrac_front_command* command);

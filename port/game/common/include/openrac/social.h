@@ -90,8 +90,18 @@ typedef struct {
 /* A launcher queue for passive reads and notifications. Games without a pump use direct calls. */
 typedef int (*openrac_social_post)(void (*)(void*), void (*)(void*), const void*, size_t);
 
-/* Uses the game's launcher queue until logout. A refresh then reports submission. */
+/* Uses the game's launcher queue until logout. A refresh or an edit then reports submission. */
 void openrac_social_background(openrac_social_post post);
+
+/* What queued edits came to since the last question. */
+enum openrac_social_outcome {
+    OPENRAC_SOCIAL_NONE,    /* Nothing finished. */
+    OPENRAC_SOCIAL_TAKEN,   /* Confirmed, and the snapshot shows it. */
+    OPENRAC_SOCIAL_REFUSED, /* At least one was refused or got no answer. */
+};
+
+/* Returns the outcome once. Always NONE for edits made without the queue. */
+enum openrac_social_outcome openrac_social_take_outcome(void);
 
 /* Copy the launcher's latest snapshot. No hub connection is needed. */
 int openrac_social_refresh(void);

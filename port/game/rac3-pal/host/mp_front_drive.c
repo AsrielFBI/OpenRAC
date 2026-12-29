@@ -946,6 +946,18 @@ static void refresh_people(void) {
     mp_filters_refresh_blocks();
 }
 
+void rac3_front_social_tick(void) {
+    const enum openrac_social_outcome outcome = openrac_social_take_outcome();
+
+    if (outcome == OPENRAC_SOCIAL_NONE) {
+        return;
+    }
+
+    /* A block made in a match counts from here on too, with no menu open. */
+    refresh_people();
+    check(outcome == OPENRAC_SOCIAL_TAKEN, "PLAYER");
+}
+
 static const struct openrac_chat_member* chat_member_of(int32_t session) {
     for (int n = 0; session != 0 && n < openrac_online.count; n++) {
         if (openrac_online.members[n].session == session) {

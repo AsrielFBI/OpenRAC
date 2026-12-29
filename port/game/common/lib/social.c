@@ -328,6 +328,18 @@ static openrac_social_post background;
 static unsigned snapshot_generation;
 static int reading;
 
+/* An edit the hub has to confirm, with the snapshot that shows it. */
+typedef struct {
+    unsigned login;                  /* Retired by a logout. */
+    int taken;                       /* The launcher confirmed the edit. */
+    char request[COMMAND_BYTES + 1]; /* The whole command. */
+    Snapshot snapshot;               /* The profile after the edit. */
+} Change;
+
+/* Logouts so far, and what the last confirmed or refused edit came to. */
+static unsigned logins;
+static enum openrac_social_outcome outcome;
+
 void openrac_social_background(openrac_social_post post) {
     background = post;
 }
@@ -399,6 +411,80 @@ static void notify_launcher(void* record) {
     (void)openrac_player_social(record, answer, sizeof answer);
 }
 
+/* Several round trips to the hub. The worker waits for the edit and the profile that shows it. */
+static void send_change(void* record) {
+    Change* edit = record;
+    char answer[16];
+
+    edit->taken = openrac_player_social(edit->request, answer, sizeof answer);
+
+    /* After a refusal too: this read took the place of an earlier one, and shows a dropped note. */
+    read_snapshot(&edit->snapshot);
+}
+
+/* Reports the edit to the menu that asked for it, unless that player has logged out. */
+static void finish_change(void* record) {
+    Change* edit = record;
+
+    publish_snapshot(&edit->snapshot);
+
+    /* The next player did not ask for this. */
+    if (edit->login != logins) {
+        return;
+    }
+
+    /* A refusal stays until it is read, whatever follows it. */
+    if (outcome != OPENRAC_SOCIAL_REFUSED) {
+        outcome = edit->taken ? OPENRAC_SOCIAL_TAKEN : OPENRAC_SOCIAL_REFUSED;
+    }
+}
+
+/* Queues an edit. The queue takes a copy of the record, too large for the game's stack. */
+static int post_change(const char* request, size_t size) {
+    static Change next;
+
+    memset(&next, 0, sizeof next);
+    next.login = logins;
+    memcpy(next.request, request, size);
+
+    /* The edit brings a newer copy than any read that is under way. */
+    next.snapshot.generation = ++snapshot_generation;
+    reading = 1;
+
+    /* A full queue leaves the previous snapshot available. */
+    if (!background(send_change, finish_change, &next, sizeof next)) {
+        reading = 0;
+        return 0;
+    }
+
+    return 1;
+}
+
+/* An answered note leaves the list at once, so that nobody answers it twice. The profile that comes
+ * with the outcome puts it back after a refusal. */
+static void drop_note(const char* id) {
+    for (int i = 0; i < current.inbox_count; i++) {
+        /* Ids are unique. */
+        if (!strcmp(current.inbox[i].id, id)) {
+            current.inbox_count--;
+            memmove(
+                current.inbox + i,
+                current.inbox + i + 1,
+                (size_t)(current.inbox_count - i) * sizeof current.inbox[0]
+            );
+            return;
+        }
+    }
+}
+
+enum openrac_social_outcome openrac_social_take_outcome(void) {
+    const enum openrac_social_outcome last = outcome;
+
+    outcome = OPENRAC_SOCIAL_NONE;
+
+    return last;
+}
+
 /* A player name is always present after a successful read. */
 const openrac_social_profile* openrac_social_read(void) {
     return current.name[0] ? &current : NULL;
@@ -407,6 +493,8 @@ const openrac_social_profile* openrac_social_read(void) {
 /* A subsequent guest must not see the previous player's profile. */
 void openrac_social_clear(void) {
     ++snapshot_generation;
+    ++logins;
+    outcome = OPENRAC_SOCIAL_NONE;
     reading = 0;
     background = NULL;
     memset(&current, 0, sizeof current);
@@ -461,7 +549,23 @@ static int change(const char* action, const char* left, const char* right) {
         return background(notify_launcher, NULL, request, (size_t)len + 1);
     }
 
-    if (len <= 0 || len > COMMAND_BYTES || !openrac_player_social(request, answer, sizeof answer)) {
+    if (len <= 0 || len > COMMAND_BYTES) {
+        return 0;
+    }
+
+    /* The hub can take seconds to confirm. The menu goes on and hears of it later. */
+    if (background) {
+        const int posted = post_change(request, (size_t)len + 1);
+
+        /* `left` may point into the note, so this comes after its last use. */
+        if (posted && (!strcmp(action, "accept") || !strcmp(action, "dismiss"))) {
+            drop_note(left);
+        }
+
+        return posted;
+    }
+
+    if (!openrac_player_social(request, answer, sizeof answer)) {
         return 0;
     }
     (void)refresh_snapshot(NULL);

@@ -13,6 +13,7 @@
 #include "../../common/lib/mp_text.h"
 #include "mp_bot.h"
 #include "mp_custom_map.h"
+#include "mp_front_live.h"
 #include "mp_net_internal.h"
 #include "mp_replay.h"
 #include "mp_score_pings.h"
@@ -1590,6 +1591,7 @@ static void rules_pump(void) {
 void mp_net_pump(void) {
     /* The pipe never owns a link or runs a game callback on its worker. */
     openrac_player_pump();
+    rac3_front_social_tick();
 
     /* Blocking Medius waits pump the links without necessarily calling SyncV.
      * Keep the usual once-per-tick batching during gameplay. */

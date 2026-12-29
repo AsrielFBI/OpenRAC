@@ -582,6 +582,9 @@ void openrac_player_pump(void) {
     }
 }
 
+/* The menus are not part of this test. */
+void rac3_front_social_tick(void) {}
+
 const char* openrac_env_string(const char* name) {
     return signer && !strcmp(name, "OPENRAC_SIGNER") ? "pipe" : NULL;
 }
