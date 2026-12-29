@@ -419,6 +419,7 @@
     "func_0027CED8",
     "func_0028EEA8"
   ],
+  "fallen_results": true,
   "params_from_declarations": true,
   "jump_tables": "tables/jump_tables.json",
   "arguments_left_out": {
