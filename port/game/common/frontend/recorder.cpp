@@ -18,9 +18,11 @@
 #include "frontend.h"
 #include "game/common/frontend/camera_strips.h"
 #include "game/common/frontend/effect_material.h"
+#include "game/common/frontend/geometry.h"
 #include "game/common/frontend/list_stream.h"
 #include "game/common/frontend/state.h"
 #include "game/common/frontend/ui_images.h"
+#include "game/common/lib/wide_view.h"
 #include "openrac/game_copy.h"
 #include "openrac/game_host.h"
 #include "polaris/assets/textures/interface_run.h"
@@ -101,6 +103,20 @@ renderer::StripRecord strip_record(
     out.frame_copy = (d.flags & OPENRAC_STRIP_FRAME_COPY) != 0;
     out.game_cut = (d.flags & OPENRAC_STRIP_GAME_CUT) != 0;
     std::ranges::copy(d.cut, out.cut.begin());
+
+    // The strip program drops what is off the 4:3 picture of its tick: the sides of a wider one, and
+    // what a turn of the camera shows, keep theirs.
+    if (out.game_cut) {
+        static const unsigned char* const fix = openrac_game_fix("fix_wide_liquids");
+
+        // With the fix off the cut is the console's.
+        if (*fix != 0) {
+            const float opened = openrac_game_view_opened() * WIDE_TURN;
+
+            open_strip_cut(out.cut, openrac_game_picture_wider() * opened, opened);
+        }
+    }
+
     std::copy(d.fog, d.fog + 4, out.fog.begin());
     // The fog colour is its low three bytes, red, green, blue.
     out.fog_colour = d.fog_colour & 0xFFFFFFu;
@@ -920,19 +936,24 @@ void screen_effect(std::span<const std::uint8_t> ram, const openrac_screen_effec
         layer->distance_add = a.distance_add != 0;
         layer->fixed_tint = a.fixed_tint;
         layer->fixed_add = a.fixed_add != 0;
+
         if (a.view_height > 0.0f && a.view_height <= 1.0f) {
             layer->view_height = a.view_height;
         }
+
         layer->monochrome = a.monochrome;
+
         if (a.veil.pixels) {
             layer->veil = effect_image(ram, a.veil).image;
             layer->veil_add = a.veil_add != 0;
             layer->veil_uses_alpha = a.veil_uses_alpha != 0;
+
             for (std::size_t i = 0; i < layer->uv.size(); ++i) {
                 std::copy_n(a.uv[i], layer->uv[i].size(), layer->uv[i].begin());
                 layer->colour[i] = a.colour[i];
             }
         }
+
         if (!layer->veil && !layer->monochrome && !layer->distance_tint && !layer->fixed_tint) {
             return;
         }
@@ -948,6 +969,7 @@ void screen_effect(std::span<const std::uint8_t> ram, const openrac_screen_effec
     e.threshold = std::min(effect.threshold, 0xFFu);
     e.strength = std::min(effect.strength, 0x100u);
     const unsigned max_blur = effect.kind == OPENRAC_SCREEN_ATMOSPHERE ? 3u : 2u;
+
     e.blur = static_cast<std::uint8_t>(std::min(effect.blur, max_blur));
 
     // Without two usable planes the game's depth says nothing: the whole frame is blurred alike.

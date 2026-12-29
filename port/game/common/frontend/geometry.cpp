@@ -411,6 +411,21 @@ bool usable_camera(const CameraPose& pose) {
     return std::fabs(renderer::dot(pose.forward, pose.up)) <= 0.999f * forward * up;
 }
 
+void open_strip_cut(std::array<float, 16>& cut, float wider, float taller) {
+    // Row 0 gives a corner's x and row 1 its y, against the w of row 3: one entry a column.
+    for (std::size_t column = 0; column < 4; ++column) {
+        // No wider than the game's view.
+        if (wider > 1.0f) {
+            cut[column * 4] /= wider;
+        }
+
+        // No taller than the game's view.
+        if (taller > 1.0f) {
+            cut[column * 4 + 1] /= taller;
+        }
+    }
+}
+
 bool usable_view(const renderer::Mat4& view, const renderer::Mat4& projection) {
     const auto finite = [](const renderer::Mat4& m) {
         return std::all_of(m.begin(), m.end(), [](float x) { return std::isfinite(x); });

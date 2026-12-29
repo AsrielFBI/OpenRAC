@@ -1311,7 +1311,7 @@ openrac_add_test(rac1_letterbox SOURCES tests/rac1_letterbox_test.cpp
 
 # The rac1 strip program's cut, done on the CPU (polaris/features/effects/strip_clip.h).
 openrac_add_test(strip_clip SOURCES tests/strip_clip_test.cpp polaris/features/effects/strip_clip.cpp
-  INCLUDES .)
+  game/common/frontend/geometry.cpp INCLUDES .)
 # Screen pass scheduling with fake GPU resources.
 openrac_add_test(screen_effect SOURCES tests/screen_effect_test.cpp polaris/features/effects/screen_effect.cpp
   INCLUDES . "${CMAKE_CURRENT_BINARY_DIR}/generated" LIBS openrac_common)

@@ -150,6 +150,12 @@ constexpr float kFarthestEye = 1.0e6f;
 // The left axis is not read: the view is built from forward and up only.
 bool usable_camera(const CameraPose& pose);
 
+// Opens `cut`, the matrix a game cuts its strips with (by columns), `wider` times to the sides and
+// `taller` times up and down, as the draw callbacks' view tests are (common/lib/wide_view_lists.h).
+// The strip program drops a triangle wholly past the sides of the 4:3 view, a third of the matrix's
+// own, which a wider picture shows. A number that is not above 1 changes nothing.
+void open_strip_cut(std::array<float, 16>& cut, float wider, float taller);
+
 // Whether a view and a projection can draw a frame: every entry finite, the view's rotation a
 // rotation (its determinant near 1, not squashed flat or flipped), and the projection's two
 // focal entries positive.

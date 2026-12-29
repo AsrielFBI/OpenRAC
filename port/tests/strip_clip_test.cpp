@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "check.h"
+#include "game/common/frontend/geometry.h"
 #include "polaris/features/effects/strip_clip.h"
 
 namespace {
@@ -149,11 +150,49 @@ void check_strips_past_the_camera() {
     CHECK(out.empty());
 }
 
+// The strip program's matrix holds 3 times the game's 4:3 view each way, so the picture's side is at
+// a third. A wide picture shows what is past it, once the matrix is opened (open_strip_cut).
+void check_wide_picture() {
+    constexpr float kSide = 1.0f / 3.0f;
+    constexpr float kWide = 4.0f / 3.0f;  // a 16:9 picture over a 4:3 one
+
+    // Between the sides of the two pictures, with one corner past the program's own plane.
+    const std::array<EffectVertex, 3> beside{
+        at(kSide * 1.1f, 0, 0), at(kSide * 1.2f, 0.1f, 0), at(2, 0, 0)
+    };
+
+    CHECK(cut(beside).empty());
+
+    std::array<float, 16> opened = kClip;
+    std::vector<EffectVertex> out;
+
+    openrac::frontend::open_strip_cut(opened, kWide, 1.0f);
+    clip_strip_triangle(opened, beside, out);
+    CHECK(!out.empty());
+
+    // Past the side of the wide picture too: still dropped.
+    out.clear();
+    clip_strip_triangle(opened, {at(0.5f, 0, 0), at(0.6f, 0.1f, 0), at(2, 0, 0)}, out);
+    CHECK(out.empty());
+
+    // Only the x terms are opened to the sides, and the y terms with the Field of View.
+    CHECK(opened[0] == kClip[0] / kWide && opened[5] == kClip[5] && opened[15] == kClip[15]);
+    openrac::frontend::open_strip_cut(opened, 1.0f, 2.0f);
+    CHECK(opened[0] == kClip[0] / kWide && opened[5] == kClip[5] / 2.0f);
+
+    // A 4:3 picture keeps the game's own cut.
+    std::array<float, 16> same = kClip;
+
+    openrac::frontend::open_strip_cut(same, 1.0f, 1.0f);
+    CHECK(same == kClip);
+}
+
 }  // namespace
 
 int main() {
     check_quads();
     check_strips_past_the_camera();
+    check_wide_picture();
 
     // What a projected vertex is divided by is cut with it: halfway from 1 to 1.5 is 1.25.
     {
