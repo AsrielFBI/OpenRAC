@@ -801,6 +801,12 @@ int mp_net_stats_request_from_game(int cls, int type, const uint8_t* req, size_t
 
             const int32_t account = get32(req + 0x28);
 
+            /* A disc profile that never went online asks for account -1, which nobody has. The
+             * lobby's empty reply is right, and the game does not wait STATS_GIVE_UP_MS for it. */
+            if (account <= 0) {
+                return 0;
+            }
+
             /* This account's own career bytes, once known, are answered without asking the hub. */
             if (account == net_login.account && stats.career_known) {
                 const lobby_reply* lr = mp_net_lobby_reply_of(cls, type);

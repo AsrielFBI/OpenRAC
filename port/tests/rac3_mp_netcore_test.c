@@ -1925,6 +1925,11 @@ static void logins(void) {
     mp_net_stats_answer(STATS_CAREER_READ, &career);
     assert(!stats.count && stats.career_known && lobby_queued == 2);
 
+    /* A new disc profile asks for nobody's career. That needs no hub and no wait. */
+    put32(info + 0x28, -1);
+    assert(!mp_net_stats_request_from_game(1, 0x31, info, sizeof info));
+    assert(!stats.count && hub.out_len == queued);
+
     assert(mp_net_srv_open("Ratchet"));
     srv.session = 23;
     offer(&srv, FEATURE_KEYS);
