@@ -197,7 +197,9 @@ void add_picture_slide(
         return;
     }
 
-    renderer::PictureSlide slide{.first = first};
+    renderer::PictureSlide slide;
+
+    slide.first = first;
 
     slide.before.reserve(d.count);
 
