@@ -1350,7 +1350,11 @@ void EffectRenderer::bind_depth_pass(const FrameInput& input, const RenderState&
     m_depth_shader.use();
     m_depth_shader.set("view_projection", view_projection);
     m_depth_shader.set("view", input.camera.view);
-    gpu::set_draw_state(state.prepass_normals ? gpu::kOpaque : gpu::kDepthOnly);
+    gpu::DrawState how = state.prepass_normals ? gpu::kOpaque : gpu::kDepthOnly;
+
+    // As the effect's own colour (DrawPass::begin).
+    how.may_wait = true;
+    gpu::set_draw_state(how);
     gpu::use_inputs(m_inputs.id());
     m_stream.write(gpu::bytes_of(m_vertices), gpu::Usage::Stream);
 }

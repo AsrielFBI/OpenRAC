@@ -118,6 +118,8 @@ def run_env(route: routes_mod.Route, out: Path, extra_env: dict | None = None) -
     env.update({"OPENRAC_HIDDEN": "1", "SDL_AUDIO_DRIVER": "dummy", "OPENRAC_UNCAPPED": "1", "OPENRAC_AUDIO_TICKED": "1",
                 "OPENRAC_TRACE": str(out / "trace.jsonl"), "OPENRAC_REACH": str(out / "reach.json"),
                 "OPENRAC_DRAW_COVERAGE": str(out / "coverage.json"), "OPENRAC_STATE_DUMP": str(out / "state.json")})
+    # Every draw is there from its first frame, so that two runs show the same.
+    env["OPENRAC_RENDER_OPT_OFF"] = "pipeline-stand-in"
     env.update(route.env())
     env.update(extra_env or {})
     return env

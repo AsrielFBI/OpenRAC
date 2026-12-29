@@ -842,9 +842,6 @@ function(openrac_add_game config)
       # The launcher play's logo intro (game/common/intro.h, frontend/logo_intro.cpp).
       openrac_intro_logo(intro_c)
       target_sources(${target} PRIVATE "${intro_c}" "${OPENRAC_GAME_DIR}/common/intro.cpp")
-      # The art behind the bar while Enhanced's shaders are made (frontend/prepare_draws.cpp).
-      openrac_compile_art(${game_name} art_c)
-      target_sources(${target} PRIVATE "${art_c}")
       # The in-game menu's typefaces (debug/menu_ui.cpp).
       openrac_menu_fonts(fonts_c)
       target_sources(${target} PRIVATE "${fonts_c}")
@@ -944,30 +941,6 @@ function(openrac_intro_logo out)
   file(CONFIGURE OUTPUT "${c}" CONTENT "/* Generated from ${svg} by cmake/Games.cmake. */
 extern const unsigned char openrac_intro_logo_svg[] = {${bytes}};
 extern const unsigned int openrac_intro_logo_svg_size = ${size}u;
-")
-  set(${out} "${c}" PARENT_SCOPE)
-endfunction()
-
-# The art of the screen shown while shaders are made, as bytes (openrac_compile_art_jpg,
-# openrac_compile_art_jpg_size): game/common/compile_art/<game>.jpg, the launcher's picture of the
-# game; empty for a game without one, and in the distributed iOS app.
-function(openrac_compile_art game_name out)
-  set(jpg "${OPENRAC_GAME_DIR}/common/compile_art/${game_name}.jpg")
-  set(c "${CMAKE_BINARY_DIR}/generated/openrac_compile_art_${game_name}.cpp")
-  set(bytes "0")
-  set(size 0)
-  if(EXISTS "${jpg}" AND NOT OPENRAC_IOS)
-    set_property(DIRECTORY "${PROJECT_SOURCE_DIR}" APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${jpg}")
-    file(READ "${jpg}" hex HEX)
-    string(LENGTH "${hex}" n)
-    math(EXPR size "${n} / 2")
-    string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," bytes "${hex}")
-  endif()
-  file(CONFIGURE OUTPUT "${c}" CONTENT "/* Generated from ${jpg} by cmake/Games.cmake. */
-extern const unsigned char openrac_compile_art_jpg[];
-extern const unsigned int openrac_compile_art_jpg_size;
-const unsigned char openrac_compile_art_jpg[] = {${bytes}};
-const unsigned int openrac_compile_art_jpg_size = ${size}u;
 ")
   set(${out} "${c}" PARENT_SCOPE)
 endfunction()

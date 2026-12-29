@@ -28,7 +28,7 @@ namespace {
 
 // How the marks go into the target: its alpha alone, where the world is not nearer.
 constexpr renderer::gpu::DrawState kMark{
-    .channels = renderer::gpu::kAlpha, .depth = Compare::GreaterEqual
+    .channels = renderer::gpu::kAlpha, .depth = Compare::GreaterEqual, .may_wait = true
 };
 
 // Adds `texture` to a pass's list once.

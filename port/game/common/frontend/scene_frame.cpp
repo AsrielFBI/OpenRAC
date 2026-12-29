@@ -57,6 +57,15 @@ bool SceneRenderState::bounced_light_available() const {
     return enhanced_graphics_available() && scene.probe_data_available();
 }
 
+bool hdr_frame() {
+    // OPENRAC_HDR_FRAME: also without an HDR screen, shown clamped, to compare with the 8-bit one.
+    return vk::hdr_frame() || env::flag(env::Var::HdrFrame);
+}
+
+int world_samples(int msaa) {
+    return std::clamp(msaa, 1, renderer::FrameBuffer::max_samples());
+}
+
 namespace {
 
 // Whether the level gets the looks made for baked light: colour correction and the lamps' glow.
@@ -100,15 +109,6 @@ bool prepare_temporal(SceneFrame& frame) {
 
 // ---- Frame configuration ----
 
-// Whether the frame is drawn in half floats: while HDR is shown (docs/port/HDR.md), so that the
-// game's blending may add up above white. Each draw's own colour is still clamped to 0..1 as the
-// 8-bit frame clamps it (vk::clamp_colour_writes), except solid surfaces lit past white
-// (mesh.frag); in SDR the frame is 8-bit, as always.
-bool hdr_frame() {
-    // OPENRAC_HDR_FRAME: also without an HDR screen, shown clamped, to compare with the 8-bit one.
-    return vk::hdr_frame() || env::flag(env::Var::HdrFrame);
-}
-
 // Clears a new `target` to opaque black and, for a half-float frame (`float_colour`), makes its
 // draws clamp their colour.
 void clear_new_target(renderer::FrameBuffer& target, bool float_colour) {
@@ -143,11 +143,8 @@ void resize_target(SceneFrame& frame) {
         return;
     }
 
-    // Depth that passes read needs one sample a pixel; otherwise the player's anti-aliasing, as far
-    // as the GPU allows.
-    const int samples =
-        sampleable_depth ? 1
-                         : std::clamp(frame.graphics.msaa, 1, renderer::FrameBuffer::max_samples());
+    // Depth that passes read needs one sample a pixel; otherwise the player's anti-aliasing.
+    const int samples = sampleable_depth ? 1 : world_samples(frame.graphics.msaa);
 
     // Stable settings reuse the existing attachments.
     if (target.width() == output.width && target.height() == output.height

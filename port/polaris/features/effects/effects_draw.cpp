@@ -127,6 +127,8 @@ struct EffectRenderer::DrawPass {
         r.m_draw_state = {
             .depth = gpu::Compare::GreaterEqual,
             .depth_write = r.m_part == EffectPart::Liquids || r.m_part == EffectPart::Opaque,
+            // An effect a few frames late is better than a stop at the first hit or shot.
+            .may_wait = true,
         };
         // Depth clamp keeps quads past the far plane (the games have none: Drek's Fleet's backdrop
         // lies ~7000 units away) and strips nearer than the near plane (the game's strip programs

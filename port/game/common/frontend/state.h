@@ -48,6 +48,7 @@
 #include "polaris/enhanced/game/scripted_moby_colour.h"
 #include "polaris/enhanced/renderer/agx.h"
 #include "polaris/enhanced/renderer/bloom.h"
+#include "polaris/enhanced/renderer/programs_ahead.h"
 #include "polaris/features/effects/haze.h"
 #include "polaris/features/effects/photo_dof.h"
 #include "polaris/features/effects/screen_effect.h"
@@ -539,8 +540,12 @@ struct State {
     int loaded = -2;  // the level whose geometry is uploaded; -2 none
     // The level whose Enhanced pictures have all their shaders (frontend/prepare_draws.cpp).
     std::optional<int> pictures_ready;
-    // The window thread polls the menu's outstanding driver work once per tick.
-    bool preparing_menu = false;
+    // The window thread polls the driver's outstanding work once per tick, behind a menu or the game.
+    bool making_draws = false;
+    // Whether the loaded world is one the player plays in: not the title's, nor one behind menus.
+    bool playable = false;
+    // The programs of the whole game, on a first run until all are made (frontend/prepare_draws.cpp).
+    std::optional<enhanced::ProgramsAhead> programs_ahead;
     // The next window frame's number.
     std::uint64_t index = 0;
     // Images sent outside the display list, kept for each renderer made by use_level.
@@ -826,11 +831,52 @@ void take_screen();
 // Hands the window's events of this frame to the game's input, the debug overlay's to it. False
 // when the window was closed (frontend.cpp).
 bool picture_events();
-// Tells the driver's workers whether to make the Enhanced programs too: before a level's load.
+// Returns how many samples a pixel of the world's target has with the player's anti-aliasing
+// `msaa`, as far as the GPU allows (frontend/scene_frame.cpp).
+int world_samples(int msaa);
+// Returns whether the frame is drawn in half floats: while HDR is shown (docs/port/HDR.md), so that
+// the game's blending may add up above white. Each draw's own colour is still clamped to 0..1 as the
+// 8-bit frame clamps it (vk::clamp_colour_writes), except solid surfaces lit past white
+// (mesh.frag); in SDR the frame is 8-bit, as always (frontend/scene_frame.cpp).
+bool hdr_frame();
+// Tells the driver's workers whether to make the Enhanced programs too, and the samples of the
+// world's target: before a level's load.
 void prepare_programs();
 // Waits, at the end of a level's load, until the driver has what the level's programs draw with
-// (frontend/prepare_draws.cpp). The first run's wait shows a screen of its own with Enhanced.
+// (frontend/prepare_draws.cpp). A first run starts the programs of the whole game here.
 void prepare_draws();
+// Starts the programs of the whole game if this machine never made them, before any level's load.
+// Returns whether there is something to wait for.
+bool start_programs_ahead();
+// Goes on with them for a moment. Returns the share done of what draws cannot do without, 1 for all
+// of it, after which it is not asked again.
+float go_on_with_programs_ahead();
+
+// OpenRAC's logo on black (frontend/logo_intro.cpp), with a bar under it while something is made.
+class LogoScreen {
+public:
+    // Draws the logo, `with_bar` with room for the bar; not ok() when that fails.
+    explicit LogoScreen(bool with_bar);
+
+    // Whether there is a logo to show.
+    [[nodiscard]] bool ok() const { return !m_picture.empty(); }
+
+    // Shows one frame of it, `black` far to black, the bar, if any, on its way to the share `done`.
+    // False once the window is closed.
+    bool show(float black, std::optional<float> done);
+
+    // Whether the bar has reached its share.
+    [[nodiscard]] bool filled() const { return m_shown >= m_target; }
+
+private:
+    std::vector<std::uint8_t> m_picture;  // The logo, and the bar of the last frame.
+    float m_target = 0.0f;                // The share the bar is on its way to; it never goes back.
+    float m_shown = 0.0f;                 // The share it shows.
+};
+
+// Hands the whole game's programs over before a level's load, which takes its own from them. A
+// playable level waits for what draws cannot do without; some seconds of it show a screen.
+void finish_programs_ahead();
 // The same for what the kept tick's picture draws with, before the player sees the level's first
 // one or Enhanced graphics turned on; does nothing after it.
 void prepare_picture();

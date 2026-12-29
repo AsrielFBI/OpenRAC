@@ -286,27 +286,10 @@ add_library(openrac_renderer_vulkan STATIC
   polaris/backends/vulkan/pipelines/vk_pipeline_prewarm.cpp
   polaris/backends/vulkan/pipelines/vk_descriptors.cpp
   polaris/backends/vulkan/pipelines/vk_compute.cpp
-  polaris/backends/vulkan/pipelines/pipeline_seed.cpp
   polaris/backends/vulkan/presentation/vk_present.cpp
   polaris/backends/vulkan/resources/vk_resources.cpp
   polaris/backends/vulkan/resources/vma.cpp
 )
-# The pipeline seed (port/tools/pipeline_seed) as the bytes of a C array, a zero after them; with
-# no seed file in the tree, the zero alone. Written again only when the seed changes.
-set(openrac_pipeline_seed "${CMAKE_CURRENT_SOURCE_DIR}/polaris/backends/vulkan/pipelines/pipeline_seed.manifest")
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${openrac_pipeline_seed}")
-# CMake leaves a missing file out of the configure dependencies; a glob is checked at every build,
-# so a seed added after the configure is seen too.
-file(GLOB openrac_pipeline_seed_found CONFIGURE_DEPENDS "${openrac_pipeline_seed}")
-set(openrac_pipeline_seed_bytes "")
-if(EXISTS "${openrac_pipeline_seed}")
-  file(READ "${openrac_pipeline_seed}" openrac_pipeline_seed_hex HEX)
-  string(REGEX REPLACE "(..)" "'\\\\x\\1'," openrac_pipeline_seed_bytes "${openrac_pipeline_seed_hex}")
-endif()
-file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/generated/pipeline_seed/pipeline_seed.inc"
-  CONTENT "${openrac_pipeline_seed_bytes}0\n")
-target_include_directories(openrac_renderer_vulkan PRIVATE
-  "${CMAKE_CURRENT_BINARY_DIR}/generated/pipeline_seed")
 if(OPENRAC_TRACY)
   target_sources(openrac_renderer_vulkan PRIVATE polaris/backends/vulkan/diagnostics/tracy.cpp)
 endif()
@@ -816,6 +799,10 @@ if(OPENRAC_ENHANCED_RENDERING)
   if(WIN32)
     set_property(TEST object_preview object_preview_classic_vulkan APPEND PROPERTY ENVIRONMENT "SDL_VIDEO_DRIVER=windows")
   endif()
+  openrac_add_test(programs_ahead SOURCES polaris/enhanced/tests/programs_ahead_test.cpp
+    LIBS openrac_enhanced_viewer openrac_platform openrac_renderer_vulkan)
+  set_tests_properties(programs_ahead PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
+    "OPENRAC_VULKAN_VALIDATION=1")
   openrac_add_test(local_lights SOURCES polaris/enhanced/tests/local_lights_test.cpp
     LIBS openrac_enhanced_viewer openrac_platform openrac_renderer_vulkan)
   target_include_directories(local_lights_test PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")

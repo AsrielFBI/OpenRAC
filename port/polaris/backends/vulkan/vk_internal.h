@@ -878,16 +878,16 @@ std::vector<ManifestEntry> manifest_entries();
 // Saves `entries` as the manifest at `path`, logging a failure. Any thread: it reads nothing else.
 void write_manifest(const std::filesystem::path& path, std::span<const ManifestEntry> entries);
 
-// Whether the manifest has keys this machine's driver does not hold: the seed's on a first run,
-// and every key after a driver change. All programs are then made ahead at once, before the first
+// Whether the manifest has keys of the plain or the `enhanced` renderer that this machine's driver
+// does not hold: the seed's on a first run, and every key after a driver change. All programs are then made ahead at once, before the first
 // level (polaris/enhanced/renderer/programs_ahead.h).
-bool programs_wait();
+bool programs_wait(bool enhanced);
 
 // Whether such a key is of the program with `identity`, and no linked program has it already.
 bool program_waits(std::uint64_t identity);
 
 // Ends that: a key left over belongs to no program this device links, so no later run waits for it.
-void settle_programs();
+void settle_programs(bool enhanced);
 
 // Adds key `k` of program `p` to the manifest, as made by this run, unless the program has no
 // identity or the manifest is full; a key already there becomes this run's again.

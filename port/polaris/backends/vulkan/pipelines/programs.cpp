@@ -794,6 +794,9 @@ void link_program(unsigned name) {
         return;
     }
 
+    // The keys of its draws name its inputs in this order, whatever order the compiler left.
+    std::ranges::sort(p->compiled.attributes, {}, &CompiledProgram::Attribute::location);
+
     // Kept for the clamped fragment stage an HDR frame may ask for (clamped_fragment).
     if (cs.empty()) {
         p->vertex_source = vs;

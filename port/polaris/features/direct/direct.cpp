@@ -519,6 +519,8 @@ DirectRenderer::Queued DirectRenderer::prepare_draw(const DirectState& s, Render
     }
 
     set_blend(s.blend, queued);
+    // A panel off-screen or a solid picture may be drawn once and kept.
+    queued.draw.may_wait = s.blend.enabled && s.target == 0;
 
     return queued;
 }

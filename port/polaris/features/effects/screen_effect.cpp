@@ -379,6 +379,7 @@ void ScreenEffects::draw_marked_glow(const RenderTarget& target) {
         .constants = gpu::constants_of(constants),
         .textures = textures,
         .blend = {.target = gpu::Factor::One},
+        .may_wait = true,
     };
 
     gpu::draw_pass({.name = "screen effect", .target = target}, {&draw, 1});
@@ -472,7 +473,8 @@ void ScreenEffects::mix_by_distance(const RenderTarget& target) {
              .constants = gpu::constants_of(constants),
              .textures = textures,
              .blend = gpu::kOver,
-             .depth = gpu::Compare::GreaterEqual}
+             .depth = gpu::Compare::GreaterEqual,
+             .may_wait = true}
         );
     }
 

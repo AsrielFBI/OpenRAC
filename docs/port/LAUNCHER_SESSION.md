@@ -17,6 +17,9 @@ is copied between them, and the game draws as it always does.
    there, and becomes truly full screen once the logo is gone. It stays black
    while the game loads, and the game starts from that black. Any key, button,
    click or touch jumps to the fade out.
+   On a first run, a small bar under the logo shows how far the shaders are,
+   and the logo stays until the game can draw with them
+   ([RENDER_PERF.md](RENDER_PERF.md), pipeline-seed).
 3. After its second frame on screen, the game writes this line on stderr:
    `openrac-session: shown <id>`. The launcher minimises its window then.
    The player can open it during the game, for logs and settings.

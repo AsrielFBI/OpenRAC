@@ -308,21 +308,6 @@ float window_ui_scale(SDL_Window* window) {
     );
 }
 
-// The scale for a screen that fills the window. A phone is held close and its pixels are small, so
-// its texts are never smaller than its menu's.
-float window_screen_scale(SDL_Window* window) {
-    int width = 0;
-    int height = 0;
-
-    SDL_GetWindowSize(window, &width, &height);
-#if defined(__ANDROID__)
-    const float least = window_ui_scale(window);
-#else
-    constexpr float least = 1.0f;
-#endif
-    return full_screen_scale(static_cast<float>(width), static_cast<float>(height), least);
-}
-
 // The overlay's windows (the panel, Enhanced Settings, the inspectors) in the
 // launcher's colours, as the menu wears them (debug/menu_ui.h): its panels, hairlines and accent.
 // NOLINTNEXTLINE(readability-function-size): a flat table of ImGui's colours, one row each
@@ -2220,35 +2205,6 @@ void draw(const Shown& shown) {
     write_shot(shown, scripted_shot, control_shot);
     finish_photos(shown);
     finish_prepared_screenshot(shown);
-}
-
-void draw_compile_screen(const Shown& shown, const CompileScreen& screen) {
-    run_graphics([&] {
-        renderer::gpu::set_target(0, {.width = shown.window_width, .height = shown.window_height});
-        renderer::gpu::clear({.colour = {{0.0f, 0.0f, 0.0f, 1.0f}}});
-    });
-
-    // No window or no ImGui: the window stays black.
-    if (shown.window == nullptr || !initialise(shown.window)) {
-        return;
-    }
-
-    begin_ui_frame(window_screen_scale(shown.window));
-    compile_screen(screen, shown.window);
-    ImGui::Render();
-    run_graphics([] { render_ui(ImGui::GetDrawData()); });
-
-    // OPENRAC_OVERLAY_SHOT writes it too, each tenth of it once.
-    if (s.shot_every > 0) {
-        static int written = -1;
-        const int tenth = static_cast<int>(screen.done * 10.0f);
-
-        // A share not written yet, once the screen is out of black.
-        if (tenth != written && screen.light >= 1.0f) {
-            written = tenth;
-            write_shot(shown, std::format("{}compile_{}.png", s.shot_prefix, tenth), false);
-        }
-    }
 }
 
 void pad(std::uint16_t buttons, const std::uint8_t analog[4]) {

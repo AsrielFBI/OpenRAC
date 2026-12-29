@@ -128,9 +128,13 @@ public:
     // OpenGL draws the Classic graphics alone.
     void prepare_enhanced(bool /*on*/) override {}
 
-    [[nodiscard]] bool wants_programs() const override { return false; }
+    void expect_frame(int /*samples*/, bool /*float_colour*/) override {}
 
-    void programs_made() override {}
+    // The first level's load builds them all, from the driver's own form of them in a later run, and
+    // the levels take them from there (make_program).
+    [[nodiscard]] bool wants_programs(bool /*enhanced*/) const override { return !m_programs_made; }
+
+    void programs_made(bool /*enhanced*/) override { m_programs_made = true; }
 
     void record_draws(unsigned framebuffer, const Rect& area, std::span<const Draw> draws) override;
     void clear_stencil(unsigned framebuffer, const Rect& area) override;
@@ -286,6 +290,7 @@ private:
     ProgramCache m_cache;                    // The programs of earlier runs.
     DrawnBefore m_drawn_before;              // How they were drawn.
     GpuTimer m_timer;                        // Times the sections of a frame.
+    bool m_programs_made = false;            // Whether this run built them all (programs_made).
     bool m_rehearsing = false;               // Whether prepare_draws() draws, not the game.
     int m_prepared = 0;                      // Draws of the prepare_draws() going on so far.
     SeenDraw m_last_draw;                    // The last draw.

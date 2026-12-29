@@ -217,7 +217,7 @@ void EffectRenderer::draw_glow_mark(const GlowMark& mark, RenderState& state) {
 
         shader.set("alpha_test", pass.alpha_test);
         shader.set("alpha_keep_failing", pass.keep_failing ? 1 : 0);
-        gpu::set_draw_state({.channels = gpu::kAlpha, .depth = wanted.depth});
+        gpu::set_draw_state({.channels = gpu::kAlpha, .depth = wanted.depth, .may_wait = true});
         gpu::draw_vertices(gpu::Topology::Triangles, mark.first, mark.count);
         ++state.stats.draw_calls;
         state.stats.triangles += static_cast<std::uint64_t>(mark.count / 3);

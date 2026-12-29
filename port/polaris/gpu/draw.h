@@ -54,6 +54,7 @@ struct Draw {
     Compare depth = Compare::Always;  // Tested against the target's depth.
     bool depth_write = false;         // Whether the target's depth becomes the draw's.
     Stencil stencil = Stencil::Unused;
+    bool may_wait = false;          // As DrawState::may_wait.
     std::optional<Rect> scissor{};  // Nothing is drawn outside it.
 };
 

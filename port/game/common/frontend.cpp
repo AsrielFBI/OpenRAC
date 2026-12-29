@@ -1259,6 +1259,11 @@ void close() {
             g->render.renderer.reset();
             g->render.scene.release();
 
+            // The rest of a first run's programs is the next run's.
+            if (g->programs_ahead) {
+                g->programs_ahead->release(false);
+            }
+
             // A window that never opened has nothing to close.
             if (g->window) {
                 g->window->close_graphics();

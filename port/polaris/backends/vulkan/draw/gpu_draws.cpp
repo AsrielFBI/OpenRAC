@@ -94,6 +94,7 @@ State state_of(unsigned framebuffer, const Rect& viewport, const Draw& draw) {
     state.depth_test = draw.depth != Compare::Always || draw.depth_write;
     state.depth_func = native(draw.depth);
     state.depth_mask = draw.depth_write;
+    state.may_wait = draw.may_wait;
     state.colour_mask[0] = (draw.channels & kRed) != 0;
     state.colour_mask[1] = (draw.channels & kGreen) != 0;
     state.colour_mask[2] = (draw.channels & kBlue) != 0;

@@ -25,11 +25,6 @@ class ShippedGames(unittest.TestCase):
                 for name in ("hostgen.json", "README.md", "icon.png", "icon-macos.png"):
                     self.assertTrue((ROOT / "port/game" / program / name).is_file(), name)
 
-    def test_each_has_a_picture_for_the_screen_while_shaders_are_made(self):
-        for program, game, _version in SHIPPED:
-            with self.subTest(program):
-                self.assertTrue((ROOT / f"port/game/common/compile_art/{game}.jpg").is_file())
-
     def test_each_is_built_from_what_an_installer_may_carry(self):
         # A build with no disc leaves out what comes from the disc's assembly, and its calls do
         # nothing. asm_interface.json says what the disc's code told the translator, and what

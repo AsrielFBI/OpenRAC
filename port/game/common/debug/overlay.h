@@ -713,11 +713,6 @@ double settings_sweep_seconds();
 // prepared and the main switch on. Defined in debug/menu_items.cpp.
 bool enhanced_graphics_on();
 
-// ---- compile_screen.cpp ----
-
-// Draws `screen` over the whole of `window`, inside ImGui's frame.
-void compile_screen(const CompileScreen& screen, SDL_Window* window);
-
 // The capture's length as the drawer shows it ("30 s", "Until stopped"), and moved on by `by`.
 const char* capture_length_name();
 void step_capture_length(int by);

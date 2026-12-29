@@ -964,6 +964,7 @@ struct State {
     VkCullModeFlagBits cull_face = VK_CULL_MODE_BACK_BIT;
     VkFrontFace front_face = VK_FRONT_FACE_CLOCKWISE;
     bool wireframe = false;          // Triangles are drawn as their edges.
+    bool may_wait = false;           // A draw may be left out while its pipeline is made.
     int viewport[4] = {0, 0, 0, 0};  // x, y, width, height
     int scissor[4] = {0, 0, 0, 0};   // x, y, width, height
     float clear_colour[4] = {0, 0, 0, 0};

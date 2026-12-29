@@ -182,12 +182,13 @@ public:
     virtual void finish_writes() = 0;
     virtual float prepare_draws(double seconds, Prepare wanted) = 0;
     virtual void prepare_enhanced(bool on) = 0;
+    virtual void expect_frame(int samples, bool float_colour) = 0;
 
-    // Whether programs the project's own runs drew with were never made on this machine. The
+    // Whether programs the plain or the `enhanced` renderer draws with were never made here. The
     // caller then offers it every program (ProgramSource::ahead), waits for prepare_draws() and
     // calls programs_made().
-    [[nodiscard]] virtual bool wants_programs() const = 0;
-    virtual void programs_made() = 0;
+    [[nodiscard]] virtual bool wants_programs(bool enhanced) const = 0;
+    virtual void programs_made(bool enhanced) = 0;
 
     // ---- Whole passes (draw.h). They leave what the functions above set as it was. ----
 

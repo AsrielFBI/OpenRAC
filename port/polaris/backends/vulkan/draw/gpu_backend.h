@@ -85,9 +85,10 @@ public:
     void dispatch(unsigned x, unsigned y, unsigned z) override;
     void finish_writes() override;
     float prepare_draws(double seconds, Prepare wanted) override;
-    [[nodiscard]] bool wants_programs() const override;
-    void programs_made() override;
+    [[nodiscard]] bool wants_programs(bool enhanced) const override;
+    void programs_made(bool enhanced) override;
     void prepare_enhanced(bool on) override;
+    void expect_frame(int samples, bool float_colour) override;
     void record_draws(unsigned framebuffer, const Rect& area, std::span<const Draw> draws) override;
     void clear_stencil(unsigned framebuffer, const Rect& area) override;
     void clear_whole(

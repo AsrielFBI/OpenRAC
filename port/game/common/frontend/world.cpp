@@ -700,6 +700,8 @@ void use_level(int number) {
     // Even the same map has different models when switching between backdrop and play.
     forget_level_ticks(g->kept, g->prepared_tick);
     g->loaded = wanted;
+    g->playable =
+        number != -1 && !g->backdrop.drawing && !g->render.profile->level_is_menus(number);
     g->prop_scene_ready = false;
     // One renderer for the whole run: a new level replaces the subsystem renderers, but its texture
     // pool is the GS memory, which keeps what the game uploaded (a card's text uploaded through the
@@ -778,6 +780,9 @@ void use_level(int number) {
             hud_ready = add_hud(std::move(hud), wanted, error);
         });
         require_hud(hud_ready, error);
+        // A first run starts its work here, at the menus, not at the map of a match that has begun.
+        prepare_programs();
+        prepare_draws();
         return;
     }
 
@@ -1019,6 +1024,7 @@ void use_level(int number) {
     bool uploaded = false;
     const auto upload_started = std::chrono::steady_clock::now();
 
+    finish_programs_ahead();
     prepare_programs();
     // The level's scene goes to the GPU on the graphics thread.
     run_graphics([&] {

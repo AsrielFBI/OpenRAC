@@ -629,6 +629,7 @@ void LevelScene::flush_run(VisibleLayer& drawn, VisibleStep& step, VisibleGroup&
         how.blend = {Factor::ConstantColour, Factor::One, Factor::Zero, Factor::One};
         how.blend_constant = {original.added, original.added, original.added, 0.0f};
         how.depth_write = false;
+        how.may_wait = true;
     }
 
     draw_run(drawn, step, group, how, glass);

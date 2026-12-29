@@ -690,6 +690,7 @@ void LevelScene::set_step_state(const VisibleLayer& drawn, VisibleStep& step) co
     if (mobys ? pass >= 1 : pass >= 2) {
         step.how.blend = renderer::gpu::kOver;
         step.how.depth_write = step.moby_step.depth_write;
+        step.how.may_wait = !step.opaque_fragment;
     }
 
     step.premultiplied = false;
