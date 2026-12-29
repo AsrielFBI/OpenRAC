@@ -34,6 +34,7 @@
 #include "mpui/words.h"
 #include "openrac/game_host.h"
 #include "openrac/guest.h"
+#include "openrac/mp_front_settings.h"
 #include "openrac/mp_hub.h"
 #include "openrac/mp_server.h"
 #include "openrac/mp_ui.h"
@@ -2090,11 +2091,29 @@ static void test_forget_profile(int action) {
     desk = NULL;
 }
 
+/* Two rows of one tab with the same id are both drawn as selected. Deadlocked offers one hosting
+ * rule fewer than Up Your Arsenal, and no blank row may stand in its place. */
+static void test_settings(void) {
+    openrac_front_state shown = {0};
+    openrac_front_fill_settings(&shown);
+    CHECK(shown.setting_count > 0 && shown.setting_page_count == 5);
+
+    for (int i = 0; i < shown.setting_count; ++i) {
+        CHECK(shown.settings[i].id == i && shown.settings[i].label[0]);
+    }
+
+    /* The row after the last one takes no command. */
+    const openrac_front_command past =
+        {.kind = OPENRAC_FRONT_DO_SETTING, .id = shown.setting_count, .value = 1};
+    CHECK(openrac_front_settings_command(&past));
+}
+
 /* Runs the online menu tests without a game or server. */
 int main(void) {
     openrac_guest_base = calloc(1, GUEST_RAM_SIZE + 0x1000);
     openrac_say_in(1);
     test_letters();
+    test_settings();
     test_create();
     test_password();
     test_weapon_summary();

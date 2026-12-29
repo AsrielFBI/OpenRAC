@@ -288,7 +288,7 @@ static const char* const order_keys[] =
 /* Only inputs to row construction are cached. Keys and text stay in their original stores. */
 typedef struct {
     int values[SETTING_COUNT];
-    int profile, locked, language;
+    int profile, locked, language, count;
     int selectable[2];
     char devices[2][128];
     char phrases[MESSAGES][PHRASE_BYTES + 1];
@@ -364,6 +364,8 @@ static void read_preferences(preferences* current) {
         }
     }
 
+    /* The hosting rules come last, and a game may offer fewer of them. */
+    current->count = HOST_FIRST + mp_filter_count(1);
     read_wheel(current);
     for (int host = 0; host <= 1; ++host) {
         const int first = host ? HOST_FIRST : LIST_FIRST;
@@ -606,7 +608,7 @@ void openrac_front_fill_settings(openrac_front_state* state) {
     }
 
     state->settings = rows;
-    state->setting_count = COUNT(rows);
+    state->setting_count = previous.count;
     state->setting_pages = names;
     state->setting_page_count = COUNT(pages);
 
@@ -705,11 +707,11 @@ int openrac_front_settings_command(const openrac_front_command* command) {
         return 1;
     }
 
-    if ((unsigned)id >= SETTING_COUNT) {
+    update_rows();
+    if (id < 0 || id >= previous.count) {
         return 1;
     }
 
-    update_rows();
     const openrac_front_option* row = &rows[id];
     if (!row->enabled || text != (row->kind == OPENRAC_FRONT_OPTION_TEXT)) {
         return 1;
