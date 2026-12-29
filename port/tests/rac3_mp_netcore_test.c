@@ -2492,6 +2492,162 @@ static void admission_fields(void) {
     srv.out_len = 0;
 }
 
+/* Checks the width limits on the two game requests and the separate colour announcement. */
+static void test_team_packets(void) {
+    /* Class two, the join count and the team fields of the join and edit messages. */
+    uint8_t join[90] = {2, CHANNEL_ROOM_JOIN_REQUEST, 1};
+    uint8_t edit[34] = {2, CHANNEL_SLOT_UPDATE};
+    const uint8_t support = RELAY_WIDE_TEAMS;
+
+    join[2 + 40] = edit[2 + 4] = kRac3MaxTeams - 1;
+    assert(!mp_validate_body(RELAY_ROOM_PACKET, 0, join, sizeof join, kRac3DiscTeams));
+    assert(!mp_validate_body(RELAY_ROOM_PACKET, 0, edit, sizeof edit, kRac3MaxTeams - 1));
+    assert(mp_validate_body(RELAY_ROOM_PACKET, 0, join, sizeof join, kRac3MaxTeams));
+    assert(mp_validate_body(RELAY_ROOM_PACKET, 0, edit, sizeof edit, ROOM_MAX));
+    join[2 + 40] = edit[2 + 4] = kRac3MaxTeams;
+    assert(!mp_validate_body(RELAY_ROOM_PACKET, 0, join, sizeof join, ROOM_MAX));
+    assert(!mp_validate_body(RELAY_ROOM_PACKET, 0, edit, sizeof edit, ROOM_MAX));
+    assert(!mp_validate_body(RELAY_KINDS, 0, &support, 1, kRac3DiscTeams));
+    assert(mp_validate_body(RELAY_KINDS, 0, &support, 1, kRac3DiscTeams + 1));
+}
+
+/* A late player fills the vacancy on the last team, even when it lies in the companion. */
+static void test_late_team(void) {
+    setup();
+    width = room.capacity = ROOM_MAX;
+    GREF(gaddr, SETTINGS) = 0x50000;
+    GREF(int32_t, gs() + GS_MODE) = kRac3Deathmatch;
+    GREF(uint8_t, gs() + GS_TEAM_PLAY) = 1;
+
+    /* Two players per colour except for one hole in the last pair. */
+    for (int slot = 0; slot < width; ++slot) {
+        GREF(int16_t, at(GS_CLIENT, slot)) = (int16_t)slot;
+        GREF(int16_t, at(GS_TEAM, slot)) = (int16_t)(slot / 2);
+    }
+
+    GREF(int16_t, at(GS_CLIENT, width - 1)) = -1;
+    assert(pick_team(0, 1) == width / 2 - 1);
+
+    /* Two late players share one colour. Only a console that announced it can load it. */
+    uint8_t join[90] = {2, CHANNEL_ROOM_JOIN_REQUEST, 2};
+
+    GREF(int16_t, at(GS_CLIENT, 1)) = -1;
+    GREF(int16_t, gs() + SETTINGS_STATE) = STATE_IN_GAME;
+    match_state = 0x60000;
+    GREF(int32_t, match_state + MATCH_OVER) = 0;
+    GREF(int32_t, match_state + MATCH_START) = 0;
+    GREF(int32_t, match_state + MATCH_LIMIT) = -1;
+    GREF(int32_t, NET_TIME) = OPEN_AFTER_MS;
+    GREF(int32_t, NET_MAX_PLAYERS) = width;
+    dme.playing = 1;
+    join[REQUEST_TEAMS] = kRac3MaxTeams - 1;
+    assert(mp_late_open());
+    assert(!mp_late_begin(join, sizeof join, 1));
+    room.m[1].wide_teams = 1;
+    assert(mp_late_begin(join, sizeof join, 1));
+    assert(join[REQUEST_TEAMS] == kRac3MaxTeams - 1);
+    assert(join[REQUEST_TEAMS + 2] == join[REQUEST_TEAMS]);
+    mp_late_end();
+
+    /* An empty high seat does not prevent an old console joining two active teams. */
+    for (int slot = 0; slot < width - 1; ++slot) {
+        GREF(int16_t, at(GS_TEAM, slot)) = (int16_t)(slot % 2);
+    }
+
+    room.m[1].wide_teams = 0;
+    assert(mp_late_begin(join, sizeof join, 1));
+    assert(join[REQUEST_TEAMS] == 1 && join[REQUEST_TEAMS + 2] == 1);
+    mp_late_end();
+    match_state = 0;
+    GREF(gaddr, SETTINGS) = 0;
+    mp_net_party_gone();
+    width = kRac3DiscTeams;
+}
+
+/* Checks automatic placement, manual changes and a return to the disc palette for an older peer. */
+static void test_wide_room_teams(void) {
+    setup();
+    room.capacity = room.count = width = ROOM_MAX;
+    GREF(gaddr, SETTINGS) = 0x50000;
+    memset(G(gs()), 0, 0x200);
+    GREF(int32_t, gs() + GS_MODE) = kRac3Deathmatch;
+    GREF(uint8_t, gs() + GS_TEAM_PLAY) = 1;
+
+    /* One player per console. The host needs no announcement from itself. */
+    for (int slot = 0; slot < width; ++slot) {
+        room.m[slot] = (member){.id = srv.session + slot, .index = slot, .wide_teams = slot != 0};
+        GREF(int16_t, at(GS_CLIENT, slot)) = (int16_t)slot;
+        GREF(int16_t, at(GS_STATE, slot)) = STATE_JOINED;
+        GREF(int16_t, at(GS_TEAM, slot)) = 0;
+    }
+
+    rac3_room_frame();
+    const int teams = ROOM_MAX / 2;
+    int totals[kRac3MaxTeams] = {0};
+
+    assert(rac3_room_teams() == teams);
+
+    /* A full room puts two people on every colour before anyone edits a seat. */
+    for (int slot = 0; slot < width; ++slot) {
+        const int team = rac3_room_player_at(slot)->team;
+
+        assert((unsigned)team < (unsigned)teams);
+        assert(GREF(int16_t, at(GS_TEAM, slot)) == team);
+        totals[team]++;
+        assert(totals[team] <= 2);
+    }
+
+    rac3_room_team_local(0, teams - 1);
+    assert(rac3_room_player_at(0)->team == teams - 1);
+    assert(mp_admin_teams() == teams);
+    rac3_room_team_local(0, teams);
+    assert(rac3_room_player_at(0)->team == teams - 1);
+    rac3_room_team_local(0, rac3_next_team(teams - 1, teams));
+    assert(rac3_room_player_at(0)->team == 0);
+
+    /* Move the host's two local seats together across the two halves of the settings. */
+    GREF(int16_t, at(GS_CLIENT, width - 1)) = 0;
+    rac3_room_frame();
+    rac3_room_team_local(0, teams - 1);
+    rac3_room_team_local(1, teams - 1);
+    assert(rac3_room_player_at(width - 1)->team == teams - 1);
+
+    /* The old typed-DME announcement alone does not enable extra colours. */
+    room.m[1].wide_teams = 0;
+    room.m[1].kinds = 1;
+    rac3_room_frame();
+    assert(rac3_room_teams() == kRac3DiscTeams);
+    assert(rac3_room_player_at(0)->team == rac3_room_player_at(width - 1)->team);
+
+    /* A guest's pending choice can cross the change in membership. */
+    const rac3_room_player edit = {.team = kRac3MaxTeams - 1};
+
+    assert(!apply_slot(1, 0, &edit, EDIT_TEAM, 1));
+    assert(stage.players[1][0].ack == 1);
+
+    /* Both halves of the settings must be readable by that peer. */
+    for (int slot = 0; slot < width; ++slot) {
+        assert((unsigned)GREF(int16_t, at(GS_TEAM, slot)) < kRac3DiscTeams);
+    }
+
+    /* Vacating the old client's seat restores the picker without moving the pair. */
+    const int first_team = rac3_room_player_at(0)->team;
+
+    GREF(int16_t, at(GS_CLIENT, 1)) = -1;
+    rac3_room_frame();
+    assert(rac3_room_teams() == teams);
+    assert(rac3_room_player_at(0)->team == first_team);
+    assert(rac3_room_player_at(width - 1)->team == first_team);
+    GREF(uint8_t, gs() + GS_TEAM_PLAY) = 0;
+    rac3_room_frame();
+    assert(mp_admin_teams() == 2);
+    assert(rac3_room_player_at(width - 1)->team == width - 1);
+
+    GREF(gaddr, SETTINGS) = 0;
+    mp_net_party_gone();
+    width = kRac3DiscTeams;
+}
+
 /* The host gives both players of a console one team, wherever their slots are, and balances the
  * consoles between the teams. */
 static void shared_team(void) {
@@ -2507,6 +2663,13 @@ static void shared_team(void) {
     assert(rac3_room_player_at(0)->team == 0);
     assert(rac3_room_player_at(1)->team == 1 && rac3_room_player_at(3)->team == 1);
     assert(!rac3_room_slot_local(1) && rac3_room_slot_local(3) == 1 && !rac3_room_slot_local(2));
+
+    /* An eight-seat Deathmatch still offers the disc colours, including the last one. */
+    GREF(int32_t, gs() + GS_MODE) = kRac3Deathmatch;
+    assert(rac3_room_teams() == kRac3DiscTeams);
+    rac3_room_team_local(0, kRac3DiscTeams - 1);
+    rac3_room_team_local(0, kRac3DiscTeams);
+    assert(rac3_room_player_at(0)->team == kRac3DiscTeams - 1);
     GREF(gaddr, SETTINGS) = 0;
     mp_net_party_gone();
 }
@@ -2786,8 +2949,17 @@ static void load_controls(void) {
 
     expect_advert(&legacy);
     srv.out_len = 0;
+
+    /* A guest can announce extra colours without turning on typed DME or host controls. */
+    uint8_t announcement[] = {0, 0, 0, 20, RELAY_KINDS, RELAY_WIDE_TEAMS};
+
+    width = room.capacity = ROOM_MAX;
+    assert(mp_net_enqueue(PACKET_RELAY, (reader){announcement, sizeof announcement}));
+    dme_deliver();
+    assert(room.m[1].wide_teams && !room.m[1].kinds && !room.controls);
+    width = room.capacity = kRac3DiscTeams;
     room.host = 20;
-    uint8_t announcement[] = {0, 0, 0, 20, RELAY_KINDS, 1};
+    announcement[5] = 1;
 
     assert(mp_net_enqueue(PACKET_RELAY, (reader){announcement, sizeof announcement}));
     dme_deliver();
@@ -3614,6 +3786,15 @@ static void snapshot(void) {
     assert(settings_members(bytes + 16, size));
     bytes[16 + GS_TEAM_PLAY] = 1;
     assert(!settings_members(bytes + 16, size));
+    /* Both the base and the companion accept team twelve, and neither accepts thirteen. */
+    put16(extra + 26 * 16 + 2 * 15, kRac3MaxTeams);
+    assert(!settings_members(bytes + 16, size));
+    put16(extra + 26 * 16 + 2 * 15, kRac3MaxTeams - 1);
+    put16(bytes + 16 + GS_TEAM, kRac3MaxTeams);
+    assert(!settings_members(bytes + 16, size));
+    put16(bytes + 16 + GS_TEAM, kRac3MaxTeams - 1);
+    assert(settings_members(bytes + 16, size));
+    put16(bytes + 16 + GS_TEAM, 0);
     put16(extra + 26 * 16 + 2 * 15, 7);
     assert(settings_members(bytes + 16, size));
     put32(bytes + 16 + SETTINGS_MODE, 1);
@@ -5127,6 +5308,15 @@ static void chat_test(void) {
     assert(read_roster((reader){party, sizeof party}));
     assert(openrac_online.seats[4].local == 1 && openrac_online.seats[4].session == 20);
     ping_test(party, sizeof party);
+
+    /* Each seven-byte seat ends with the team number. Both local seats must agree. */
+    const int capacity = room.capacity;
+
+    room.capacity = ROOM_MAX;
+    party[sizeof party - 1] = party[sizeof party - 8] = party[sizeof party - 15] =
+        kRac3MaxTeams - 1;
+    mp_chat_receive(PACKET_ROSTER, (reader){party, sizeof party});
+    assert(sender_of(20)->team == kRac3MaxTeams - 1);
     const int previous_room = room.in;
 
     room.in = 0; /* PARTY_INFO can still be queued. */
@@ -5146,8 +5336,10 @@ static void chat_test(void) {
     assert(read_line(PACKET_CHAT2, (reader){quick, sizeof quick}, 20));
     assert(!strcmp(openrac_online.history[openrac_online.lines - 1].text, "Thanks"));
     assert(!lobby_queued);
+    room.capacity = capacity;
     party[sizeof party - 1] = 0;
-    assert(read_roster((reader){party, sizeof party}));
+    party[sizeof party - 8] = party[sizeof party - 15] = 1;
+    mp_chat_receive(PACKET_ROSTER, (reader){party, sizeof party});
     assert(sender_of(20)->team == -1);
     const uint8_t next[] = {2, 1, 0, 0, 0, 2, 4};
 
@@ -7443,6 +7635,9 @@ int main(int argc, char** argv) {
     initial_roster();
     admission_fields();
     shared_team();
+    test_team_packets();
+    test_late_team();
+    test_wide_room_teams();
     pending_edits();
     account_names();
     sent_names();

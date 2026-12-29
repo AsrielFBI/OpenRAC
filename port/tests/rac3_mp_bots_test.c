@@ -346,10 +346,10 @@ static void test_team_sizes(void) {
     struct mp_bot_seat seats[ROOM_MAX];
 
     /* Each width includes all-bot and all-human games, and both limits of team play. */
-    for (int teams = 2; teams <= kBotTeams; teams++) {
+    for (int teams = 2; teams <= kRac3MaxTeams; teams++) {
         for (int width = 1; width <= ROOM_MAX; width++) {
             for (int people = 0; people <= width; people++) {
-                int totals[kBotTeams] = {0};
+                int totals[kRac3MaxTeams] = {0};
 
                 /* All humans choose the same colour, even when that makes equality impossible. */
                 for (int i = 0; i < width; i++) {

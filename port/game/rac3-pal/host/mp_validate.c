@@ -179,7 +179,9 @@ static int unit_message(const uint8_t* p, size_t n, unsigned width) {
     }
 }
 
-static int join_message(const uint8_t* p) {
+/* Checks the two local players' requests before net_handle_join_request reads them. */
+static int join_message(const uint8_t* p, unsigned width) {
+    const unsigned teams = (unsigned)rac3_team_count(kRac3Deathmatch, (int)width);
     const unsigned count = relay_le(p);
 
     if (count < 1 || count > 2 || !memchr(p + 80, 0, 5)) {
@@ -189,7 +191,7 @@ static int join_message(const uint8_t* p) {
     for (unsigned i = 0; i < count; i++) {
         const unsigned team = relay_u16(p + 40 + 2 * i), skin = relay_u16(p + 44 + 2 * i);
 
-        if ((team > 7 && team != 255 && team != 65535) || (skin >= 22 && skin != 65535)
+        if ((team >= teams && team != 255 && team != 65535) || (skin >= 22 && skin != 65535)
             || !memchr(p + 48 + 16 * i, 0, 16)) {
             return 0;
         }
@@ -200,7 +202,9 @@ static int join_message(const uint8_t* p) {
 
 /* func_0019A4D0 only reads the identity on staging edits. The leave,
  * release, removal and map-loaded sends leave the other bytes unspecified. */
-static int slot_message(const uint8_t* p) {
+static int slot_message(const uint8_t* p, unsigned width) {
+    const int teams = rac3_team_count(kRac3Deathmatch, (int)width);
+
     if (relay_le(p) > 1) {
         return 0;
     }
@@ -208,7 +212,7 @@ static int slot_message(const uint8_t* p) {
     switch (p[6]) {
         case 0:
         case 6:
-            return (p[4] < 8 || p[4] == 255) && p[5] < 22 && memchr(p + 7, 0, 16)
+            return (p[4] < teams || p[4] == 255) && p[5] < 22 && memchr(p + 7, 0, 16)
                    && memchr(p + 23, 0, 5);
         case 1:
         case 2:
@@ -285,9 +289,9 @@ static int application(int channel, const uint8_t* p, size_t n, unsigned width) 
             return n == 16 && named_slot(channel, p, width) < width
                    && (named_slot(channel, p, width) & 15) == (p[13] & 15u) && finite_words(p, 3);
         case 16:
-            return n == 88 && join_message(p);
+            return n == 88 && join_message(p, width);
         case 17:
-            return n == 32 && slot_message(p);
+            return n == 32 && slot_message(p, width);
         case 18:
             return n == 4 && relay_le(p) <= 5;
         case 19:
@@ -367,7 +371,10 @@ int mp_validate_body(int kind, int flags, const uint8_t* p, size_t n, int width)
         case RELAY_REPLAY:
             return n == 0;
         case RELAY_KINDS:
-            return !n || (n == 1 && p[0] == 1);
+            /* Extra colours have a separate announcement in wide rooms. */
+            return !n
+                   || (n == 1
+                       && (p[0] == 1 || (width > kRac3DiscTeams && p[0] == RELAY_WIDE_TEAMS)));
         case RELAY_WORLD_REQUEST:
             return n == 4;
         case RELAY_WORLD:
@@ -532,8 +539,9 @@ int mp_validate_sender(int kind, const uint8_t* body, size_t bytes, int client, 
                && uid_creator(uid, (unsigned)room.capacity) == (unsigned)client;
     }
 
+    /* Only the host may announce controls. Each member announces its own colours. */
     if (kind == RELAY_KINDS) {
-        return !bytes || host;
+        return !bytes || host || body[0] == RELAY_WIDE_TEAMS;
     }
 
     /* A late player asks the host, and only the host answers. */

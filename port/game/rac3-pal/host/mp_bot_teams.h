@@ -6,10 +6,20 @@
 #ifndef OPENRAC_RAC3_MP_BOT_TEAMS_H
 #define OPENRAC_RAC3_MP_BOT_TEAMS_H
 
-/* Team Deathmatch offers eight colours (seen in game code: func_L39_006C1730). */
-enum {
-    kBotTeams = 8
-};
+#include "mp_teams.h"
+
+/* Returns the smallest team, keeping the preferred colour on ties. */
+static inline int mp_smallest_team(const int* sizes, int teams, int best) {
+    /* Starting at the current colour keeps an unchanged roster stable. */
+    for (int team = 0; team < teams; team++) {
+        /* A smaller team takes priority over the preference. */
+        if (sizes[team] < sizes[best]) {
+            best = team;
+        }
+    }
+
+    return best;
+}
 
 /* A staging seat. */
 struct mp_bot_seat {
@@ -19,10 +29,10 @@ struct mp_bot_seat {
 
 /* Fills the smallest side first, keeping the current colour on ties. Zero teams means solo play. */
 static inline void mp_bot_balance(struct mp_bot_seat* seats, int width, int teams) {
-    int sizes[kBotTeams] = {0};
+    int sizes[kRac3MaxTeams] = {0};
 
     /* Solo Deathmatch keeps the individual slot numbers. */
-    if (teams < 2 || teams > kBotTeams) {
+    if (teams < 2 || teams > kRac3MaxTeams) {
         return;
     }
 
@@ -41,15 +51,7 @@ static inline void mp_bot_balance(struct mp_bot_seat* seats, int width, int team
             continue;
         }
 
-        int best = seats[i].team;
-
-        /* Count each bot on its new side before choosing the next one. */
-        for (int team = 0; team < teams; team++) {
-            /* Keep the current side when it is already a smallest one. */
-            if (sizes[team] < sizes[best]) {
-                best = team;
-            }
-        }
+        const int best = mp_smallest_team(sizes, teams, seats[i].team);
 
         seats[i].team = best;
         sizes[best]++;

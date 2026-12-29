@@ -44,6 +44,7 @@
 
 #include "mp_core.h"
 #include "mp_log.h"
+#include "mp_teams.h"
 #include "openrac/game_host.h"
 #include "openrac/guest.h"
 #include "openrac/host_env.h"
@@ -618,6 +619,10 @@ static gaddr wide_extension(int table) {
     return wide_ext[table];
 }
 
+/* The victory banner takes a team or a player from the results (seen in game code:
+ * mp_match_result_banner_draw). */
+#define RES_WINNER 0x1A8u
+#define RES_IN_TEAMS 0x828u
 #define RES_TEAMS 0x2E8u
 #define RES_TEAM_BYTES 0xA4u
 #define RES_TEAM_COUNT 0x8Cu
@@ -1381,10 +1386,10 @@ static gaddr rematch_account(gaddr address) {
     return at;
 }
 
-/* func_L39_006A83B8 has only eight names in its widget. Use the captured
- * result for a high FFA winner, even if lobby membership has changed. */
+/* Returns the captured name for a high FFA winner, even if lobby membership has changed.
+ * The widget holds eight player names (seen in game code: func_L39_006A83B8). */
 static gaddr winner_name(gaddr address) {
-    const int winner = GREF(int, RESULTS + 0x1A8);
+    const int winner = GREF(int, RESULTS + RES_WINNER);
     static gaddr empty;
 
     if (winner < 0 || winner >= wide_slots) {
@@ -1394,6 +1399,12 @@ static gaddr winner_name(gaddr address) {
         }
 
         return empty;
+    }
+
+    /* A team victory already has its colour name (seen in game code: mp_match_result_banner_draw).
+     * Only individual Deathmatch needs the winning slot's name. */
+    if (GREF(int32_t, RESULTS + RES_IN_TEAMS)) {
+        return address;
     }
 
     return winner < WIDE_GAME ? address : rac3_mp_wide_results(0, winner);
@@ -1571,17 +1582,31 @@ static uint32_t hud_value(uint32_t value, int table) {
     }
 }
 
+/* Room and map colours. Ivory, Ice, Mint and Lilac start the extra colours. All the extras
+ * have at least 170/255 luma. The menu can read them before the game loads a map. */
+static const uint8_t kTeamColors[WIDE_MAX][3] = {
+    {32, 32, 192},   {192, 32, 32},   {32, 192, 32},   {192, 128, 32},  {176, 192, 32},
+    {128, 32, 192},  {64, 112, 176},  {192, 48, 112},  {255, 255, 176}, {192, 248, 255},
+    {160, 232, 160}, {160, 168, 255}, {240, 255, 128}, {96, 192, 255},  {104, 248, 255},
+    {255, 144, 200}, {240, 240, 240}, {248, 208, 160}, {144, 248, 64},  {255, 232, 32},
+    {40, 232, 200},  {255, 152, 128}, {255, 144, 255}, {152, 184, 200},
+};
+
+uint32_t rac3_mp_team_ink(int team) {
+    /* The room also has unassigned and individual seats. */
+    if ((unsigned)team >= WIDE_MAX) {
+        return 0;
+    }
+
+    const uint8_t* c = kTeamColors[team];
+
+    /* The game's packed RGBA uses 128 for opaque (seen in game code: func_L39_0066C788). */
+    return 0x80000000u | c[0] | c[1] << 8 | c[2] << 16;
+}
+
 /* Returns the RGB palette used by func_L39_0066C788 and five inline readers, or the packed
- * markers for func_L39_0055D598 (seen in game code). Keep the game's eight triples and two
- * markers. Extra FFA colors have at least 170/255 luma to stand out against dark scenery. */
+ * markers for func_L39_0055D598 (seen in game code). Keep the eight triples and two markers. */
 static gaddr team_colors(gaddr address, int table) {
-    static const uint8_t colors[WIDE_MAX][3] = {
-        {32, 32, 192},   {192, 32, 32},   {32, 192, 32},   {192, 128, 32},  {176, 192, 32},
-        {128, 32, 192},  {64, 112, 176},  {192, 48, 112},  {96, 192, 255},  {255, 152, 128},
-        {96, 255, 176},  {255, 200, 88},  {240, 255, 128}, {184, 160, 255}, {104, 248, 255},
-        {255, 144, 200}, {240, 240, 240}, {248, 208, 160}, {144, 248, 64},  {255, 232, 32},
-        {40, 232, 200},  {176, 208, 144}, {255, 144, 255}, {152, 184, 200},
-    };
     static gaddr rgb, markers;
 
     if (table == WIDE_TEAM_MARKER) {
@@ -1590,9 +1615,7 @@ static gaddr team_colors(gaddr address, int table) {
             memcpy(G(markers), G(address), 8);
 
             for (int i = 2; i < WIDE_MAX; i++) {
-                const uint8_t* c = colors[i];
-
-                GREF(uint32_t, markers + 4 * i) = 0x80000000u | c[0] | c[1] << 8 | c[2] << 16;
+                GREF(uint32_t, markers + 4 * i) = rac3_mp_team_ink(i);
             }
         }
 
@@ -1602,8 +1625,8 @@ static gaddr team_colors(gaddr address, int table) {
     /* Each component's base is formed separately. All programs align red
      * to a word, so the low two bits select red, green or blue. */
     if (!rgb) {
-        rgb = openrac_guest_static(sizeof colors);
-        memcpy(G(rgb), colors, sizeof colors);
+        rgb = openrac_guest_static(sizeof kTeamColors);
+        memcpy(G(rgb), kTeamColors, sizeof kTeamColors);
         memcpy(G(rgb), G(address & ~3u), WIDE_GAME * 3);
     }
 
@@ -2064,7 +2087,6 @@ int rac3_mp_wide_mode_copy(uint32_t offset, int first, int count, uint8_t* bytes
 #define RES_TEAM 0x120u
 #define RES_SCORE 0x140u
 #define RES_SUICIDES 0x1B8u
-#define RES_WINNER 0x1A8u
 #define RES_NAME_BYTES 0x20u /* a results name: 31 characters and the end */
 #define NAME_COPY_BYTES 15   /* a settings name's characters: the game's strcpy of a 16-byte name */
 #define MODE_ENTRY_MAX 0x24u /* the widest entry of a game-mode array (the per-weapon counts) */
@@ -2366,14 +2388,17 @@ void rac3_mp_wide_end_unpack(const uint8_t* in, int length) {
     }
 }
 
-/* The winner of a deathmatch, over every slot (L39_00670D90's choice, which sees eight). Teams:
- * the team with the most kills less suicides, fewer deaths on a tie, a tie of both none (-1);
- * else the same for the players, the winner being the best one's team. */
+/* Returns the Deathmatch winner over every slot (seen in game code: func_L39_00670D90).
+ * Compare kills less suicides, then fewer deaths. A tie of both gives no winner (-1).
+ * Individual Deathmatch uses the best player's team number. */
 static int wide_winner(int teams) {
     int best_index = -1, best1 = -1, best2 = -1, tie = 0;
 
-    /* Score each team (0-7), or each slot when the mode has no teams. */
-    for (int t = 0; t < (teams ? 8 : wide_slots); t++) {
+    /* Individual Deathmatch has one candidate per slot. */
+    const int count = teams ? rac3_team_count(kRac3Deathmatch, wide_slots) : wide_slots;
+
+    /* A team can have members on different pages of the board. */
+    for (int t = 0; t < count; t++) {
         int sum1 = 0, sum2 = 0, any = 0;
 
         /* Sum the slots of team `t`, or slot `t` alone. */

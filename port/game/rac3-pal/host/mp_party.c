@@ -404,6 +404,13 @@ void mp_net_party_frame(void) {
 static void announce_kinds(int32_t to) {
     const uint8_t controls = 1;
 
+    /* Leave the original announcement intact for peers that reject unknown values. */
+    if (room.capacity > kRac3DiscTeams) {
+        const uint8_t teams = RELAY_WIDE_TEAMS;
+
+        rac3_mp_net_room_send(to, RELAY_KINDS, &teams, sizeof teams);
+    }
+
     rac3_mp_net_room_send(to, RELAY_KINDS, &controls, room.host == srv.session && room.controls);
 }
 
@@ -1113,7 +1120,9 @@ void mp_net_on_party(reader* r) {
                     m->excluded = !back || mp_net_match_locked();
                 }
 
+                /* A resumed connection announces its own features again. */
                 m->kinds = 0;
+                m->wide_teams = 0;
                 mp_net_dme_report_members();
 
                 if (back && !m->excluded) {

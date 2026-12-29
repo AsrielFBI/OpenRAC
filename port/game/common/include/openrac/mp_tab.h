@@ -108,4 +108,7 @@ typedef struct openrac_mp_tab {
     int (*lift)(int id, const char* reason);
     int (*close)(const char* code, const char* reason);
     int (*broadcast)(const char* text);
+    /* Returns the active game's team colour and number of choices for a moderator. */
+    uint32_t (*team_ink)(int team);
+    int (*teams)(void);
 } openrac_mp_tab;

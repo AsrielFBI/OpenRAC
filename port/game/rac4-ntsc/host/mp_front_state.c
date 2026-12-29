@@ -298,6 +298,7 @@ static const char* room_title(const struct mp_client* c) {
     return strcmp(code, c->room.code) == 0 ? title : "";
 }
 
+/* Builds the staging room from the host's settings and the current roster. */
 static void fill_room(openrac_front_state* state, const struct mp_client* c) {
     const gaddr s = RAC4_HERE(gaddr, NET_SETTINGS);
     /* The room keeps its rules when a guest without an advert becomes host. */
@@ -329,7 +330,7 @@ static void fill_room(openrac_front_state* state, const struct mp_client* c) {
     match->can_start = rac4_mp_match_can_start();
     match->can_ready = 1;
     match->team_play = rac4_front_teams(mode, rules);
-    match->teams = mode == MODE_CAPTURE_THE_FLAG || mode == MODE_CONQUEST ? 2 : OPENRAC_FRONT_TEAMS;
+    match->teams = mp_team_limit(mode);
     match->players = state->people_count;
     match->most = c->room.capacity > 0 ? c->room.capacity : MP_ROOM_LIMIT;
     match->countdown = rac4_mp_match_countdown();
@@ -373,7 +374,7 @@ static void fill_played(openrac_front_state* state, const struct mp_results* res
     match->map = rac4_front_map_of(level);
     match->mode = results->mode;
     match->team_play = results->teams;
-    match->teams = OPENRAC_FRONT_TEAMS;
+    match->teams = MP_DISC_SLOTS;
     rac4_front_copy(match->map_name, sizeof match->map_name, rac4_front_map_name(match->map));
     rac4_front_copy(
         match->mode_name,

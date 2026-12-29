@@ -43,6 +43,7 @@
 #include "mp_notice.h"
 #include "mp_protocol.h"
 #include "mp_room.h"
+#include "mp_teams.h"
 #include "mp_wide.h"
 #include "openrac/default_hub.h"
 #include "openrac/game_lib.h"
@@ -348,9 +349,10 @@ typedef struct {
     int32_t id; /* the server's session id */
     char name[33];
     int away, excluded;
-    int late;  /* joined the running match, its hero is not here yet (mp_late.h) */
-    int kinds; /* accepts the extended DME kind envelope */
-    int index; /* the DME client index every member gives it */
+    int late;       /* joined the running match, its hero is not here yet (mp_late.h) */
+    int kinds;      /* accepts the extended DME kind envelope */
+    int index;      /* the DME client index every member gives it */
+    int wide_teams; /* Accepts the extra Team Deathmatch colours. */
 } member;
 
 /* Keep the observation windows in step with mp_fixes.c. The port extends the

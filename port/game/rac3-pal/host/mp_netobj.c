@@ -724,10 +724,10 @@ static int settings_members(const uint8_t* base, size_t wide) {
     const gaddr current = GREF(gaddr, SETTINGS);
     const int locked = current && mp_net_match_locked() && settings_u16(base + 0xF0) >= 7;
 
-    /* Individual Deathmatch uses the slot as its team. Other games have
-     * eight or two teams, even when 24 players share them (mp_room.c). */
-    const unsigned teams =
-        get32(base + 0x180) == 2 ? (base[0x19D] ? 8u : (unsigned)room.capacity) : 2u;
+    /* Both halves carry the same team numbers. Individual Deathmatch uses the slot. */
+    const int mode = get32(base + 0x180);
+    const int solo = mode == kRac3Deathmatch && !base[0x19D];
+    const unsigned teams = (unsigned)(solo ? room.capacity : rac3_team_count(mode, room.capacity));
 
     if (locked
         && (settings_u16(base + 0x17C) != GREF(uint16_t, current + 0x17C)

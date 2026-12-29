@@ -92,6 +92,8 @@ int rac3_room_ready_count(void);
 int rac3_room_is_host(void);
 /* Returns 1 when the mode plays in teams. */
 int rac3_room_team_play(void);
+/* Returns the number of colours all consoles in staging can use. */
+int rac3_room_teams(void);
 /* The seconds left of the START countdown, -1 when none runs. */
 int rac3_room_countdown(void);
 /* Returns the DME client that holds settings slot `slot`, -1 when the slot is empty. */

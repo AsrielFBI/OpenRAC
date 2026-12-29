@@ -1786,6 +1786,12 @@ static void deliver_event(net_event* e, member* m) {
             deliver_room_packet(e, m);
             break;
         case RELAY_KINDS:
+            /* Only the sender can advertise its own support. */
+            if (r.n == 1 && r.p[0] == RELAY_WIDE_TEAMS) {
+                m->wide_teams = 1;
+                break;
+            }
+
             m->kinds = 1;
 
             if (m->id == room.host && r.n == 1 && r.p[0] == 1) {

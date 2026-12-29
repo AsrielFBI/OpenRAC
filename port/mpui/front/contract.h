@@ -18,8 +18,8 @@
 extern "C" {
 #endif
 
-/* The most teams a match has: Deadlocked's ten. */
-#define OPENRAC_FRONT_TEAMS 10
+/* The most team names the picker can display in three rows of four. */
+#define OPENRAC_FRONT_TEAMS 12
 
 /* The front end's screens. */
 enum openrac_front_screen_id {

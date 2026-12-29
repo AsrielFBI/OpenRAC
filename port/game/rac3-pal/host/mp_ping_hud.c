@@ -10,6 +10,7 @@
 
 #include "mp_hud_panel.h"
 #include "mp_ping.h"
+#include "mp_teams.h"
 #include "mp_wide.h"
 #include "openrac/ee.h"
 #include "openrac/game_host.h"
@@ -130,9 +131,15 @@ uint32_t mp_hud_element(uint32_t page, uint32_t id) {
     return 0;
 }
 
-/* Match the map's palette regardless of the current fade. */
+/* Returns the number of colours the active map can read, including the disc's eight. */
+static int map_colours(void) {
+    return rac3_team_count(kRac3Deathmatch, rac3_mp_wide_slots());
+}
+
+/* Matches the map's palette regardless of the current fade. */
 static int team_tint(const MpHud* hud, int team, uint32_t ink) {
-    return (ink >> 24) && (unsigned)team < 8 && !(((uint32_t)hud->team(team) ^ ink) & 0xFFFFFFu);
+    return (ink >> 24) && (unsigned)team < (unsigned)map_colours()
+           && !(((uint32_t)hud->team(team) ^ ink) & 0xFFFFFFu);
 }
 
 void mp_hud_radar(int local, const MpHud* hud) {
@@ -148,7 +155,8 @@ void mp_hud_radar(int local, const MpHud* hud) {
         return;
     }
 
-    uint32_t palette[8];
+    const int colours = map_colours();
+    uint32_t palette[kRac3MaxTeams];
     int ready = 0;
     Rac3SplitCanvas split;
     const int views = rac3_split_canvas(&split) ? 2 : 1;
@@ -181,7 +189,7 @@ void mp_hud_radar(int local, const MpHud* hud) {
 
         /* Fetch the palette once per view, only when a direction is on screen. */
         if (!ready) {
-            for (int i = 0; i < 8; ++i) {
+            for (int i = 0; i < colours; ++i) {
                 palette[i] = (uint32_t)hud->team(i) & 0xFFFFFFu;
             }
 
@@ -191,14 +199,16 @@ void mp_hud_radar(int local, const MpHud* hud) {
         const uint32_t sprite = GREF(uint32_t, item + 0x38u);
         const uint32_t model = GREF(uint32_t, item + 0x50u);
 
-        for (int team = 0; team < 8; ++team) {
+        for (int team = 0; team < colours; ++team) {
             const uint32_t ink = (sprite & 0xFFFFFFu) == palette[team] ? sprite : model;
 
             if ((ink >> 24) && (ink & 0xFFFFFFu) == palette[team]) {
                 const float bx = fminf(w - size, fmaxf(size, x + (x < w / 2 ? size : -size)));
                 const float by = fminf(h - size, fmaxf(size, y));
 
-                openrac_mp_badge(MPUI_TEAM + team, corner_x + bx + side, corner_y + by, size, ink);
+                openrac_mp_badge(
+                    mpui_team_badge(team), corner_x + bx + side, corner_y + by, size, ink
+                );
                 break;
             }
         }
@@ -286,7 +296,7 @@ void mp_hud_name(
 
     if (width > 0 && cx >= size / 2 - out && cx <= w - size / 2 + out && cy >= size / 2
         && cy <= h - size / 2 + below) {
-        openrac_mp_badge(MPUI_TEAM + team, corner_x + cx, corner_y + cy, size, ink);
+        openrac_mp_badge(mpui_team_badge(team), corner_x + cx, corner_y + cy, size, ink);
     }
 }
 

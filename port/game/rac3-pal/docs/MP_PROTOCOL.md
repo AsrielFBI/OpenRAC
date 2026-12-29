@@ -1800,7 +1800,15 @@ target is an error. The game server supplies the source session id.
 | 7 | `RELAY_ROOM_REQUEST` | op 1 and local ordinal (u8 each), LE s16 team, skin and state, optional edit trailer | Sent to the host during staging. The sender may edit only its own admitted player. |
 | 8 | `RELAY_REPLAY` | empty | Request a directed copy of the publisher's objects when a player binding is missing. |
 | 9 | `RELAY_KINDS` | empty or one byte `01` | Announces typed DME. Only a host with evidence of STATE support adds the optional byte. An empty announcement still enables kind 10. |
+| 9 | `RELAY_KINDS` | one byte `02` | A separate message from each member in rooms wider than eight announces support for up to twelve Team Deathmatch colours. |
 | 10 | `RELAY_TYPED` | u8 send flags, then the kind 1 payload | When every recipient has announced kind 9 or the server negotiated RELAY_STATE and translates for older receivers. The receiver continues to accept kind 1. |
+
+The relay must pass the separate colour announcement from each member. A missing
+announcement from the host or a seated client limits staging to eight colours. The host
+reassigns players on unavailable colours and clears their ready votes. Older clients
+ignore the new announcement and reject settings with team numbers above seven in Team
+Deathmatch. A running match using those numbers refuses a late join from such a client
+with the usual game-started answer. The settings, companion and score layouts stay the same.
 
 **Validation before dispatch.** [The relay schema](../mp/relay.tsv) gives exact byte counts
 after the kind, or after class and channel for individual application rows. It describes

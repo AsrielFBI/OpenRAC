@@ -934,7 +934,7 @@ static void test_room(void) {
 
     rac4_front_live(&state);
     CHECK(state.stage == OPENRAC_FRONT_STAGE_ROOM && state.people_count == 3);
-    CHECK(state.match.host && state.match.map == 2 && state.match.teams == 2);
+    CHECK(state.match.host && state.match.map == 2 && state.match.teams == 4);
     CHECK(state.match.team_play && state.match.ready == 1);
     CHECK((state.people[0].flags & OPENRAC_FRONT_HOST) != 0);
     CHECK((state.people[1].flags & OPENRAC_FRONT_SECOND_SEAT) != 0);
@@ -942,6 +942,12 @@ static void test_room(void) {
     CHECK((state.people[2].flags & OPENRAC_FRONT_READY) != 0 && state.people[2].team == 1);
     CHECK(state.people[2].powers == OPENRAC_FRONT_POWER_KICK && state.people[0].powers == 0);
     CHECK(state.people[0].key != state.people[1].key && state.weapon_count == RAC4_WEAPONS);
+
+    /* The shared picker has space for more colours than Deadlocked can draw. */
+    s[SETTINGS_MODE] = MODE_DEATHMATCH;
+    rac4_front_live(&state);
+    CHECK(state.match.teams == 10);
+    s[SETTINGS_MODE] = MODE_CAPTURE_THE_FLAG;
 
     /* A guest has no advert: the rules are those the host sent, the title is the list's. */
     client.room.host = 6;
@@ -1058,6 +1064,7 @@ static void test_results(void) {
     results.winning_team = -1;
     results.winning_slot = 0;
     rac4_front_live(&state);
+    CHECK(state.match.teams == 10);
     CHECK(strcmp(state.result_title, "Ann wins") == 0 && state.results[0].team == -1);
     CHECK(state.result_heads[3] != NULL && state.result_heads[4] == NULL);
     /* Without teams a player still has his colour and skin, for his picture. */

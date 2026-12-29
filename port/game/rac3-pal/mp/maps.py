@@ -314,7 +314,10 @@ def all_places(source: Path) -> tuple[dict[tuple[int, str], dict[int, str]], dic
 # func_L39_00673A80 (a gadget equip by id) is level 39's C, s32 (void *, s32); the keyboard's weapon
 # keys call its map copies (host/mp_fixes.c). func_L39_0056DF80 (the follow camera's stick read)
 # writes its two values through its pointers and returns nothing; its copies are wrapped there.
+# func_L39_0066C7D8 looks up a team's name: void C that ends in text_get, whose result its callers
+# read. Its copies are wrapped for the extra team colours (host/mp_live_scores.c).
 ROW_SIGNATURES = {
+    "func_L39_0066C7D8": "int (int)",
     "func_00385398": "void (int, float, float)",
     # These seven rows now have C in the boot program. Its old assembly
     # declarations also supplied the prototypes for all 14 map copies.

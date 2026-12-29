@@ -273,7 +273,10 @@ void mp_ping_draw(
         if (!game->plain_marks && seat->session && seat->session == m->session
             && (unsigned)seat->team < MPUI_TEAMS) {
             const float offset = (x < w / 2 ? 17 : -17) * hud.scale;
-            const unsigned ink = (mpui_team_ink(seat->team) & 0xFFFFFFu) | ((unsigned)alpha << 24);
+            /* Games can share a badge shape while using different team colours. */
+            const unsigned colour =
+                game->team ? (unsigned)game->team(seat->team) : mpui_team_ink(seat->team);
+            const unsigned ink = (colour & 0xFFFFFFu) | ((unsigned)alpha << 24);
             openrac_mp_badge(
                 mpui_team_badge(seat->team),
                 camera->corner_x + x + offset,

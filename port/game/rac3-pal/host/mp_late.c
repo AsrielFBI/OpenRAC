@@ -25,8 +25,7 @@
 /* The match's modes (seen in game code: mp_match_update). */
 enum {
     RULES_SIEGE = 0,
-    RULES_CTF = 1,
-    RULES_DEATHMATCH = 2
+    RULES_CTF = 1
 };
 
 /* The network block (seen in game code: net_handle_join_request). */
@@ -49,8 +48,6 @@ enum {
 /* The join request behind its class and channel (seen in game code: net_handle_join_request). */
 #define REQUEST_COUNT 2u
 #define REQUEST_TEAMS (2u + 0x28u)
-
-#define TEAMS 8
 
 /* ---- Limits ---- */
 
@@ -171,29 +168,41 @@ static int team_score(int team) {
     return score;
 }
 
-/* Returns the team a newcomer who asked for `wanted` plays in: the one with fewer players, then the
- * one that is behind, then the wanted one. */
-static int pick_team(int wanted) {
+/* Returns the smallest active team, or -1 if the console cannot load the match. */
+static int pick_team(int wanted, int wide_teams) {
     const gaddr gs = settings();
-    int players[TEAMS] = {0};
+    const int mode = GREF(int32_t, gs + SETTINGS_MODE);
+    const int limit = rac3_team_count(mode, room.capacity);
+    const int team_play = mode == kRac3Deathmatch && GREF(uint8_t, gs + SETTINGS_TEAM_PLAY);
+    int players[kRac3MaxTeams] = {0};
     int teams = 0;
 
     /* Count the players of each team. */
     for (int slot = 0; slot < GAME_CLIENTS; slot++) {
+        /* A free seat can still contain its previous colour. */
+        if (*slot_value(SETTINGS_CLIENT, slot) < 0) {
+            continue;
+        }
+
         const int team = *slot_value(SETTINGS_TEAM, slot);
 
-        /* A team with a player in it is one that plays. */
-        if (*slot_value(SETTINGS_CLIENT, slot) >= 0 && team >= 0 && team < TEAMS) {
+        /* Older clients reject the whole match if any player has an extra colour. */
+        if (team_play && !wide_teams && team >= kRac3DiscTeams) {
+            return -1;
+        }
+
+        /* Individual players can have slot numbers past the last team. */
+        if ((unsigned)team < (unsigned)limit) {
             teams += players[team]++ == 0;
         }
     }
 
     /* A deathmatch has the teams its players chose, the other modes and a lone team two. */
-    const int fixed = GREF(int32_t, gs + SETTINGS_MODE) != RULES_DEATHMATCH || teams < 2;
+    const int fixed = mode != kRac3Deathmatch || teams < 2;
     int best = -1;
 
     /* Compare the teams that are in the match. */
-    for (int team = 0; team < TEAMS; team++) {
+    for (int team = 0; team < limit; team++) {
         /* A mode with two teams has no others, and in Deathmatch an empty team is none to join. */
         if (fixed ? team > 1 : players[team] == 0) {
             continue;
@@ -234,10 +243,16 @@ int mp_late_begin(uint8_t* message, size_t length, int client) {
         return 0;
     }
 
-    const int team = pick_team(message[REQUEST_TEAMS]);
+    const member* peer = mp_net_room_member_at(client);
+    const int team = pick_team(message[REQUEST_TEAMS], peer && peer->wide_teams);
+
+    /* Never renumber a running team to admit a newcomer. */
+    if (team < 0) {
+        return 0;
+    }
 
     /* All players of one console join the same team. */
-    for (int seat = 0; seat < seats && team >= 0; seat++) {
+    for (int seat = 0; seat < seats; seat++) {
         put16(message + REQUEST_TEAMS + 2 * seat, (int16_t)team);
     }
 

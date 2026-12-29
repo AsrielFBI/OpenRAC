@@ -22,24 +22,24 @@ struct ListRow;
 
 // The gold and amber names are Up Your Arsenal's; each game puts its own colours in their places.
 struct Colours {
-    Colour gold;       // The menus' text.
-    Colour bright;     // The selected row's.
-    Colour muted;      // Secondary text and counts.
-    Colour disabled;   // What cannot be chosen now.
-    Colour ally;       // Friends, your own name, "ready".
-    Colour danger;     // A failed ping, an error's sign.
-    Colour whisper;    // Private messages.
-    Colour warning;    // A middling ping, a warning notice.
-    Colour shadow;     // Under every text, as the game prints it.
-    Colour line;       // Panels' edges, the lines between rows.
-    Colour line_hot;   // The frame's lit traces.
-    Colour panel;      // The frame's plates and the main panel.
-    Colour popup;      // A popup: the amber over black.
-    Colour field;      // A text field, a slider's track.
-    Colour scrim;      // Over the screen under a popup.
-    Colour bar;        // The bar behind the selected row.
-    Colour bar_hover;  // Behind the row under the pointer.
-    Colour teams[10];  // In the game's order.
+    Colour gold;                        // The menus' text.
+    Colour bright;                      // The selected row's.
+    Colour muted;                       // Secondary text and counts.
+    Colour disabled;                    // What cannot be chosen now.
+    Colour ally;                        // Friends, your own name, "ready".
+    Colour danger;                      // A failed ping, an error's sign.
+    Colour whisper;                     // Private messages.
+    Colour warning;                     // A middling ping, a warning notice.
+    Colour shadow;                      // Under every text, as the game prints it.
+    Colour line;                        // Panels' edges, the lines between rows.
+    Colour line_hot;                    // The frame's lit traces.
+    Colour panel;                       // The frame's plates and the main panel.
+    Colour popup;                       // A popup: the amber over black.
+    Colour field;                       // A text field, a slider's track.
+    Colour scrim;                       // Over the screen under a popup.
+    Colour bar;                         // The bar behind the selected row.
+    Colour bar_hover;                   // Behind the row under the pointer.
+    Colour teams[OPENRAC_FRONT_TEAMS];  // In the game's order.
 };
 
 // The colours in use (theme.h names them).

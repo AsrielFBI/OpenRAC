@@ -544,7 +544,7 @@ static int lookup(int id) {
 }
 
 static int colour(int team) {
-    CHECK(team == 2);
+    CHECK(team == 1 || team == 2);
     return 0x8066CCFF;
 }
 
@@ -734,7 +734,7 @@ static void chat_test(void) {
     openrac_online.session = 10;
 
     for (int i = 0; i < 16; ++i) {
-        GREF(int, rac3_mp_wide_player(i) + 0x2548) = 2;
+        GREF(int, rac3_mp_wide_player(i) + 0x2548) = 1;
         strcpy(G(rac3_mp_wide_settings(0, i)), "Tester");
     }
 
@@ -846,7 +846,13 @@ static void chat_test(void) {
 
 /* Use the game's page layout, but with a known palette and one visible direction. */
 static int test_ink(int team) {
-    CHECK((unsigned)team < 8);
+    CHECK((unsigned)team < (unsigned)map_colours());
+
+    /* Distinct synthetic tints for the extra teams, separate from the disc's palette. */
+    if (team >= kRac3DiscTeams) {
+        return (int)(0x80FFFF00u + (unsigned)team);
+    }
+
     return (int)mpui_team_ink(team);
 }
 
@@ -877,9 +883,12 @@ static void team_marks_test(void) {
     memset(&openrac_online.hud, 0, sizeof openrac_online.hud);
     openrac_online.hud.visible = 1;
 
-    for (int team = 0; team < 8; ++team) {
-        const uint32_t ink = mpui_team_ink(team);
-        const int before_count = badges[MPUI_TEAM + team];
+    board_slots = PING_SLOTS;
+
+    /* Badges past the eighth occupy a separate row after the accent glyphs. */
+    for (int team = 0; team < kRac3MaxTeams; ++team) {
+        const uint32_t ink = (uint32_t)test_ink(team);
+        const int before_count = badges[mpui_team_badge(team)];
 
         GREF(int, rac3_mp_wide_player(0) + 0x2548) = team;
         GREF(uint32_t, widget + 0x38) = ink;
@@ -889,16 +898,16 @@ static void team_marks_test(void) {
         mp_hud_radar(0, &hud);
         mp_hud_name(&hud, 100, 60, 1, ink, name, 3, 1);
         mp_hud_name(&hud, 100, 60, 1, ink, GUEST_RAM_SIZE - 1, -1, 1);
-        mp_hud_name(&hud, 100, 60, 1, mpui_team_ink((team + 1) % 8), name, -1, 1);
-        CHECK(badges[MPUI_TEAM + team] == before_count);
+        mp_hud_name(&hud, 100, 60, 1, (uint32_t)test_ink((team + 1) % kRac3MaxTeams), name, -1, 1);
+        CHECK(badges[mpui_team_badge(team)] == before_count);
         mp_hud_radar(1, &hud);
-        CHECK(badges[MPUI_TEAM + team] == before_count + 1);
+        CHECK(badges[mpui_team_badge(team)] == before_count + 1);
         mp_hud_name(&hud, 100, 60, 1, ink, name, -1, 1);
-        CHECK(badges[MPUI_TEAM + team] == before_count + 2);
+        CHECK(badges[mpui_team_badge(team)] == before_count + 2);
         GREF(uint8_t, 0x8019D) = 0;
         mp_hud_radar(1, &hud);
         mp_hud_name(&hud, 100, 60, 1, ink, name, 6, 1);
-        CHECK(badges[MPUI_TEAM + team] == before_count + 2);
+        CHECK(badges[mpui_team_badge(team)] == before_count + 2);
         GREF(uint8_t, 0x8019D) = 1;
     }
 
@@ -918,6 +927,50 @@ static void team_marks_test(void) {
     mp_hud_name(&hud, 100, 60, 1, ink, copy, -1, 1);
     CHECK(badges[MPUI_TEAM + 2] == before_count + 2);
     board_slots = 1;
+}
+
+/* Checks that a page of eight can include the last team and that all 24 slots appear once. */
+static void test_twelve_team_board(void) {
+    const gaddr settings = 0x80000;
+    const int team_count = PING_SLOTS / 2;
+    int seen[PING_SLOTS] = {0};
+
+    GREF(gaddr, SCORE_SETTINGS) = settings;
+    GREF(int, settings + 0x180) = kRac3Deathmatch;
+    GREF(uint8_t, settings + 0x19D) = 1;
+    board_slots = PING_SLOTS;
+
+    /* The test score reader gives each player their slot number in kills. */
+    for (int i = 0; i < board_slots; ++i) {
+        GREF(int, rac3_mp_wide_player(i) + 0x2548) = i % team_count;
+    }
+
+    /* The clock advances one page every four seconds. */
+    for (int page = 0; page < PING_SLOTS / MPUI_PAGE_SIZE; ++page) {
+        MpBoard board = {0};
+
+        clock_ms = 4000 * page;
+        CHECK(mp_score_read(0, &board));
+        CHECK(board.pages == PING_SLOTS / MPUI_PAGE_SIZE);
+        CHECK(board.rows.player_count == MPUI_PAGE_SIZE);
+
+        /* Check the full total even when a page starts on a different team. */
+        for (int group = 0; group < board.rows.group_count; ++group) {
+            const mpui_score row = board.rows.groups[group];
+
+            CHECK(row.score == row.team + row.team + team_count);
+        }
+
+        /* A repeated player would displace someone from the last page. */
+        for (int i = 0; i < board.rows.player_count; ++i) {
+            const int slot = board.rows.players[i].slot;
+
+            CHECK(!seen[slot]);
+            seen[slot] = 1;
+        }
+    }
+
+    board_slots = 0;
 }
 
 int main(void) {
@@ -944,6 +997,7 @@ int main(void) {
     split_test();
     hud_test(camera);
     chat_test();
+    test_twelve_team_board();
     team_marks_test();
 
     return 0;

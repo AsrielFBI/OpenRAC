@@ -3664,6 +3664,35 @@ void click_setting(Session& session, Device device, std::string_view word) {
     CHECK(false);
 }
 
+// Checks that the third row sends the same team numbers that the room offers.
+void test_wide_team_picker() {
+    // An eight-seat room, the first extra colour and the full set of twelve.
+    for (const int teams : {8, 9, 12}) {
+        Session session;
+        auto& state = session.world.state;
+
+        state.stage = OPENRAC_FRONT_STAGE_ROOM;
+        state.match.teams = teams;
+        state.match.most = teams;
+        put(state.match.team_names[8], "Ivory");
+        put(state.match.team_names[11], "Lilac");
+        settle(session);
+        session.front.show(Popup::PICKER);
+        settle(session);
+        CHECK(session.canvas.shows("Ivory") == (teams >= 9));
+        CHECK(session.canvas.shows("Lilac") == (teams == 12));
+
+        // The last cell belongs to the first local player.
+        if (teams > 8) {
+            click_setting(session, Device::KEYBOARD, state.match.team_names[teams - 1]);
+            const auto command = session.find(OPENRAC_FRONT_DO_TEAM);
+
+            CHECK(command.kind == OPENRAC_FRONT_DO_TEAM);
+            CHECK(command.id == 0 && command.value == teams - 1);
+        }
+    }
+}
+
 // Both pointing devices can enter, operate each editor, change tabs and go back without a pad.
 void test_settings_pointer() {
     for (const Device device : {Device::KEYBOARD, Device::TOUCH}) {
@@ -3777,6 +3806,7 @@ void test_all() {
 }
 
 int main() {
+    test_wide_team_picker();
     test_results_have_one_size();
     test_results_keep_their_rows_on_touch();
     test_loading_roster();

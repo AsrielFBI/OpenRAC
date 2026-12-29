@@ -182,6 +182,17 @@ enum rac4_mp_mode {
     MP_MODES = 5
 };
 
+/* Returns the colours offered when teams are on (seen in game code: mp_lobby_menu_team_limit). */
+static inline int mp_team_limit(int mode) {
+    /* Conquest has two sides. */
+    if (mode == MODE_CONQUEST) {
+        return 2;
+    }
+
+    /* Four flag stands, otherwise one colour per disc slot (seen in game code: net_pick_team). */
+    return mode == MODE_CAPTURE_THE_FLAG ? 4 : MP_DISC_SLOTS;
+}
+
 /* The rows of slots 10 to 23 in RELAY_WIDE_SETTINGS, a column at a time: names, clans, skins, teams,
  * clients, states, both ranks, accounts. A column
  * begins at the rows before it times its place in a row. Free rows have the client 0xFF. */

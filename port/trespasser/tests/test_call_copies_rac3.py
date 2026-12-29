@@ -294,6 +294,22 @@ class FrontEndNamesInLevels(unittest.TestCase):
         self.assertEqual(tail_callee(program, caller).symbol, "func_L01_0043C710")
         self.assertEqual(inherit_results(program), [])
 
+    def test_a_wrapped_function_passes_a_result_on_only_when_its_row_declares_one(self):
+        # rac3's func_L39_0066C7D8 looks up a team's name: void C that ends in text_get, wrapped by the port.
+        def of(name: str, result: str, tail: str | None = None) -> Function:
+            return Function(name, Signature(ctype.Base(result), []), "src/lookup.c", tail=tail)
+
+        for declared, changed in ((set(), []), ({"lookup"}, ["lookup"])):
+            with self.subTest(declared=declared):
+                program = Program()
+                program.wrap_host = {"lookup"}
+                program.wrap_results = declared
+
+                for f in (of("lookup", "void", "text_get"), of("text_get", "int")):
+                    program.functions[f.symbol] = f
+
+                self.assertEqual(inherit_results(program), changed)
+
     def test_a_closing_call_is_never_the_levels_own_function_at_that_number(self):
         # NTSC-U: func_L01_004AD960 closes with frontbin's func_003C9888, whose copy in the level is void.
         # Level 1 has a function of its own at 0x003C9888, which returns a number.

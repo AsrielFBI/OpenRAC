@@ -140,8 +140,9 @@ static int talk_character(int slot, float position[3]) {
     return 1;
 }
 
-static const mp_talk_game talk_game = {
-    .teams = 8,
+/* The game thread sets the map's colour limit before reading a roster. */
+static mp_talk_game talk_game = {
+    .teams = kRac3DiscTeams,
     .version = NET_VERSION,
     .target = OPENRAC_CARD_TARGET,
     .official = OPENRAC_CARD_OFFICIAL,
@@ -214,6 +215,8 @@ void mp_chat_request(const uint8_t* req, size_t size) {
 }
 
 void mp_chat_receive(int packet, reader body) {
+    /* The HUD passes the roster's team to the active map's colour table. */
+    talk_game.teams = rac3_team_count(kRac3Deathmatch, room.capacity);
     mp_talk_use(&talk_game);
     mp_talk_receive(packet, body);
 }

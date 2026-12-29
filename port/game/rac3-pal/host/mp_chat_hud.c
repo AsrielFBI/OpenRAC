@@ -7,9 +7,13 @@
 #include <math.h>
 #include <rac3_version.h>
 
+#include "../../common/lib/mp_text.h"
 #include "mp_hud_panel.h"
 #include "mp_ping.h"
 #include "mp_score_hud.h"
+#include "mp_teams.h"
+#include "mp_wide.h"
+#include "mpui/words.h"
 #include "openrac/guest.h"
 #include "split_view.h"
 #include "ui_adapter.h"
@@ -70,6 +74,11 @@ static float feed_above(const mp_hud_view* v) {
     return y;
 }
 
+/* Prints the same short colour names on all pages of a wide board. */
+static void score_team_name(char* out, unsigned size, int team) {
+    mp_text_game(out, size, openrac_say(rac3_team_key(team)));
+}
+
 static const mp_hud_game hud_parts = {
     .view = measure_view,
     .normal = MP_PANEL_NORMAL,
@@ -95,5 +104,12 @@ static const mp_hud_game hud_parts = {
 
 void mp_chat_view(int local, const MpHud* hud) {
     const MpHud drawn = mp_hud_calls(hud);
-    mp_match_hud_draw(local, &drawn, &hud_parts);
+    mp_hud_game parts = hud_parts;
+
+    /* The small board keeps its original numbered headings. */
+    if (rac3_mp_wide_slots() > kRac3DiscTeams) {
+        parts.team_name = score_team_name;
+    }
+
+    mp_match_hud_draw(local, &drawn, &parts);
 }

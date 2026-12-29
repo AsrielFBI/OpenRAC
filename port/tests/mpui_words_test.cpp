@@ -121,6 +121,30 @@ void test_the_languages() {
     CHECK(openrac_say("Players") == std::string_view("Players"));
 }
 
+// Checks the four extra team names in the order shown by the picker.
+void test_team_names() {
+    constexpr std::array<std::string_view, 4> kKeys{"Ivory", "Ice", "Mint", "Lilac"};
+    constexpr std::array<std::array<std::string_view, 4>, 5> kLabels{{
+        kKeys,
+        {"Ivoire", "Glace", "Menthe", "Lilas"},
+        {"Marfil", "Hielo", "Menta", "Lila"},
+        {"Elfenbein", "Eis", "Minze", "Flieder"},
+        {"Avorio", "Ghiaccio", "Menta", "Lilla"},
+    }};
+
+    // The language numbers run from English through Italian.
+    for (int language = kEnglish; language <= kItalian; ++language) {
+        openrac_say_in(language);
+        const auto& labels = kLabels[static_cast<std::size_t>(language - kEnglish)];
+
+        // Each name must fit the front end's 16-byte field including the terminator.
+        for (std::size_t i = 0; i < kKeys.size(); ++i) {
+            CHECK(openrac_say(kKeys[i].data()) == labels[i]);
+            CHECK(labels[i].size() < 16);
+        }
+    }
+}
+
 // Values stand where the language wants them, and a text too long never ends in half a letter.
 void test_values() {
     std::array<char, 64> out{};
@@ -216,6 +240,7 @@ void test_capitals() {
 int main() {
     test_the_table_is_complete();
     test_the_languages();
+    test_team_names();
     test_values();
     test_possessives();
     test_possessive_values();

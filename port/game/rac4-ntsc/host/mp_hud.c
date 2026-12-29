@@ -391,7 +391,8 @@ static int read_scores(int local, MpBoard* board) {
 
         const int team = GREF(int32_t, hero + 0x2F14u);
 
-        if (board->teams && (team < 0 || team >= MPUI_TEAMS)) {
+        /* Only teams with a colour on this disc can score. */
+        if (board->teams && (unsigned)team >= MP_CHAT_TEAMS) {
             continue;
         }
 

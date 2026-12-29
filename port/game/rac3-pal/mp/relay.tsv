@@ -55,3 +55,4 @@ kind	class	channel	variant	bytes	publisher	condition
 8	-	-	replay	0	member	empty
 9	-	-	kinds	0	member	empty
 9	-	-	controls	1	host	value 1
+9	-	-	teams	1	member	value 2 and width > 8

@@ -643,6 +643,76 @@ static void check_staging_strings(void) {
     CHECK(GREF(int32_t, rac3_mp_wide_settings(0x80, 8)) == 74);
 }
 
+/* Checks that the disc picker is unchanged and each extra colour needs a seat. */
+static void test_team_choices(void) {
+    CHECK(rac3_team_count(kRac3Deathmatch, 4) == WIDE_GAME);
+    CHECK(rac3_team_count(kRac3Deathmatch, WIDE_GAME) == WIDE_GAME);
+    CHECK(rac3_next_team(WIDE_GAME - 1, WIDE_GAME) == 0);
+
+    /* Every wide capacity can select the ninth colour and wrap at its own limit. */
+    for (int seats = WIDE_GAME + 1; seats <= WIDE_MAX; ++seats) {
+        const int count = rac3_team_count(kRac3Deathmatch, seats);
+
+        CHECK(count == (seats < 12 ? seats : 12));
+        CHECK(rac3_team_count(0, seats) == 2 && rac3_team_count(1, seats) == 2);
+        CHECK(rac3_next_team(WIDE_GAME - 1, count) == WIDE_GAME);
+        CHECK(rac3_next_team(count - 1, count) == 0);
+    }
+}
+
+/* Checks the team records and the winner for two players per colour across three pages. */
+static void test_twelve_teams(void) {
+    const gaddr record_label = openrac_guest_static(16);
+    const int teams = WIDE_MAX / 2;
+    const int last = teams - 1;
+    const gaddr flag = GREF(gaddr, GS_POINTER) + SETTINGS_TEAM_PLAY;
+
+    GREF(uint8_t, flag) = 1;
+
+    /* Use the heroes set up by check_teams. The disc fills the first eight scores itself. */
+    for (int i = 0; i < WIDE_MAX; ++i) {
+        const int team = i % teams;
+
+        const gaddr score =
+            rac3_mp_wide_address(wide_base(WIDE_MODE_SCORE) + 4u * i, WIDE_MODE_SCORE);
+        const gaddr suicide =
+            rac3_mp_wide_address(wide_base(WIDE_MODE_SUICIDES) + 2u * i, WIDE_MODE_SUICIDES);
+
+        GREF(int, rac3_mp_wide_player(i) + PLAYER_TEAM) = team;
+        GREF(int16_t, rac3_mp_wide_settings(SETTINGS_TEAM, i)) = (int16_t)team;
+        GREF(uint32_t, score) = (unsigned)team;
+        GREF(int16_t, suicide) = 0;
+        GREF(uint32_t, rac3_mp_wide_results(RES_SCORE, i)) = (unsigned)team;
+        GREF(int16_t, rac3_mp_wide_results(RES_SUICIDES, i)) = 0;
+    }
+
+    rac3_mp_wide_end_results(1, NULL);
+    CHECK(GREF(int, RESULTS + RES_WINNER) == last);
+    CHECK(GREF(int, rac3_mp_wide_results(RES_TEAM, WIDE_MAX - 1)) == last);
+
+    /* Members are kept in settings order on both sides of the disc boundary. */
+    for (int team = 0; team < teams; ++team) {
+        const gaddr record = RESULTS + RES_TEAMS + team * RES_TEAM_BYTES;
+
+        CHECK(GREF(int, team_address(record + RES_TEAM_COUNT, WIDE_TEAM_STATS)) == 2);
+        CHECK(GREF(int, team_address(record, WIDE_TEAM_IDS)) == team);
+        CHECK(GREF(int, team_address(record + sizeof(int), WIDE_TEAM_IDS)) == team + teams);
+    }
+
+    /* A tie with the next colour goes to the team with fewer deaths. */
+    GREF(int16_t, rac3_mp_wide_results(RES_SUICIDES, last)) = 2;
+    CHECK(wide_winner(1) == -1);
+    GREF(uint16_t, rac3_mp_wide_results(RES_SCORE, last) + 2) = 1;
+    CHECK(wide_winner(1) == last - 1);
+
+    /* A high team winner keeps its label. An individual winner uses the slot's name. */
+    GREF(int, RESULTS + RES_IN_TEAMS) = 1;
+    CHECK(rac3_mp_wide_address(record_label, WIDE_WINNER_NAME) == record_label);
+    GREF(int, RESULTS + RES_IN_TEAMS) = 0;
+    CHECK(rac3_mp_wide_address(record_label, WIDE_WINNER_NAME) == rac3_mp_wide_results(0, last));
+    GREF(uint8_t, flag) = 0;
+}
+
 /* A ninth member aliases rating A in the game's layout, and FFA team
  * 15 lies beyond the native results. Verify both through the lobby sites. */
 static void check_teams(void) {
@@ -654,13 +724,23 @@ static void check_teams(void) {
         const gaddr player = openrac_guest_static(0x2550);
 
         GREF(gaddr, rac3_mp_wide_address(heroes + 4 * i, WIDE_MAP_PLAYERS)) = player;
-        GREF(int, player + PLAYER_TEAM) = i < 9 ? 0 : i;
         GREF(int16_t, rac3_mp_wide_settings(SETTINGS_CLIENT, i)) = i;
         GREF(float, rac3_mp_wide_settings(SETTINGS_VALUE_A, i)) = 10 + i;
         GREF(float, rac3_mp_wide_settings(SETTINGS_VALUE_B, i)) = 20 + i;
     }
 
-    GREF(int, RESULTS + RES_GAME_TYPE) = 2;
+    GREF(int, RESULTS + RES_GAME_TYPE) = kRac3Deathmatch;
+
+    /* Only the full room has two complete rows of twelve. */
+    if (wide_slots == WIDE_MAX) {
+        test_twelve_teams();
+    }
+
+    /* Nine players on one side exercise the extended member list. */
+    for (int i = 0; i < wide_slots; ++i) {
+        GREF(int, rac3_mp_wide_player(i) + PLAYER_TEAM) = i < 9 ? 0 : i;
+    }
+
     GREF(int, RESULTS + RES_TEAMS + 8 * RES_TEAM_BYTES) = 19;
     GREF(uint32_t, rac3_mp_wide_address(wide_base(WIDE_MODE_SCORE) + 60, WIDE_MODE_SCORE)) = 30000;
     GREF(int16_t, rac3_mp_wide_address(wide_base(WIDE_MODE_SUICIDES) + 30, WIDE_MODE_SUICIDES)) = 0;
@@ -674,6 +754,7 @@ static void check_teams(void) {
     CHECK(GREF(float, rac3_mp_wide_address(record + 96, WIDE_TEAM_B)) == 28);
     CHECK(GREF(int, rac3_mp_wide_address(last, WIDE_TEAM_IDS)) == 15);
     CHECK(GREF(int, rac3_mp_wide_address(last + 0x8C, WIDE_TEAM_STATS)) == 1);
+
     overlay = 39;
     rac3_mp_wide_program_reset(overlay);
     CHECK(GREF(int, rac3_mp_wide_address(last, WIDE_TEAM_IDS)) == 15);
@@ -1048,8 +1129,9 @@ static void test_team_colors(void) {
         CHECK(GREF(uint32_t, markers + sizeof(uint32_t) * i) == packed);
 
         /* A small change to one channel would still look like the same color. */
-        for (int j = WIDE_GAME; j < i; ++j) {
-            const uint8_t* other = G(rgb + CHANNELS * j);
+        for (int j = 0; j < i; ++j) {
+            /* The test filled the first eight triples with a byte counter. */
+            const uint8_t* other = j < WIDE_GAME ? kTeamColors[j] : G(rgb + CHANNELS * j);
             const int r = c[0] - other[0];
             const int g = c[1] - other[1];
             const int b = c[2] - other[2];
@@ -1281,6 +1363,7 @@ int main(int argc, char** argv) {
     check_voice();
     check_end();
     check_staging_strings();
+    test_team_choices();
     check_teams();
     check_winner();
     check_damage();

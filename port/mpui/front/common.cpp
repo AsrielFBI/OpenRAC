@@ -210,7 +210,7 @@ void draw_team(Front& front, Point centre, int team, float size) {
     };
 
     // The shapes of badges.h: the first four teams each have one, the next four repeat them with a
-    // dark middle, and the last two have a cross and a triangle on its point.
+    // dark middle. The extra teams use a cross, a downward triangle, two bars and an X.
     if (team == 8) {
         paint.fill({centre.x - r * 0.38f, centre.y - r, r * 0.76f, r * 2.0f}, colour);
         paint.fill({centre.x - r, centre.y - r * 0.38f, r * 2.0f, r * 0.76f}, colour);
@@ -220,6 +220,25 @@ void draw_team(Front& front, Point centre, int team, float size) {
         const std::array<Point, 3> point{at(-1.1f, -0.85f), at(1.1f, -0.85f), at(0.0f, 1.1f)};
         paint.shape(point, colour);
         paint.line(point, 0.6f, colour, true);
+        return;
+    }
+
+    // Two vertical bars leave a gap visible on small badges.
+    if (team == 10) {
+        for (const float x : {-0.9f, 0.3f}) {
+            paint.fill({centre.x + x * r, centre.y - r, r * 0.6f, r * 2.0f}, colour);
+        }
+
+        return;
+    }
+
+    // Cross the diagonals for the last team.
+    if (team == 11) {
+        const std::array<Point, 2> down{at(-0.8f, -0.8f), at(0.8f, 0.8f)};
+        const std::array<Point, 2> up{at(-0.8f, 0.8f), at(0.8f, -0.8f)};
+
+        paint.line(down, r * 0.6f, colour, false);
+        paint.line(up, r * 0.6f, colour, false);
         return;
     }
 
@@ -257,7 +276,18 @@ void draw_team(Front& front, Point centre, int team, float size) {
 
 std::string_view team_name(const openrac_front_state& state, int team) {
     static constexpr std::array<const char*, OPENRAC_FRONT_TEAMS> kNames{
-        "Blue", "Red", "Green", "Orange", "Yellow", "Purple", "Aqua", "Pink", "Olive", "Maroon"
+        "Blue",
+        "Red",
+        "Green",
+        "Orange",
+        "Yellow",
+        "Purple",
+        "Aqua",
+        "Pink",
+        "Olive",
+        "Maroon",
+        "Mint",
+        "Lilac"
     };
 
     if (team < 0 || team >= static_cast<int>(std::size(theme::kTeams))) {

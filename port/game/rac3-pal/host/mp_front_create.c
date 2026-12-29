@@ -536,7 +536,7 @@ static void list_rules(void) {
             OPENRAC_FRONT_OPTION_TOGGLE,
             PAGE_RULES,
             0x162B,
-            openrac_say("Play in up to eight teams, or everyone alone.")
+            openrac_say("Play in teams or everyone alone.")
         );
         set_switch(option, g_new.teams, 1);
     }

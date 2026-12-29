@@ -189,6 +189,7 @@ class Program:
     vu_flush: bool = False  # hostgen.json asm.vu_flush, for VU0 inline assembly written as C (vu0asm.py)
     wrap: set = field(default_factory=set)  # translated as <name>__game, called by a host <name>
     wrap_host: set = field(default_factory=set)  # with a `wrap` row: a hook point among them is <name>__hooked
+    wrap_results: set = field(default_factory=set)  # those whose row says they return something (hostgen.json)
     hook: dict = field(default_factory=dict)  # hook points (in wrap too): symbol -> its name for mods
     aliases: dict = field(default_factory=dict)  # (unit, name) -> symbol, from labels Clang refused
     # Functions a global's initializer names (a menu page's callbacks): symbol -> {"<global> (<unit>)"}.
@@ -1500,7 +1501,10 @@ def inherit_results(program: Program) -> list[str]:
             # point (a `hook` row, in program.wrap too) is the game's C under hooks.c's <name>, which
             # returns what that C returns: rac1's folded colour tween func_L00_00237B70 passes its
             # callee's colour on to callers that read it.
-            if f.symbol in program.wrap_host or f.symbol in program.host:
+            # A `wrap` row that declares a result (rac3's team name lookup, matched `void`, which its
+            # callers read) keeps the C's: the port's C calls it for that value.
+            if f.symbol in program.host or (f.symbol in program.wrap_host
+                                            and f.symbol not in program.wrap_results):
                 continue
             g = tail_callee(program, f)
             if g is None or g is f or (g.unit is None and g.symbol not in program.host

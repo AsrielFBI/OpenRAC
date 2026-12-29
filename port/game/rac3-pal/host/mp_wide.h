@@ -13,6 +13,9 @@
 
 #define RAC3_WIDE_LIVE_SCORES 1
 
+/* Returns the packed team colour for the room and the marker table, zero for an invalid index. */
+uint32_t rac3_mp_team_ink(int team);
+
 /* Discs without the complete set of table redirects retain eight slots. */
 int rac3_mp_wide_available(void);
 /* The most players of a room: 24, or 8 on a disc without the redirects. */

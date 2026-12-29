@@ -7,6 +7,7 @@
 #include <rac3_version.h>
 
 #include "mp_hud_panel.h"
+#include "mp_teams.h"
 #include "mp_wide.h"
 #include "openrac/game_host.h"
 
@@ -53,10 +54,13 @@ int mp_score_read(int local, MpBoard* board) {
     }
 
     board->teams = GREF(uint8_t, gs + 0x19Du) != 0;
-    board->flags = GREF(int32_t, gs + 0x180u) == 1;
+    const int mode = GREF(int32_t, gs + 0x180u);
+
+    board->flags = mode == 1;
     mpui_score players[MPUI_SCORE_LIMIT];
     int count = 0;
     const int slots = rac3_mp_wide_slots();
+    const unsigned teams = (unsigned)rac3_team_count(mode, slots);
 
     for (int slot = 0; slot < slots && slot < MPUI_SCORE_LIMIT; ++slot) {
         const gaddr hero = rac3_mp_wide_player(slot);
@@ -66,7 +70,9 @@ int mp_score_read(int local, MpBoard* board) {
         }
 
         const int team = GREF(int32_t, hero + 0x2548u);
-        if (board->teams && (unsigned)team >= MPUI_PAGE_SIZE) {
+
+        /* The page size limits players drawn together, independently of the team number. */
+        if (board->teams && (unsigned)team >= teams) {
             continue;
         }
 

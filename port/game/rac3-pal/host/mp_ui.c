@@ -51,14 +51,12 @@
 #define PROFILE_UNLOCKS 0x50u
 
 /* The staging screen: its START, whether that may be pressed, what kind of game it is (2 a clan's)
- * and whether it has teams (func_L39_006C38E0); and the settings' mode. */
+ * and whether it has teams (func_L39_006C38E0). */
 #define STAGING_START_WIDGET 4
 #define STAGING_START_ENABLED 0x2A8u
 #define STAGING_KIND 0x2CCu
 #define STAGING_TEAMS 0x2E5u
 #define KIND_CLAN 2
-#define SETTINGS_MODE 0x180u
-#define MODE_SIEGE 2
 
 /* The level of the first map. */
 #define FIRST_MAP_LEVEL 40
@@ -210,7 +208,7 @@ int rac3_mp_ui_teams(void) {
         return 0;
     }
 
-    return GREF(int32_t, GREF(gaddr, GAME_SETTINGS) + SETTINGS_MODE) == MODE_SIEGE ? 8 : 2;
+    return rac3_room_teams();
 }
 
 /* ---- The pads of two players ---- */
@@ -583,17 +581,17 @@ int mp_func_L39_00686138(gaddr mgr, gaddr pad) {
 static void follow_screen(void) {
     gaddr screen = 0;
     const int id = rac3_mp_ui_screen(&screen);
-    const int room = rac3_room_active();
+    const int in_room = rac3_room_active();
 
-    if (id == g_owner && screen == g_screen && (id != SCREEN_STAGING || room == g_room)) {
+    if (id == g_owner && screen == g_screen && (id != SCREEN_STAGING || in_room == g_room)) {
         return;
     }
 
     g_owner = id;
     g_screen = id >= 0 ? screen : 0;
-    g_room = room;
+    g_room = in_room;
 
-    if (id == SCREEN_RESULTS && room) {
+    if (id == SCREEN_RESULTS && in_room) {
         rac3_room_results_open();
     } else if (id == SCREEN_LOCAL_STAGING || (mp_ui_in_room() && openrac_online.active)) {
         /* Local play needs the letters too, for the line under the pause menu. */

@@ -9,7 +9,7 @@
 
 enum {
     MPUI_SCORE_LIMIT = 24,
-    MPUI_TEAM_LIMIT = 10,
+    MPUI_TEAM_LIMIT = 12, /* Distinct teams across all pages. */
     MPUI_PAGE_SIZE = 8,
     MPUI_PAGE_MOST = 12 /* on a game's own page */
 };

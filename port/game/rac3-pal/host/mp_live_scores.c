@@ -5,6 +5,7 @@
  * eight to a page. It replaces func_L39_005DF510 and each map's copy of it as one set. */
 #include <stdint.h>
 
+#include "../../common/lib/mp_text.h"
 #include "mp/game_protos.h"
 #include "mp_log.h"
 #include "mp_menus.h"
@@ -12,6 +13,7 @@
 #include "mp_room.h"
 #include "mp_wide.h"
 #include "mpui/scoreboard.h"
+#include "mpui/words.h"
 #include "openrac/game_host.h"
 #include "openrac/guest.h"
 #include "openrac/mp_ui.h"
@@ -49,7 +51,9 @@ static int live_scores(gaddr a, gaddr b, int (*team_name)(int)) {
     }
 
     const int teams = GREF(uint8_t, gs + 0x19Du) != 0;
-    const int ctf = GREF(int32_t, gs + 0x180u) == 1;
+    const int mode = GREF(int32_t, gs + 0x180u);
+    const int ctf = mode == 1;
+    const int limit = rac3_team_count(mode, rac3_mp_wide_slots());
     mpui_score rows[MPUI_SCORE_LIMIT];
     int count = 0;
 
@@ -62,7 +66,7 @@ static int live_scores(gaddr a, gaddr b, int (*team_name)(int)) {
 
         const int team = GREF(int32_t, hero + 0x2548u);
 
-        if (teams && (team < 0 || team >= MPUI_PAGE_SIZE)) {
+        if (teams && (team < 0 || team >= limit)) {
             if (mp_net_log()) {
                 rac3_mp_log("[info] rac3: ui drop=live-score slot=%d team=%d\n", i, team);
             }
@@ -141,8 +145,43 @@ static int live_scores(gaddr a, gaddr b, int (*team_name)(int)) {
     return visible.group_count;
 }
 
+/* Returns the disc label or a stable guest string for an extra team. Each map calls its own
+ * lookup for the victory banner as well as for the board (seen in game code: mp_team_name_get). */
+static int team_label(int team, int (*original)(int)) {
+    /* Keep the disc's own translations for its eight colours. */
+    if ((unsigned)team < kRac3DiscTeams) {
+        return original(team);
+    }
+
+    /* A hidden individual heading can name a slot beyond the last team. */
+    if ((unsigned)team >= (unsigned)rac3_team_count(kRac3Deathmatch, rac3_mp_wide_slots())) {
+        return original(0);
+    }
+
+    /* Keep all labels alive together, as the board draws them after the builder returns. */
+    enum {
+        kLabelBytes = 16
+    };
+
+    static gaddr labels;
+
+    /* The guest keeps this block across map changes. */
+    if (!labels) {
+        labels = openrac_guest_static((kRac3MaxTeams - kRac3DiscTeams) * kLabelBytes);
+    }
+
+    const gaddr name = labels + (unsigned)(team - kRac3DiscTeams) * kLabelBytes;
+
+    mp_text_game(G(name), kLabelBytes, openrac_say(rac3_team_key(team)));
+
+    return (int)name;
+}
+
 /* Each map has its own team text lookup as well as its own builder. */
 #define LIVE_BOARD(builder, label)                                                                 \
+    int label(int team) {                                                                          \
+        return team_label(team, label##__game);                                                    \
+    }                                                                                              \
     int builder(int a, int b) {                                                                    \
         return live_scores((gaddr)a, (gaddr)b, label);                                             \
     }

@@ -260,6 +260,9 @@ enum rac3_mp_channel {
     CHANNEL_TALKING_FLAG = 19,
 };
 
+/* Optional RELAY_KINDS announcement for rooms wider than eight. */
+#define RELAY_WIDE_TEAMS 2
+
 /* Layer 6: the port's PACKET_RELAY payload kinds. The relay preserves the payload
  * and can classify it for queueing. A member is named by its server session id on the wire (the relay's
  * target and the sender), and by its DME client index inside a kind's bytes (MP_ROOMS.md, 2). */
@@ -289,7 +292,8 @@ enum rac3_mp_relay_kind {
     RELAY_ROOM_REQUEST = 7,
     /* Empty request for a directed replay of the publisher's current objects. */
     RELAY_REPLAY = 8,
-    /* Capable senders advertise once on admission. Until all targets opt in, use kind 1. */
+    /* An empty announcement or byte 1 advertises typed DME. A separate byte 2 advertises
+     * the extra team colours to peers that understand them. */
     RELAY_KINDS = 9,
     /* DME send flags followed by the same bytes as RELAY_ROOM_PACKET. */
     RELAY_TYPED = 10,

@@ -189,6 +189,7 @@ static void refresh_blocks(void) {
 const openrac_mp_tab* mp_tab_services(void) {
     static openrac_mp_tab services = {
         .staging_player = staging_player,
+        .team_ink = rac3_mp_team_ink,
         .connection = connection_info,
 #ifdef OPENRAC_RAC3_MP_MATCH_H
         .invitation = invitation,
@@ -209,6 +210,7 @@ const openrac_mp_tab* mp_tab_services(void) {
         .length = mp_admin_length,
         .ip_warning = mp_admin_ip_warning,
         .moderate = moderate,
+        .teams = mp_admin_teams,
         .operator_access = operator_access,
         .reason = mp_admin_reason,
         .issuer = mp_report_issuer,

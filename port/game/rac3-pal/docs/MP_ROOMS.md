@@ -572,9 +572,16 @@ The RGB tables in all 15 programs contain the same eight triples. Their
 readers in `0053E300`, `0055E798`, `005E16D8`, `0066ACA8`, `0066C788` and
 `func_L40_00425BF0` use a full palette for FFA. `0041DC00` uses only the
 first two fixed colors. `0055D598` needs packed marker colors past the two
-in its own table. The localized team-label lookup in `0066C7D8` stays
-within eight strings even while sorting hidden FFA headings. `0066FF08`
-uses the saved name for a high FFA winner.
+in its own table. Each map wraps `mp_team_name_get` (`0066C7D8` in the
+menu). The game still looks up its eight strings. The port supplies
+Ivory, Ice, Mint and Lilac in the player's language. `0066FF08` uses the
+saved name for a high FFA winner and the colour name for a team winner.
+
+Twelve colours fill three rows of four in the picker and give a full room
+twelve pairs. The four light colours also have distinct marks on the board,
+names and radar. Compare them with the first eight on light and dark maps,
+including with colour vision filters. Armour and dots can be too small
+for a shape to help.
 
 `005E16D8` has eight directional indicators (widgets 0x30004 through
 0x3000B). Scan past holes until eight indicators are actually drawn or
@@ -771,7 +778,11 @@ The host stops asking for new tickets once the match starts. A player can displa
 The host counts human seats first, including both local players. On each staging update it
 assigns each confirmed bot in slot order to a smallest team, keeping its colour on ties.
 This covers changes of team and departures as well as new players. Humans stay where they chose,
-even if no even split is possible. Siege and CTF use two teams. Team Deathmatch has eight.
+even if no even split is possible. Siege and CTF use two teams. Team Deathmatch keeps the
+eight disc choices through eight seats. Wider rooms offer one colour per seat up to twelve
+when all seated clients support them (see `RELAY_KINDS` in MP_PROTOCOL.md). A new console
+starts on a smallest team, counting people before the movable bots. Both local players
+start together.
 Individual Deathmatch keeps one team number per player slot. The server admits players and
 relays the settings. The host owns these team choices.
 

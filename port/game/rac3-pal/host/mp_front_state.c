@@ -1312,12 +1312,24 @@ static int map_wait(void) {
     return mp_custom_all_ready() ? OPENRAC_FRONT_MAP_HERE : OPENRAC_FRONT_MAP_OTHERS;
 }
 
-/* The eight teams' names, in the order of func_L39_0066C7D8's table. */
+/* Fills the disc names (seen in game code: mp_team_name_get) and the extra colours. */
 static void fill_team_names(openrac_front_match* match) {
     static const int TEXTS[] = {0x0F1A, 0x0F1B, 0x0F1C, 0x0F1D, 0x0F20, 0x0F1F, 0x1644, 0x0F1E};
 
+    _Static_assert(kRac3MaxTeams <= OPENRAC_FRONT_TEAMS, "team names fit the picker");
+
+    /* Keep the disc's translations for its own colours. */
     for (int team = 0; team < COUNT(TEXTS); team++) {
         rac3_front_text(match->team_names[team], sizeof match->team_names[team], TEXTS[team]);
+    }
+
+    /* The results screen can outlive the room and its settings. */
+    for (int team = COUNT(TEXTS); team < kRac3MaxTeams; ++team) {
+        rac3_front_copy(
+            match->team_names[team],
+            sizeof match->team_names[team],
+            openrac_say(rac3_team_key(team))
+        );
     }
 }
 

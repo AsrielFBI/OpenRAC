@@ -635,6 +635,17 @@ def wrapped_by_host(config_dir: Path, cfg: dict) -> set[str]:
             if len(row) >= 4 and row[3] == "wrap"}
 
 
+def wrap_results(config_dir: Path, cfg: dict) -> set[str]:
+    """hostgen.json "wrap_results": the functions whose `wrap` row gives a signature with a result (its
+    sixth column), which their C passes on from the call it ends in (inherit_results)."""
+    table = cfg.get("libraries")
+    if not table or not cfg.get("wrap_results"):
+        return set()
+    return {row[0] for row in tables.read_tsv(config_dir / table, strip=True, required=True)
+            if len(row) > 5 and row[3] == "wrap" and row[5]
+            and ctype.parse(row[5]).ret != ctype.Base("void")}
+
+
 def hooked(config_dir: Path, cfg: dict) -> dict[str, str]:
     """The hook points mods may take (docs/port/MODS.md): libraries.tsv rows with port = hook,
     symbol -> the hook point's name (the third column), the same for every disc of a game. Several
@@ -2753,6 +2764,7 @@ def configure_program(program: Program, args: argparse.Namespace, cfg: dict, sou
     program.host = set(cfg.get("host_functions", [])) | set(host_rows)
     program.wrap = wrapped(args.game.parent, cfg)
     program.wrap_host = wrapped_by_host(args.game.parent, cfg)
+    program.wrap_results = wrap_results(args.game.parent, cfg)
     program.hook = hooked(args.game.parent, cfg)
     # The executable's data that level programs carry at other addresses (guest.h, per-level
     # relocation): [low, high), or none.
