@@ -118,6 +118,10 @@
   "PICTURE_TOP": {
    "value": "0",
    "why": "the lines the 416-line picture sits below the top of the 2D screen (NTSC: none)"
+  },
+  "SHOWN_ROWS": {
+   "value": "448",
+   "why": "v2.00 as v1.01: SetPalMode sets a shown buffer of 0x1C0 rows on NTSC"
   }
  },
  "hand_names": {

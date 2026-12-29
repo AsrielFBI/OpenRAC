@@ -63,6 +63,7 @@ enum {
     OPENRAC_STRIP_NO_IMAGE = 0, /* it is not in the game's memory */
     OPENRAC_STRIP_IMAGE = 1,    /* the image filled in */
     OPENRAC_STRIP_PICTURE = 2,  /* the picture drawn so far, the coordinates a place in it */
+    OPENRAC_STRIP_KEPT = 3,     /* a frame kept before (quads alone: openrac_game_quad::picture) */
 };
 
 /* Finds the image of the game's texture word `texture`. */

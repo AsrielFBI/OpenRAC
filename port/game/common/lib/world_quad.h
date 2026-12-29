@@ -31,7 +31,7 @@ typedef struct openrac_world_quad {
 void openrac_world_quad_read(openrac_world_quad* quad, gaddr record, gaddr matrix);
 
 /* Hands `quad` to the window. `found`: what an openrac_strip_image found for its texture word in
- * quad->quad.image. */
+ * quad->quad.image, or OPENRAC_STRIP_KEPT for the kept frame quad->quad.picture. */
 void openrac_world_quad_draw(openrac_world_quad* quad, int found);
 
 #ifdef __cplusplus

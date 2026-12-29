@@ -1484,6 +1484,10 @@ int openrac_game_mobys_drawn(gaddr first, int count);
 #define OPENRAC_QUAD_FOG 4u
 /* The quad follows its `attachment` by position alone: it is not turned with it. */
 #define OPENRAC_QUAD_ATTACHED_PLACE 8u
+/* It samples port picture `picture`, a frame kept by openrac_frame_snapshot, as the last 2D layer
+ * drawn left it: ST 0, 0 is the top left of the game's picture and 1, 1 its bottom right. A picture
+ * that was never kept draws nothing. */
+#define OPENRAC_QUAD_PICTURE 16u
 
 /* A quad the game draws in the world (lib/world_quad.h): its corners in world space (x, y, z, w),
  * the strip 0 1 2, 1 2 3; RGBA bytes and texture coordinates (parts of the image across and down)
@@ -1515,6 +1519,7 @@ typedef struct openrac_game_quad {
     uint32_t owner;
     float fog[4];
     uint32_t fog_colour;
+    uint32_t picture; /* The port picture's id, with OPENRAC_QUAD_PICTURE. */
 } openrac_game_quad;
 
 /* Draws `quad` with the frame's other world quads, in call order. Its image is read now and kept

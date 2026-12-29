@@ -120,6 +120,9 @@ struct EffectQuad {
     // its coordinates the place in the game's picture (Up Your Arsenal's refraction rings;
     // EffectRenderer, frame_copy_st), as EffectStrip::frame_copy does.
     bool frame_copy = false;
+    // The frame the 2D layer kept by this id (openrac_frame_snapshot) that the quad samples, its
+    // coordinates as a frame copy's; 0 for none. Nothing is drawn while there is no such frame.
+    std::uint32_t kept_picture = 0;
     // A sky sprite (a star or glow of the sky): drawn among the sky's shells, by the sky's own
     // effect part (EffectPart::Sky), not with the world's effects.
     bool sky = false;

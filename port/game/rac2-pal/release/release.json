@@ -135,6 +135,10 @@
   "PICTURE_TOP": {
    "value": "16",
    "why": "the lines the 416-line picture sits below the top of the 2D screen (PAL: 448 lines)"
+  },
+  "SHOWN_ROWS": {
+   "value": "512",
+   "why": "SetPalMode sets a shown buffer of 0x200 rows on PAL"
   }
  },
  "hand_names": {

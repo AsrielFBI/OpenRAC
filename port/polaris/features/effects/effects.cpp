@@ -62,6 +62,17 @@ unsigned EffectRenderer::panel_texture(const EffectQuad& quad) {
     return 0;
 }
 
+namespace {
+
+// The texture of the frame the 2D path kept as `id`, 0 when there is none.
+unsigned kept_texture(std::uint32_t id) {
+    const auto found = std::ranges::find(g_kept_pictures, id, &KeptPicture::id);
+
+    return found != g_kept_pictures.end() ? found->texture : 0;
+}
+
+}  // namespace
+
 std::vector<TextureHandle> EffectRenderer::image_textures(
     const FrameInput& input, RenderState& state
 ) {
@@ -93,6 +104,11 @@ EffectRenderer::EffectTexture EffectRenderer::quad_texture(
     // Nothing is sampled, or the snapshot the pass takes later.
     if (quad.untextured || quad.frame_copy) {
         return {};
+    }
+
+    // A frame the 2D path kept.
+    if (quad.kept_picture != 0) {
+        return {.drawn = kept_texture(quad.kept_picture)};
     }
 
     // A texture the window keeps.
@@ -1081,8 +1097,8 @@ void EffectRenderer::append_quads(
         for (std::size_t k = 0; k < 4; ++k) {
             std::array<float, 2> st{q.st[k][0], q.st[k][1]};
 
-            // A frame copy and a panel are read at places of their own.
-            if (q.frame_copy) {
+            // A copy of the frame and a panel are read at places of their own.
+            if (q.frame_copy || q.kept_picture != 0) {
                 st = frame_copy_st(q.st[k][0], q.st[k][1], state.target.picture_scale_x);
             } else if (quad_textures[i].drawn != 0) {
                 st = offscreen_target_st(q.texture, q.st[k][0], q.st[k][1]);

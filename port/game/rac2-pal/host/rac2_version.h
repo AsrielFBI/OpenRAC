@@ -187,6 +187,7 @@
 #define RAC2_K_PLANET_INFO_COUNT_WIDGET 0x470 /* v1.01 0x410; func_0033ED88 as func_00340D78: 1 instructions */
 #define RAC2_K_PLANET_INFO_TEXT_POINTER 0x40 /* v1.01 0x40; func_00336A38 as func_00338730: 1 instructions */
 #define RAC2_K_SEEKER_SPAWN_ARGS 0x4 /* v1.01 0x4; by hand: PAL's effect_spawn_owned_moby (func_PAL_L00_003ADC68, versionmap near, 572 bytes as v1.01's) takes v1.01's four arguments and stores the 5 at pvars +0x78 itself */
+#define RAC2_K_SHOWN_ROWS 0x200 /* v1.01 0x1C0; by hand: SetPalMode sets a shown buffer of 0x200 rows on PAL */
 #define RAC2_K_TEXT_CAMERA_ROW 0xBA9 /* v1.01 0x2D98; func_0033C468 as func_0033E338: 1 instructions */
 #define RAC2_K_TEXT_CAMERA_TITLE 0xBA9 /* v1.01 0x2D98; func_0033C468 as func_0033E338: 1 instructions */
 #define RAC2_K_TEXT_LEFT_RIGHT 0xBF2 /* v1.01 0x2DE1; func_0033C738 as func_0033E608: 1 instructions */

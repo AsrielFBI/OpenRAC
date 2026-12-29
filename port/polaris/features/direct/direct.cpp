@@ -278,6 +278,7 @@ void DirectRenderer::release() {
     }
 
     m_pictures.clear();
+    g_kept_pictures.clear();
     m_previous.clear();
     m_snapshot_retry = {};
     m_screen_effects.release();
@@ -940,6 +941,16 @@ void DirectRenderer::publish_offscreen() {
     // The world's quads sample each panel by its place in the game's texture memory.
     for (const UiPainter::Panel& panel : m_painter->take_sampled_panels()) {
         g_offscreen_textures.push_back({panel.block, offscreen(panel.id).colour_texture()});
+    }
+
+    g_kept_pictures.clear();
+
+    // They sample a kept frame by its id; one there was no memory for has no texture.
+    for (const auto& [id, picture] : m_pictures) {
+        // It was kept.
+        if (picture.id() != 0) {
+            g_kept_pictures.push_back({id, picture.id()});
+        }
     }
 }
 

@@ -187,6 +187,7 @@
 #define RAC2_K_PLANET_INFO_COUNT_WIDGET 0x470 /* v1.01 0x410; by hand: func_US2_0033FDD8 draws its first text widget at self+0x470; the changed one-row body does not align with all three v1.01 rows. */
 #define RAC2_K_PLANET_INFO_TEXT_POINTER 0x40 /* v1.01 0x40; func_00336A38 as func_00337860: 1 instructions */
 #define RAC2_K_SEEKER_SPAWN_ARGS 0x5 /* v1.01 0x4; by hand: v2.00's effect_spawn_owned_moby (func_US2_L00_003AB8F8, src/us2/levels/shared/effects/effect_spawn_owned_moby.c) takes a fifth argument, the 5 v1.01 stores at pvars +0x78, which its caller passes */
+#define RAC2_K_SHOWN_ROWS 0x1C0 /* v1.01 0x1C0; by hand: v2.00 as v1.01: SetPalMode sets a shown buffer of 0x1C0 rows on NTSC */
 #define RAC2_K_TEXT_CAMERA_ROW 0x2C2E /* v1.01 0x2D98; func_0033C468 as func_0033D4B0: 1 instructions */
 #define RAC2_K_TEXT_CAMERA_TITLE 0x2C2E /* v1.01 0x2D98; func_0033C468 as func_0033D4B0: 1 instructions */
 #define RAC2_K_TEXT_LEFT_RIGHT 0x2C77 /* v1.01 0x2DE1; func_0033C738 as func_0033D780: 1 instructions */

@@ -88,7 +88,14 @@ void openrac_world_quad_draw(openrac_world_quad* quad, int found) {
     out->flags &= OPENRAC_QUAD_ATTACHED_PLACE;
     out->flags |= found == OPENRAC_STRIP_IMAGE     ? OPENRAC_QUAD_IMAGE
                   : found == OPENRAC_STRIP_PICTURE ? OPENRAC_QUAD_FRAME_COPY
+                  : found == OPENRAC_STRIP_KEPT    ? OPENRAC_QUAD_PICTURE
                                                    : 0u;
+
+    /* A frame has no other side to go on at past its edge. */
+    if (found == OPENRAC_STRIP_KEPT) {
+        out->material.flags &= ~(OPENRAC_MATERIAL_REPEAT_S | OPENRAC_MATERIAL_REPEAT_T);
+    }
+
     out->flags |= quad->fogged && openrac_strip_state_fog_now(out->fog, &out->fog_colour)
                       ? OPENRAC_QUAD_FOG
                       : 0u;

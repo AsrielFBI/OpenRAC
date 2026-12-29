@@ -28,6 +28,7 @@
 
 #include "../../common/lib/ui_state.h"
 #include "game_protos.h"
+#include "last_frame.h"
 #include "openrac/frame.h"
 #include "openrac/game_host.h"
 #include "rac2.h"
@@ -372,6 +373,7 @@ void func_0027B858(void) {
     const gaddr before = GREF(gaddr, RAC2_LIST_CURSOR);
 
     openrac_rac2_ui_quads_frame();
+    rac2_last_frame_begin();
     func_0027B858__game();
     openrac_ui_state_sent(before, GREF(gaddr, RAC2_LIST_CURSOR));
 

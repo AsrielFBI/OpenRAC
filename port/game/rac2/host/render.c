@@ -16,6 +16,7 @@
 #include "draw_owner.h"
 #include "game/common/lib/world_quad.h"
 #include "game_protos.h"
+#include "last_frame.h"
 #include "openrac/frame.h"
 #include "openrac/game_host.h"
 #include "rac2.h"
@@ -417,7 +418,10 @@ static void world_quad(gaddr a0, gaddr a1) {
         q->flags |= OPENRAC_QUAD_ATTACHED_PLACE;
     }
 
-    openrac_world_quad_draw(&quad, rac2_strip_image(quad.settings.texture, &q->image));
+    /* The last frame on a panel (last_frame.c), or an image. */
+    if (!rac2_last_frame_quad(&quad)) {
+        openrac_world_quad_draw(&quad, rac2_strip_image(quad.settings.texture, &q->image));
+    }
 }
 
 /* Draws the quad record `a0` in the world, through the matrix at `a1` when it is set. */

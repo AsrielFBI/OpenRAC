@@ -36,7 +36,7 @@
  *
  * gfx_queue_first_strip_packet (func_002852D8) and gfx_queue_second_strip_packet (func_00285338)
  * copy the large buffer to the small one the display reads. The window shows the picture it drew and
- * keeps neither buffer: only what they set is taken.
+ * keeps neither buffer: only what they set is taken. One exhibit reads the shown one (last_frame.c).
  *
  * clear_large_picture (func_00284F40) clears the draw buffer to the background colour: it
  * is recorded as a clear of the whole target.
@@ -51,6 +51,7 @@
 #include "../../common/lib/ui_quad.h"
 #include "../../common/lib/ui_state.h"
 #include "game_protos.h"
+#include "last_frame.h"
 #include "openrac/frame.h"
 #include "openrac/game_host.h"
 #include "openrac/host_env.h"
@@ -83,6 +84,7 @@ void func_0027C660__game(void);
 void func_0027C660(void) {
     func_0027C660__game();
     s_paged_end = GREF(gaddr, RAC2_LIST_CURSOR);
+    rac2_last_frame_drawn();
 }
 
 /* The A+D register write the game's VU1_addGSregister appended at `at`: its value and register, or

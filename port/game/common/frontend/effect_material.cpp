@@ -170,6 +170,7 @@ void capture_quad(
     out.state = *state;
     out.untextured = (quad.material.flags & OPENRAC_MATERIAL_UNTEXTURED) != 0;
     out.frame_copy = (quad.flags & OPENRAC_QUAD_FRAME_COPY) != 0;
+    out.kept_picture = (quad.flags & OPENRAC_QUAD_PICTURE) != 0 ? quad.picture : 0;
     out.texture = quad.texture;
 
     // The fog as a strip's (display_list.cpp).

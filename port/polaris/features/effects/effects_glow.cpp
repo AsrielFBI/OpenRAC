@@ -144,8 +144,10 @@ void EffectRenderer::collect_glow(const FrameInput& input, RenderState& state) {
         for (const int k : {0, 1, 2, 1, 2, 3}) {
             std::array<float, 2> st{quad.st[k][0], quad.st[k][1]};
 
-            // A panel is read at a place of its own.
-            if (texture.drawn != 0) {
+            // A kept frame and a panel are read at places of their own.
+            if (quad.kept_picture != 0) {
+                st = frame_copy_st(st[0], st[1], state.target.picture_scale_x);
+            } else if (texture.drawn != 0) {
                 st = offscreen_target_st(quad.texture, st[0], st[1]);
             }
 
