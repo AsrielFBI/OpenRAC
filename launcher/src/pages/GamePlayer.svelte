@@ -20,8 +20,6 @@
   import JobProgress from "$components/JobProgress.svelte";
   import Menu from "$components/Menu.svelte";
   import ModsSwitch from "$components/ModsSwitch.svelte";
-  import PlayerNotice from "$components/PlayerNotice.svelte";
-  import PlayerProfile from "$components/PlayerProfile.svelte";
   import ProgressBar from "$components/ProgressBar.svelte";
   import RegionChip from "$components/RegionChip.svelte";
   import RendererChip from "$components/RendererChip.svelte";
@@ -36,9 +34,7 @@
   import { SITE_URL } from "$lib/links";
   import { gameArt, hideMissing } from "$lib/media";
   import { arrive, reduced } from "$lib/motion";
-  import { isOnlineGame } from "$lib/onlineGames";
   import {
-    hasPort,
     isBuilt,
     playerAct,
     playerState,
@@ -192,7 +188,6 @@
           </div>
         {/if}
 
-        <PlayerNotice />
         <FolderPrompt primary={false} />
         {#if app.library?.actionsError}
           <div class="panel notice">
@@ -326,18 +321,6 @@
             </ol>
           {/if}
         </section>
-
-        {#if isOnlineGame(v.game) && hasPort(v) && app.info?.platform !== "ios"}
-          <section class="panel">
-            <PlayerProfile>
-              {#if startsGame}
-                <button disabled={next.disabled} onclick={() => void playerAct(v, next, true)}>
-                  <Icon name="globe" />Play online
-                </button>
-              {/if}
-            </PlayerProfile>
-          </section>
-        {/if}
 
         {#if developer}
           <!-- A contributor's facts about this disc, as chips; the rest is in Develop. -->

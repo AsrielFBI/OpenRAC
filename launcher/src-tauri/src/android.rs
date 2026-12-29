@@ -91,16 +91,6 @@ pub fn init<R: Runtime>() -> tauri::plugin::TauriPlugin<R> {
                     .ok()?;
                 Some(reply.data)
             }));
-            let cache = handle.clone();
-            let _ = openrac_launcher_core::player::BOOT.set(Box::new(move |action, slot, data| {
-                let reply = cache
-                    .run_mobile_plugin::<VecReply>(
-                        "playerBoot",
-                        serde_json::json!({"action":action,"slot":slot,"data":data}),
-                    )
-                    .ok()?;
-                Some(reply.data)
-            }));
             app.manage(Openrac(handle));
             Ok(())
         })
@@ -714,19 +704,4 @@ pub fn game_prompt<R: Runtime>(
             reply(answer.is_ok_and(|answer| answer.yes));
         });
     })
-}
-
-/// Ask the foreground WebView for Android's keyboard without passing any text.
-#[tauri::command]
-pub async fn player_keyboard<R: Runtime>(app: AppHandle<R>) -> bool {
-    #[cfg(target_os = "android")]
-    {
-        let result: Result<serde_json::Value, _> = kotlin(&app, "playerKeyboard", ()).await;
-        result.is_ok_and(|v| v["shown"] == true)
-    }
-    #[cfg(not(target_os = "android"))]
-    {
-        let _ = app;
-        false
-    }
 }

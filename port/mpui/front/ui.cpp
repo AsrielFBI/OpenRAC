@@ -83,6 +83,14 @@ void Ui::begin(Canvas& canvas, const Input& input) {
     m_painters.clear();
     m_painters.emplace_back(canvas);
     m_painter = &m_painters.back();
+
+    // Mouse and keyboard share a prompt device. Only actual typing hides clicked keys.
+    if (editing()
+        && (input.device == Device::TOUCH || !input.typed.empty() || input.edits || input.presses
+            || input.held)) {
+        m_edit.keys = input.device != Device::KEYBOARD;
+    }
+
     m_input = input;
     ++m_frame;
     m_time += input.seconds;
@@ -153,6 +161,11 @@ Id Ui::find_hovered() {
 }
 
 void Ui::end() {
+    // A paste can contain recovery words. The editor has taken them for this frame.
+    if (!m_input.typed.empty()) {
+        wipe_text(m_input.typed);
+    }
+
     // A field that is gone is no longer being typed in. One just asked for is drawn a frame later.
     if (m_edit.id != 0 && m_edit.seen + 1 < m_frame) {
         stop_editing();
@@ -211,6 +224,11 @@ void Ui::end_layer() {
             return entry.id == id && entry.enabled;
         });
     };
+
+    // Tab leaves the editor before moving to the next enabled control in either direction.
+    if (m_reading && editing() && (m_presses & (PRESS_NEXT | PRESS_PREVIOUS)) != 0) {
+        stop_editing();
+    }
 
     if (m_reading && !editing()) {
         navigate(layer, m_presses);
@@ -472,7 +490,12 @@ std::uint32_t Ui::take_sounds() {
 // ---- Commands and options ----
 
 bool Ui::command(const Area& area, std::string_view label, bool enabled, Colour colour) {
-    const Item it = item(make_id(label), area, enabled);
+    return command(area, make_id(label), label, enabled, colour);
+}
+
+bool Ui::command(const Area& area, Id id, std::string_view label, bool enabled, Colour colour) {
+    const Item it = item(id, area, enabled);
+
     m_painter->text(
         area.inset(theme::kPad + look().row_mark * 0.5f, 0.0f),
         label,
@@ -498,7 +521,12 @@ bool Ui::action(const Area& area, std::string_view label, bool enabled, Colour c
 }
 
 bool Ui::button(const Area& area, std::string_view label, bool enabled) {
-    const Item it = item(make_id(label), area, enabled);
+    return button(area, make_id(label), label, enabled);
+}
+
+bool Ui::button(const Area& area, Id id, std::string_view label, bool enabled) {
+    const Item it = item(id, area, enabled);
+
     m_painter->text(
         area.inset(theme::kPad, 0.0f),
         label,
@@ -1170,14 +1198,16 @@ void Ui::list_select(std::string_view name, int index) {
 // ---- Text ----
 
 void Ui::edit(std::string_view name) {
-    m_edit = {};
+    stop_editing();
     m_edit.id = make_id(name);
-    m_edit.keys = m_input.device == Device::PLAYSTATION || m_input.device == Device::XBOX;
+    m_edit.keys = m_input.device != Device::KEYBOARD;
     m_edit.caret = m_edit.anchor = std::string::npos;
     m_edit.seen = m_frame;
 }
 
 void Ui::stop_editing() {
+    wipe_text(m_edit.shown);
+    wipe_text(m_edit.pending);
     m_edit = {};
 }
 
@@ -1209,8 +1239,14 @@ bool Ui::text_field(
 
     // Choosing the field starts typing, and so does typing while it is selected.
     if (it.chosen || (it.focused && !editing() && !m_input.typed.empty())) {
+        // Keep the caret when the player clicks into the selected field again.
         if (!was_editing) {
             edit(name);
+        }
+
+        // A mouse can use the game's keys without a physical keyboard.
+        if (it.chosen && m_input.pointer_released) {
+            m_edit.keys = true;
         }
     }
 

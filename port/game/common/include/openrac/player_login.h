@@ -58,6 +58,9 @@ int openrac_player_result(const uint8_t* data, size_t size);
  * a refusal or an unavailable launcher. A success may have an empty payload. */
 int openrac_player_social(const char* command, char* answer, size_t capacity);
 
+/* Whether the launcher has a profile to log in with. Without one the player is a guest. */
+int openrac_player_signed(void);
+
 /* Asks the launcher for consent to close the previous game on this server. */
 void openrac_player_conflict(void);
 

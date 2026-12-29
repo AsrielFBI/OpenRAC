@@ -2,10 +2,10 @@
 //! process connects through a Unix socket under the app's private config folder.
 
 use super::account::now;
-use super::Device;
+use super::Desk;
 use crate::online::OnlineGame;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, Weak};
+use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 type Prompt = Box<dyn Fn(String, Box<dyn FnOnce(bool) + Send>) + Send>;
@@ -14,31 +14,26 @@ pub const SIGNER_ENV: &str = "OPENRAC_SIGNER";
 pub const REQUEST: &str = "openrac-sign ";
 
 pub struct GameSigner {
-    device: Weak<Device>,
+    desk: Arc<Desk>,
     game: OnlineGame,
-    pub(super) vault: std::path::PathBuf,
-    social: Arc<crate::social::Shared>,
+    // A slow key store may finish after this game has chosen guest play.
+    guest: bool,
     install: String,
-    replace: bool,
     last_game: Option<String>,
     prompt: Option<Prompt>,
-    visibility: Option<Arc<dyn Fn(bool) + Send + Sync>>,
     busy: Arc<AtomicBool>,
     approved: Arc<Mutex<Option<(String, Instant)>>>,
 }
 
 impl GameSigner {
-    pub(super) fn new(device: Weak<Device>, install: &str, replace: bool, social: Arc<crate::social::Shared>) -> Self {
+    pub fn new(desk: Arc<Desk>, install: &str) -> Self {
         Self {
-            device,
+            desk,
             game: OnlineGame::default(),
-            vault: Default::default(),
-            social,
+            guest: false,
             install: install.to_owned(),
-            replace,
             last_game: None,
             prompt: None,
-            visibility: None,
             busy: Arc::default(),
             approved: Arc::default(),
         }
@@ -56,45 +51,25 @@ impl GameSigner {
         self
     }
 
-    /// Apply the same presence preference to chat integrations after an in-game change.
-    pub fn with_visibility(mut self, apply: impl Fn(bool) + Send + Sync + 'static) -> Self {
-        self.visibility = Some(Arc::new(apply));
-        self
-    }
-
     /// A timed-out social request can still be at the hub when the game needs a login proof.
     /// Only social replies carry tickets. Keep one remote request in flight and sign locally.
     pub(crate) fn dispatch(&mut self, line: &str, reply: impl FnOnce(String) + Send + 'static) {
         let Some((ticket, command)) = social_request(line) else {
             return reply(self.answer(line));
         };
-        if crate::social::local(command) {
+        if self.guest || command.starts_with("account ") || crate::social::local(command) {
             return reply(self.answer(line));
         }
         if self.busy.swap(true, Ordering::AcqRel) {
             return reply(format!("social {ticket} refused"));
         }
-        let answer = self.social_reply(ticket, command);
+        let answer = self.desk.social(command, self.game);
         let busy = self.busy.clone();
         std::thread::spawn(move || {
-            let response = answer();
+            let response = answer.and_then(|run| run()).unwrap_or_else(|| "refused".into());
             busy.store(false, Ordering::Release);
-            reply(response);
+            reply(format!("social {ticket} {response}"));
         });
-    }
-
-    fn social_reply(&self, ticket: u32, command: &str) -> impl FnOnce() -> String + Send + 'static {
-        let (device, social, game) = (self.device.clone(), self.social.clone(), self.game);
-        let (visibility, command) = (self.visibility.clone(), command.to_owned());
-        move || {
-            let response = social.game(&device, &command, game).unwrap_or_else(|| "refused".into());
-            if command.starts_with("change2 visible ") && device.strong_count() != 0 {
-                if let Some(update) = visibility {
-                    update(social.visible() && response.starts_with("ok "));
-                }
-            }
-            format!("social {ticket} {response}")
-        }
     }
 
     pub fn answer(&mut self, line: &str) -> String {
@@ -105,15 +80,35 @@ impl GameSigner {
         let (role, challenge) = line.strip_prefix(REQUEST)?.split_once(' ')?;
         if role == "SOCIAL" {
             let (ticket, command) = social_request(line)?;
-            return Some(self.social_reply(ticket, command)());
+            if command == "account guest" {
+                self.guest = true;
+                return Some(format!("social {ticket} ok"));
+            }
+            if self.guest {
+                return None;
+            }
+            // A late response on the shared pipe cannot answer the next
+            // request, including an unrelated login challenge.
+            let response = match command.strip_prefix("account ") {
+                Some(command) => self.desk.account(command)?,
+                None => {
+                    let run = self.desk.social(command, self.game)?;
+                    run()?
+                }
+            };
+            return Some(format!("social {ticket} {response}"));
         }
-        let device = self.device.upgrade()?;
+        let Some(device) = self.desk.device().filter(|_| !self.guest) else {
+            // Without a profile the game signs in as a guest by itself.
+            return matches!(role, "GAME" | "HUB").then(|| "guest".into());
+        };
         // Only a fixed-size cosmetic record can cross this pipe. The device never exports the key.
         // Only Up Your Arsenal has one.
-        if role == "CAREER" && self.game == OnlineGame::Rac3 && !self.vault.as_os_str().is_empty() {
-            let reply = device.career(&self.vault, challenge).ok()?;
+        if role == "CAREER" && self.game == OnlineGame::Rac3 {
+            let vault = self.desk.file();
+            let reply = device.career(&vault, challenge).ok()?;
             if reply == "saved" {
-                std::fs::write(device.career_path(&self.vault).with_extension("pending"), []).ok()?;
+                std::fs::write(device.career_path(&vault).with_extension("pending"), []).ok()?;
             }
             return Some(reply);
         }
@@ -132,13 +127,12 @@ impl GameSigner {
         }
         let peer = challenge.split(':').nth(2)?;
         let mut approved = self.approved.lock().ok()?;
-        let replace = role == "GAME"
-            && (self.replace || approved.as_ref().is_some_and(|(key, at)| key == peer && at.elapsed().as_secs() < 60));
+        let replace =
+            role == "GAME" && approved.as_ref().is_some_and(|(key, at)| key == peer && at.elapsed().as_secs() < 60);
         let proof = device.answer(role, challenge, &self.install, replace, now()).ok()?;
         if role == "GAME" {
             self.last_game = Some(peer.to_owned());
             if replace {
-                self.replace = false;
                 *approved = None;
             }
         }
@@ -159,7 +153,7 @@ impl GameSigner {
         let path = socket.to_string_lossy().into_owned();
         let generation = GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
         std::thread::spawn(move || {
-            while self.device.strong_count() != 0 && GENERATION.load(Ordering::SeqCst) == generation {
+            while GENERATION.load(Ordering::SeqCst) == generation {
                 match listener.accept() {
                     Ok((mut stream, _)) => {
                         let timeout = Some(Duration::from_secs(2));
@@ -192,4 +186,109 @@ fn social_request(line: &str) -> Option<(u32, &str)> {
         return None;
     }
     Some((ticket.parse().ok()?, command))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::{public, random, signed, Device};
+    use super::*;
+    use ed25519_dalek::SigningKey;
+
+    fn login(server: &SigningKey) -> String {
+        let nonce = hex::encode(random::<32>().unwrap());
+        let body = format!("openrac-challenge-v1:GAME:{}:{nonce}:{}", public(server), now());
+        format!("openrac-sign GAME {body}:{}", signed(server, &body))
+    }
+
+    fn signer(device: Option<Device>) -> GameSigner {
+        GameSigner::new(Desk::with_device(device, std::path::Path::new("")), &"11".repeat(16))
+    }
+
+    #[test]
+    fn another_game_is_closed_only_after_a_yes_for_that_server_and_once() {
+        let device = Device::new("aa".repeat(32)).unwrap();
+        let mut signer = signer(Some(device)).with_prompt(|_, answer| answer(true));
+        let [one, other] = [3, 4].map(|byte| SigningKey::from_bytes(&[byte; 32]));
+        let conflict = "openrac-sign CONFLICT GAME";
+        assert_eq!(signer.answer(conflict), "refused");
+        assert_eq!(signer.answer(&login(&one)).split(':').nth(3), Some("0"));
+        assert_eq!(signer.answer(conflict), "asked");
+        assert_eq!(signer.answer(&login(&other)).split(':').nth(3), Some("0"));
+        assert_eq!(signer.answer(&login(&one)).split(':').nth(3), Some("1"));
+        assert_eq!(signer.answer(&login(&one)).split(':').nth(3), Some("0"));
+        let mut signer = signer.with_prompt(|_, answer| answer(false));
+        assert_eq!(signer.answer(conflict), "asked");
+        assert_eq!(signer.answer(&login(&one)).split(':').nth(3), Some("0"));
+    }
+
+    #[test]
+    fn guest_play_keeps_a_late_profile_out_of_this_game() {
+        let mut game = signer(Some(Device::new("aa".repeat(32)).unwrap()));
+        assert_eq!(game.answer("openrac-sign SOCIAL 1 account guest"), "social 1 ok");
+        assert_eq!(game.answer(&login(&SigningKey::from_bytes(&[3; 32]))), "guest");
+        assert_eq!(game.answer("openrac-sign SOCIAL 2 account delete"), "refused");
+        assert!(game.desk.device().is_some());
+    }
+
+    #[test]
+    fn a_guest_signs_in_without_a_key_and_still_reaches_the_account() {
+        let mut signer = signer(None);
+        assert_eq!(signer.answer(&login(&SigningKey::from_bytes(&[3; 32]))), "guest");
+        assert_eq!(signer.answer("openrac-sign CAREER read"), "refused");
+        assert_eq!(signer.answer("openrac-sign SOCIAL 1 social2 0 0"), "refused");
+        assert_eq!(signer.answer("openrac-sign SOCIAL 7 account state"), "social 7 ok ready 0 0 ok 0 0 0 0 0 0");
+        for bad in
+            ["x".repeat(1201), "account create 00".into(), "account adopt 41 ff".into(), "account state\n".into()]
+        {
+            assert_eq!(signer.answer(&format!("openrac-sign SOCIAL 8 {bad}")), "refused");
+            assert!(signer.answer("openrac-sign SOCIAL 9 account state").starts_with("social 9 ok "));
+        }
+        for refused in ["code", "become 41", "create 41 41 41", "create zz", "create 0a"] {
+            assert_eq!(signer.answer(&format!("openrac-sign SOCIAL 8 account {refused}")), "refused", "{refused}");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn only_the_game_reads_the_pipe_reply() {
+        use crate::actions::Plan;
+        use crate::jobs::{Event, Jobs};
+        use std::sync::mpsc;
+        use std::time::Duration;
+
+        let device = Device::new("ab".repeat(32)).unwrap();
+        let script = format!(
+            r#"test "$OPENRAC_SIGNER" = pipe || exit 1
+            echo 'openrac-sign SOCIAL 1 account adopt 41 00' >&2
+            read -r response || exit 4
+            test "$response" = refused || exit 5
+            echo '{}' >&2
+            read -r proof || exit 2
+            case "$proof" in '{}:{}:'*) exit 0 ;; *) exit 3 ;; esac"#,
+            login(&SigningKey::from_bytes(&[6; 32])),
+            device.root,
+            device.id()
+        );
+        let plan = Plan {
+            title: "game".into(),
+            program: "/bin/sh".into(),
+            args: vec!["-c".into(), script],
+            cwd: std::env::temp_dir(),
+            detached: false,
+            env: vec![],
+            output: None,
+        };
+        let (tx, rx) = mpsc::channel();
+        let jobs = Jobs::default();
+        let running = jobs
+            .start_with_signer(&plan, None, Some(signer(Some(device))), move |event| {
+                let _ = tx.send(event);
+            })
+            .unwrap();
+        // No challenge, signature or key should have appeared in a job log.
+        if !matches!(rx.recv_timeout(Duration::from_secs(5)), Ok(Event::Exit { code: Some(0), .. })) {
+            let _ = jobs.cancel(running.id);
+            panic!("the login pipe failed or leaked a log line");
+        }
+    }
 }

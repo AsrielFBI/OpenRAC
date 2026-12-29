@@ -1,6 +1,5 @@
-//! The launcher is the only social writer. WebView actions and the inherited game
-//! pipe share a versioned roster. Neither interface offers raw signing or raw TLS.
-mod backup;
+//! The launcher is the only social writer. The game reads and changes a versioned roster over its
+//! inherited pipe, which offers neither raw signing nor raw TLS.
 mod bridge;
 mod details;
 mod friends;
@@ -24,13 +23,9 @@ use friends::{Person, PublicClan, Roster};
 use homes::Local;
 use profile::INVALID;
 
-pub(crate) use backup::recover;
+pub(crate) use homes::keep_lists;
 pub(crate) use relocation::features;
 pub(crate) use shared::{local, Shared};
-
-pub(crate) fn account_id(hub: &Hub<'_>, root: &str) -> Result<u32> {
-    Ok(lookup(hub, root)?.id)
-}
 
 impl Request {
     pub fn poll() -> Self {
@@ -40,20 +35,24 @@ impl Request {
     }
 }
 
-pub(crate) fn authority(hub: &Hub<'_>, root: &str) -> Result<String> {
-    Ok(lookup(hub, root)?.hub)
-}
-
-pub(crate) fn forget_local(file: &Path, device: &str) {
+pub(crate) fn forget_local(file: &Path, device: &str) -> Result<()> {
     let prefix = format!("player.social-{device}-");
-    if let Some(dir) = file.parent().and_then(|p| p.read_dir().ok()) {
-        for entry in dir.flatten() {
-            if entry.file_name().to_string_lossy().strip_prefix(prefix.as_str()).is_some_and(|id| key_bytes(id).is_ok())
-            {
-                let _ = std::fs::remove_file(entry.path());
-            }
+    let dir = match file.parent().ok_or("failed")?.read_dir() {
+        Ok(dir) => dir,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(_) => return Err("failed".into()),
+    };
+    let mut result = Ok(());
+    for entry in dir {
+        let Ok(entry) = entry else {
+            result = Err("failed".into());
+            continue;
+        };
+        if entry.file_name().to_string_lossy().strip_prefix(prefix.as_str()).is_some_and(|id| key_bytes(id).is_ok()) {
+            result = result.and(crate::player::remove_file(entry.path()));
         }
     }
+    result
 }
 
 #[derive(Default, Deserialize)]
@@ -88,17 +87,12 @@ pub struct View {
     pub recovered: u64,
     backup: bool,
     locked: bool,
-    homes: Vec<String>,
     favourites: Vec<String>,
     recent: Vec<String>,
     players: Vec<history::Played>,
     voices: Vec<history::Voice>,
     devices: Vec<String>,
     indexer: String,
-    moved: bool,
-    locations: std::collections::BTreeMap<String, String>,
-    carried: Vec<String>,
-    output: String,
     roster: Roster,
 }
 
@@ -115,8 +109,6 @@ struct Info {
     id: u32,
     version: u64,
     revision: u64,
-    policy: u64,
-    candidate: String,
     ready: u64,
     blocked: u64,
     recovered: u64,
@@ -266,9 +258,6 @@ impl Session {
     /// `done` tells whether the hub took the change, which must not be sent twice.
     fn attempt(&mut self, hub: &Hub<'_>, d: &Device, file: &Path, req: &Request, done: &mut bool) -> Result<View> {
         let address = self.address.clone();
-        let moved =
-            if req.action == "move" { relocation::transfer(hub, d, file, &address, req)? } else { String::new() };
-        *done |= req.action == "move";
         let info = lookup(hub, &d.root)?;
         let path = homes::path(file, d, &info.hub);
         let mut local = Local::load(&path, d)?;
@@ -306,13 +295,6 @@ impl Session {
         } else if local.profile > 0 {
             return Err(INVALID.into());
         }
-        if action == "profile" {
-            homes = profile::endpoints(&req.value)?;
-            if homes.first() != Some(&address) {
-                return Err("Keep your account hub as the first home.".into());
-            }
-            publish = true;
-        }
         if publish {
             let value = format!("{};{}", hex::encode(&info.name), homes.join(","));
             roster = write(hub, d, "profile", roster.revision + 1, &value)?;
@@ -320,24 +302,11 @@ impl Session {
         }
 
         let mut locked = false;
-        let mut output = moved;
-        if action == "import" {
-            local.import(req.value.trim())?;
-        }
-        if action == "clear" {
-            roster = write(hub, d, "clear", roster.revision + 1, "")?;
-            *done = true;
-            local.reset(roster.blob)?;
-            self.names.clear();
-            history::clear(file, d, &mut local.lists, info.now)?;
-        } else if roster.blob > local.blob || action == "import" && roster.blob != 0 {
+        if roster.blob > local.blob {
             let blob = homes::fetch(hub, d, &info, &homes, &roster)?;
             let cleared = blob.is_clear();
             if let Err(error) = local.restore(&d.root, blob, roster.blob) {
-                if matches!(
-                    action,
-                    "import" | "export" | "favourite" | "recent" | "forget" | "forgetRecent" | "voice" | "forgetPlayer"
-                ) {
+                if matches!(action, "favourite" | "recent" | "forget" | "forgetRecent" | "voice" | "forgetPlayer") {
                     return Err(error);
                 }
                 locked = true;
@@ -347,10 +316,8 @@ impl Session {
             }
         }
         let previous = local.lists.clone();
-        let mut has_backup = !info.backup.is_empty();
         match action {
-            "refresh" | "poll" | "profile" | "clear" | "import" | "move" | "discover" | "announce" => {}
-            "choose" => self.follow(crate::multiplayer::normalize(&req.value)?, None, OnlineGame::find(&req.extra)),
+            "refresh" | "poll" => {}
             // A friend's game invitation. One without a room code leads to the server's lobby.
             "open" => {
                 let note = roster
@@ -365,37 +332,9 @@ impl Session {
                 }
                 self.follow(crate::multiplayer::normalize(&address)?, code, game);
             }
-            "export" => output = local.export(),
-            "approve" => {
-                output = backup::approve(hub, d, req.value.trim())?;
-                *done = true;
-            }
-            "indexer" => {
-                if req.value.trim().is_empty() {
-                    local.indexer.clear();
-                } else {
-                    let address = crate::multiplayer::normalize(&req.value)?;
-                    indexer::check(&address, d)?;
-                    local.indexer = address;
-                }
-            }
-            "replay" => {
-                let target = if local.indexer.is_empty() { &address } else { &local.indexer };
-                output = indexer::replay(target, d)?;
-            }
             "voice" => local.lists.set_voice(&req.value, &req.extra)?,
             "forgetPlayer" => local.lists.players.retain(|p| p.root != req.value),
             "favourite" | "recent" | "forget" | "forgetRecent" => local.lists.update(action, &req.value)?,
-            "backup" | "removeBackup" => {
-                let value = if action == "backup" {
-                    backup::create(&d.root, &info.name, &req.password)?
-                } else {
-                    String::new()
-                };
-                roster = write(hub, d, "backup", roster.revision + 1, &value)?;
-                *done = true;
-                has_backup = !value.is_empty();
-            }
             _ => {
                 let value = friends::payload(hub, action, &req.value, &req.extra, info.now)?;
                 roster = write(hub, d, action, roster.revision + 1, &value)?;
@@ -404,18 +343,16 @@ impl Session {
         }
         let devices = details::enrich(hub, d, &info, &mut roster, &mut local)?;
         local.origin = info.hub.clone();
-        local.homes = homes.clone();
-        let locations = relocation::discover(d, &info, &mut local, &mut roster, due, req)?;
+        local.homes = homes;
+        relocation::discover(d, &info, &mut local, &mut roster, due)?;
         let mut pending = Vec::new();
         if !locked {
-            if action != "clear" {
-                pending = history::merge(file, d, &mut local.lists, &roster, info.now, &self.names)?;
-                history::find_names(hub, &mut local.lists, &mut self.asked);
-            }
+            pending = history::merge(file, d, &mut local.lists, &roster, info.now, &self.names)?;
+            history::find_names(hub, &mut local.lists, &mut self.asked);
             local.lists.sync(&roster);
-            // Save the random key first. A lost acknowledgement can then be
+            // Save the list key first. A lost acknowledgement can then be
             // reconciled from the authenticated record on the next read.
-            if action != "clear" && local.lists != previous {
+            if local.lists != previous {
                 let ciphertext = local.encrypted(&d.root, roster.revision + 1)?;
                 let updated = std::mem::replace(&mut local.lists, previous);
                 local.save(&path, d)?;
@@ -443,9 +380,6 @@ impl Session {
             let _ = std::fs::remove_file(item);
         }
         let view = View {
-            moved: !local.route.is_empty(),
-            carried: local.sources.keys().cloned().collect(),
-            locations,
             indexer: local.indexer.clone(),
             devices,
             players: if locked { Vec::new() } else { local.lists.players.clone() },
@@ -456,17 +390,13 @@ impl Session {
             ready: info.ready,
             blocked: info.blocked,
             recovered: info.recovered,
-            homes,
-            backup: has_backup,
+            backup: !info.backup.is_empty(),
             locked,
             favourites: if locked { Vec::new() } else { local.lists.favourites.clone() },
             recent: if locked { Vec::new() } else { local.lists.recent.clone() },
-            output,
             roster,
         };
-        let mut safe = view.clone();
-        safe.output.clear();
-        self.view = Some(safe);
+        self.view = Some(view.clone());
         Ok(view)
     }
 

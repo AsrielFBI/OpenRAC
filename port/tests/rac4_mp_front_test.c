@@ -30,6 +30,7 @@
 #include "../game/rac4-ntsc/host/mp_results.h"
 #include "../game/rac4-ntsc/host/mp_wide.h"
 #include "../game/rac4-ntsc/host/save_format.h"
+#include "mp_account_worker.h"
 #include "mpui/words.h"
 #include "openrac/game_host.h"
 #include "openrac/guest.h"
@@ -291,6 +292,11 @@ int openrac_transport_secure(const openrac_transport* stream) {
 static enum openrac_hub_state hub_state = OPENRAC_HUB_READY;
 static int hub_count = 1, hub_reason, hub_wait;
 static char hub_address[262];
+/* Only the test thread plays the launcher and counts hub opens. */
+static const char* desk;
+static int opens;
+static char hub_name[32];
+static int hub_friends;
 static const char* configured;
 static openrac_hub_server hub_servers[] = {
     {.id = 1,
@@ -307,6 +313,9 @@ static openrac_hub_server hub_servers[] = {
 
 int openrac_hub_open(const char* address, const char* name, const openrac_hub_game* game) {
     CHECK(name[0] && !strcmp(game->version, MP_VERSION) && !strcmp(game->family, MP_FAMILY));
+    opens++;
+    snprintf(hub_name, sizeof hub_name, "%s", name);
+    hub_friends = profile.friend_count;
     snprintf(hub_address, sizeof hub_address, "%s", address);
     hub_state = OPENRAC_HUB_CONNECTING;
     hub_count = hub_reason = 0;
@@ -432,8 +441,21 @@ int openrac_player_result(const uint8_t* data, size_t size) {
 }
 
 int openrac_player_social(const char* command, char* answer, size_t capacity) {
-    (void)command, (void)answer, (void)capacity;
-    return 0;
+    CHECK(account_worker.working);
+
+    /* No signer outside the profile tests. */
+    if (!desk) {
+        return 0;
+    }
+
+    /* Only the state request has a payload. */
+    if (strcmp(command, "account state") == 0) {
+        snprintf(answer, capacity, "%s", desk);
+        return 1;
+    }
+
+    return !strcmp(command, "account rename 4e6f7661") || !strcmp(command, "account leave")
+           || !strcmp(command, "account delete");
 }
 
 int openrac_game_player_input(int port, char* name, int size) {
@@ -516,6 +538,11 @@ static const char* demo;
 
 /* Supplies the launcher's address and the demo's opening page without reading real settings. */
 const char* openrac_env_string(const char* name) {
+    /* Only a profile test has a launcher. */
+    if (!strcmp(name, "OPENRAC_SIGNER")) {
+        return desk ? "pipe" : NULL;
+    }
+
     /* The test checks the official default with the launcher override absent. */
     if (!strcmp(name, "OPENRAC_SERVER")) {
         return configured;
@@ -638,6 +665,10 @@ enum openrac_social_outcome openrac_social_take_outcome(void) {
 
 int openrac_social_refresh(void) {
     return 1;
+}
+
+void openrac_social_clear(void) {
+    memset(&profile, 0, sizeof profile);
 }
 
 const openrac_social_profile* openrac_social_read(void) {
@@ -1195,7 +1226,7 @@ static void test_servers(void) {
 
     give(OPENRAC_FRONT_DO_FAVOURITE, 0, 1, state.servers[0].key, "");
     rac4_front_live(&state);
-    CHECK(state.notice.id && strstr(state.notice.text, "Sign in with the launcher"));
+    CHECK(state.notice.id && strstr(state.notice.text, "Make a profile to save"));
     give(OPENRAC_FRONT_DO_ANSWER_NOTICE, (int)state.notice.id, 1, 0, "");
     CHECK(state.servers[0].players == 7 && strcmp(state.servers[0].region, "Europe") == 0);
     rac4_front_server_address(state.servers[1].key, address);
@@ -1976,7 +2007,90 @@ static void test_demo_rules(void) {
     demo = NULL;
 }
 
-/* Run the online menu tests without a game or server. */
+/* Delivers the worker's reply before the menu takes its next step. */
+static void profile_frame(void) {
+    openrac_player_pump();
+    rac4_front_tick();
+}
+
+/* Checks that a pending profile owns the screen, and Back allows another visit. */
+static void test_follow_profile(void) {
+    const int before = opens;
+
+    online = 0;
+    desk = "opening 0 0 ok 0 0 0 0 0 0";
+    rac4_front_go_online();
+    profile_frame();
+    rac4_front_live(&state);
+    CHECK(opens == before && state.account.cover && state.stage == OPENRAC_FRONT_STAGE_NONE);
+    give(OPENRAC_FRONT_DO_ACCOUNT, OPENRAC_FRONT_PROFILE_CANCEL, 0, 0, "");
+    rac4_front_tick();
+    CHECK(!online && opens == before);
+
+    desk = "empty 0 0 ok 0 0 0 0 0 0";
+    rac4_front_go_online();
+    profile_frame();
+    rac4_front_live(&state);
+    CHECK(state.account.ask && opens == before);
+    give(OPENRAC_FRONT_DO_ACCOUNT, OPENRAC_FRONT_PROFILE_PLAY, 0, 0, "");
+    rac4_front_tick();
+    rac4_front_tick();
+    CHECK(opens == before + 1);
+    give(OPENRAC_FRONT_DO_LEAVE_ONLINE, 0, 0, 0, "");
+    desk = NULL;
+}
+
+/* Checks that a completed rename leaves the old game link and opens the hub once. */
+static void test_follow_rename(void) {
+    desk = "ready 0 0 ok 53616d 30343231 1 0 0 0";
+    rac4_front_go_online();
+    profile_frame();
+    const int before = opens;
+
+    online = 1;
+    client.phase = MP_READY;
+    const openrac_front_command rename =
+        {.kind = OPENRAC_FRONT_DO_ACCOUNT, .id = OPENRAC_FRONT_PROFILE_RENAME, .name = "Nova"};
+
+    rac4_front_command(&rename);
+    desk = "ready 0 1 ok 4e6f7661 30343231 1 0 0 0";
+    profile_frame();
+    profile_frame();
+    CHECK(!online && opens == before + 1);
+    CHECK(strcmp(rac4_front_player_name(), "Nova") == 0);
+    give(OPENRAC_FRONT_DO_LEAVE_ONLINE, 0, 0, 0, "");
+    desk = NULL;
+}
+
+/* Checks the identity seen by the hub before the first refresh as a guest. */
+static void test_forget_profile(int action) {
+    desk = "ready 0 0 ok 53616d 30343231 1 0 0 0";
+    rac4_front_go_online();
+    const int before = opens;
+
+    CHECK(account_worker.reply && !online);
+    profile_frame();
+    CHECK(opens == before + 1 && !strcmp(hub_name, "Sam"));
+    online = 1;
+    client.phase = MP_READY;
+    snprintf(profile.name, sizeof profile.name, "Sam");
+    fill_key(profile.key, 'a');
+    profile.friend_count = profile.inbox_count = 1;
+    give(OPENRAC_FRONT_DO_ACCOUNT, action, 0, 0, "");
+    desk = "empty 0 1 ok 0 0 0 0 0 0";
+    profile_frame();
+    CHECK(opens == before + 1 && online);
+    profile_frame();
+    CHECK(opens == before + 2 && !online);
+    CHECK(!strcmp(hub_name, "Player") && !hub_friends);
+    CHECK(!profile.name[0] && !profile.key[0] && !profile.inbox_count);
+    rac4_front_live(&state);
+    CHECK(!state.social && !state.friend_count);
+    give(OPENRAC_FRONT_DO_LEAVE_ONLINE, 0, 0, 0, "");
+    desk = NULL;
+}
+
+/* Runs the online menu tests without a game or server. */
 int main(void) {
     openrac_guest_base = calloc(1, GUEST_RAM_SIZE + 0x1000);
     openrac_say_in(1);
@@ -2008,6 +2122,11 @@ int main(void) {
     test_standalone_address();
     test_default_hub();
     test_hub_errors();
+    test_follow_rename();
+    test_forget_profile(OPENRAC_FRONT_PROFILE_LEAVE);
+    test_forget_profile(OPENRAC_FRONT_PROFILE_DELETE);
+    /* Guest play lasts until the game exits. */
+    test_follow_profile();
     puts("rac4 online screens passed");
 
     return 0;

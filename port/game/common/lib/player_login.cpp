@@ -2,7 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Private launcher requests: login, cosmetic profiles and bounded social commands.
-// A standalone run stays a guest.
+// A standalone run stays a guest, and so does a player without a profile.
 
 #include "openrac/player_login.h"
 
@@ -399,12 +399,28 @@ extern "C" int openrac_player_social(const char* command, char* answer, size_t c
     const std::string prefix = "social " + ticket;
     const auto response =
         ask(signer, "openrac-sign SOCIAL " + ticket + std::string(text) + "\n", prefix);
+
+    // The desk acknowledges a step before it has a result.
+    if (text.starts_with("account ") && response == prefix + "ok") {
+        answer[0] = 0;
+        return 1;
+    }
+
     const std::size_t offset = prefix.size() + 3;
     if (!response.starts_with(prefix + "ok ") || response.size() - offset >= capacity) {
         return 0;
     }
     std::memcpy(answer, response.c_str() + offset, response.size() - offset + 1);
     return 1;
+}
+
+extern "C" int openrac_player_signed(void) {
+    char state[512];
+    if (!openrac_player_social("account state", state, sizeof state)) {
+        return 0;
+    }
+    const std::string_view text(state);
+    return text.starts_with("ready ") || text.starts_with("unnamed ");
 }
 
 extern "C" void openrac_player_conflict(void) {
@@ -442,21 +458,25 @@ extern "C" openrac_login_result openrac_player_answer(
     }
 
     const char* signer = openrac_env_string("OPENRAC_SIGNER");
-    const std::string value =
-        signer ? ask(signer, "openrac-sign " + role + " " + std::string(text) + "\n")
-               : guest_id(fields.substr(0, 64));
+    std::string value =
+        signer ? ask(signer, "openrac-sign " + role + " " + std::string(text) + "\n") : "guest";
+    const bool guest = value == "guest";
+
+    if (guest) {
+        value = guest_id(fields.substr(0, 64));
+    }
 
     if (value == "refused") {
         return refused(fields.substr(130, fields.size() - 259));
     }
 
     if (value.empty() || value.size() >= capacity) {
-        return failed(signer ? OPENRAC_LOGIN_FAILURE_SILENT : OPENRAC_LOGIN_FAILURE_GUEST);
+        return failed(guest ? OPENRAC_LOGIN_FAILURE_GUEST : OPENRAC_LOGIN_FAILURE_SILENT);
     }
 
     std::memcpy(answer, value.c_str(), value.size() + 1);
 
-    return signer ? OPENRAC_LOGIN_PLAYER : OPENRAC_LOGIN_GUEST;
+    return guest ? OPENRAC_LOGIN_GUEST : OPENRAC_LOGIN_PLAYER;
 }
 
 extern "C" openrac_login_failure openrac_player_failure(int64_t* ahead) {

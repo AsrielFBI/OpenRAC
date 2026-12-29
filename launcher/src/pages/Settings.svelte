@@ -12,7 +12,6 @@
   import Logo from "$components/Logo.svelte";
   import MultiplayerServer from "$components/MultiplayerServer.svelte";
   import PathField from "$components/PathField.svelte";
-  import PlayerProfile from "$components/PlayerProfile.svelte";
   import {
     api,
     type Check,
@@ -32,7 +31,7 @@
   import { SETTINGS_TEXT } from "$lib/modsText";
   import { tabIn } from "$lib/motion";
   import { nameProblem } from "$lib/multiplayerName";
-  import { serverProblem } from "$lib/multiplayerServer";
+  import { isOfficial, serverProblem } from "$lib/multiplayerServer";
   import { applyPalette, PALETTES } from "$lib/palettes";
   import { tablist } from "$lib/tabs";
   import { applyAccent } from "$lib/themes";
@@ -234,8 +233,8 @@
   );
   /** Anything typed that cannot be saved yet. */
   const formError = $derived(nameError ?? serverError);
-  /** The Multiplayer name shows only while a mod that uses it (the multiplayer mod) is on in one
-   *  of the games; hidden, it keeps its value. */
+  /** The Multiplayer name and server show only while a mod that uses them (the multiplayer mod) is
+   *  on in one of the games; hidden, they keep their values. */
   let nameUsed = $state(false);
   $effect(() => {
     const games = [
@@ -608,9 +607,9 @@
                   />
                 </div>
               {/if}
-              <!-- Where every game's online play goes; the game gets it as OPENRAC_SERVER. -->
-              {#if !isIos}
-                <PlayerProfile />
+              <!-- Where the mod's play goes; the game gets it as OPENRAC_SERVER. Another server than the
+                   official one always shows, so that the player can go back. -->
+              {#if !isIos && (nameUsed || !isOfficial(draft.multiplayerServerHost, draft.multiplayerServerPort))}
                 <MultiplayerServer
                   bind:host={draft.multiplayerServerHost}
                   bind:port={draft.multiplayerServerPort}

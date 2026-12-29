@@ -151,7 +151,7 @@ static void test_profile(const char** reply) {
     snapshot[81] = '1';
     assert(openrac_social_refresh());
     fill();
-    assert(!state.settings[id].enabled && strstr(state.settings[id].help, "Unlock"));
+    assert(!state.settings[id].enabled && strstr(state.settings[id].help, "Open your profile"));
     openrac_social_clear();
     *reply = NULL;
 }

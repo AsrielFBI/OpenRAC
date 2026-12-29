@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { untrack } from "svelte";
   import { cubicIn, cubicOut } from "svelte/easing";
   import { fade } from "svelte/transition";
 
@@ -11,14 +10,11 @@
   import LaunchScreen from "$components/LaunchScreen.svelte";
   import ModSetReview from "$components/ModSetReview.svelte";
   import ModUpdateModal from "$components/ModUpdateModal.svelte";
-  import PlayerAccount from "$components/PlayerAccount.svelte";
   import Snowfall from "$components/Snowfall.svelte";
   import Toasts from "$components/Toasts.svelte";
   import UpdateScreen from "$components/UpdateScreen.svelte";
   import WaveBackdrop from "$components/WaveBackdrop.svelte";
-  import { account, nextAccountLink } from "$lib/account.svelte";
-  import { accountWatch, recoveryNotice } from "$lib/accountWatch";
-  import { api, errorText, onAndroid } from "$lib/api";
+  import { errorText, onAndroid } from "$lib/api";
   import {
     app,
     lightRung,
@@ -28,7 +24,6 @@
     refresh,
     showLaunch,
     start,
-    toast,
     updateDiscordPresence,
   } from "$lib/app.svelte";
   import { changeSet, receive, startDeepLinks } from "$lib/deepLink.svelte";
@@ -57,26 +52,15 @@
   };
   // Wait for the current question, including a mod or update dialog, to close.
   $effect(() => {
-    if (
-      !app.config ||
-      !app.info ||
-      app.info.platform === "ios" ||
-      account.page ||
-      changeSet.link ||
-      (!account.waiting.length && !changeSet.queued)
-    )
-      return;
+    if (!app.config || !app.info || changeSet.link || !changeSet.queued) return;
 
     const openNext = () => {
       if (document.querySelector('[role="dialog"], [role="alertdialog"], dialog[open]')) return;
 
-      if (account.waiting.length) nextAccountLink();
-      else if (changeSet.queued) {
-        const link = changeSet.queued;
+      const link = changeSet.queued;
 
-        changeSet.queued = null;
-        receive(link);
-      }
+      changeSet.queued = null;
+      receive(link);
     };
     const observer = new MutationObserver(openNext);
 
@@ -86,55 +70,6 @@
     return () => {
       observer.disconnect();
     };
-  });
-  // The selected hub controls the watch. Saving an unrelated setting must not reset the timer.
-  const accountHub = $derived(
-    app.config && app.info && app.info.platform !== "ios"
-      ? `${app.config.multiplayerServerHost}:${app.config.multiplayerServerPort}`
-      : "",
-  );
-  $effect(() => {
-    if (!accountHub) return;
-    let live = true;
-
-    void api
-      .playerAccount({ action: "watch" })
-      .then((v) => {
-        if (live) account.view = v;
-      })
-      .catch(() => undefined);
-
-    return () => {
-      live = false;
-    };
-  });
-  const queued = $derived(!!account.view?.queued);
-  $effect(() => {
-    if (!accountHub) return;
-
-    return accountWatch(
-      queued,
-      (action) => api.playerAccount({ action }),
-      (v) => {
-        account.view = v;
-      },
-    );
-  });
-  const claimResult = $derived(account.view?.claimResult);
-  $effect(() => {
-    const message = claimResult;
-
-    if (message)
-      untrack(() => {
-        toast(message);
-      });
-  });
-  const recovery = $derived(recoveryNotice(account.view));
-  $effect(() => {
-    if (recovery)
-      untrack(() => {
-        toast(recovery, "error");
-      });
   });
   const modsPage = once(() => import("./pages/Mods.svelte"));
   const tasksPage = once(() => import("./pages/Tasks.svelte"));
@@ -378,7 +313,6 @@
 <ModUpdateModal />
 <ModSetReview />
 <DeepLinkInstall />
-{#if account.page}{#key account.page}<PlayerAccount page={account.page} />{/key}{/if}
 <InstallPlaceDialog />
 
 <style>

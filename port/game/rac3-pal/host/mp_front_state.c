@@ -7,6 +7,7 @@
  * server for anything; mp_front_drive.c does. */
 #include <ctype.h>
 
+#include "../../common/lib/mp_account.h"
 #include "../../common/lib/mp_rules.h"
 #include "../../common/lib/mp_text.h"
 #include "mp_admin.h"
@@ -24,6 +25,7 @@
 #include "mp_net_internal.h"
 #include "mp_rooms.h"
 #include "mp_servers.h"
+#include "mp_way_in.h"
 #include "mpui/words.h"
 #include "openrac/game_host.h"
 #include "openrac/social.h"
@@ -1957,12 +1959,25 @@ int rac3_front_live(openrac_front_state* state) {
         if (mp_rules_waiting()) {
             fill_rules(state);
         }
+        if (rac3_way_in_covers()) {
+            mp_account_fill(&state->account);
+            state->account.cover = 1;
+            rac3_front_fill_messages(state);
+        }
 
-        return state->rules.id != 0;
+        return state->rules.id != 0 || state->account.cover != 0;
     }
 
     memset(state, 0, sizeof *state);
     state->stage = stage;
+    rac3_way_in_arrived();
+
+    /* A scripted run must not open or acknowledge a saved code after login. */
+    if (!rac3_way_in_scripted()) {
+        mp_account_tick(mp_net_host_ms());
+        mp_account_fill(&state->account);
+    }
+
     fill_rules(state);
     g_profile = openrac_social_read();
 

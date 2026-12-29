@@ -345,6 +345,34 @@ typedef struct openrac_front_rules {
     const char* privacy;
 } openrac_front_rules;
 
+/* What there is of the player's profile. */
+enum {
+    OPENRAC_FRONT_ACCOUNT_NONE, /* nothing here keeps one: the game was started without the launcher */
+    OPENRAC_FRONT_ACCOUNT_OPENING,
+    OPENRAC_FRONT_ACCOUNT_EMPTY,   /* a guest */
+    OPENRAC_FRONT_ACCOUNT_LOCKED,  /* an old one, kept under a passphrase */
+    OPENRAC_FRONT_ACCOUNT_UNNAMED, /* one without a name */
+    OPENRAC_FRONT_ACCOUNT_READY
+};
+
+/* The player's profile, which the launcher keeps. It is asked for before the menus too
+ * (OPENRAC_FRONT_STAGE_NONE). */
+typedef struct openrac_front_account {
+    int cover;       /* the way into online play is under way: the game's own screen stays hidden */
+    int ask;         /* it waits for the player's choice of a profile */
+    int phase;       /* OPENRAC_FRONT_ACCOUNT_* */
+    int busy;        /* what the player asked for is being done */
+    uint32_t step;   /* grows each time that ends */
+    char result[16]; /* how it ended: "ok", or the launcher's word for what went wrong */
+    char name[33];
+    char tag[8];
+    int coded;     /* 1 for a saved code, OPENRAC_FRONT_CODE_UNSEEN until acknowledged */
+    int others;    /* devices signed in besides this one */
+    char site[64]; /* a website that asks to sign in, "" for none */
+    int network;   /* 1: from this player's network, 2: from another, 0: not known */
+    char code[24]; /* once asked for */
+} openrac_front_account;
+
 /* A message over the screen, one at a time. A new `id` is a new message. */
 typedef struct openrac_front_notice {
     uint32_t id; /* 0: none */
@@ -504,6 +532,7 @@ typedef struct openrac_front_state {
     openrac_front_match match;
     openrac_front_notice notice;
     openrac_front_rules rules;
+    openrac_front_account account;
     openrac_front_invitation invitation;
     char motd[512];
 
@@ -594,6 +623,7 @@ enum openrac_front_command_kind {
     OPENRAC_FRONT_DO_REMOVE_SERVER, /* key: a server the player added */
     OPENRAC_FRONT_DO_SHOW_RULES,    /* key: a server, whose rules to read */
     OPENRAC_FRONT_DO_ANSWER_RULES,  /* id: the rules; value 1 accepts, or tries again */
+    OPENRAC_FRONT_DO_ACCOUNT,       /* id: OPENRAC_FRONT_PROFILE_*; name, text: what was typed */
     OPENRAC_FRONT_DO_REFRESH,       /* id: the screen's list */
     OPENRAC_FRONT_DO_FILTER,    /* id: a filter, 0 to clear them all; value: a step or a toggle's */
     OPENRAC_FRONT_DO_JOIN_GAME, /* key: a game; text: its password when it has one */
@@ -638,6 +668,32 @@ enum openrac_front_command_kind {
     OPENRAC_FRONT_DO_COOP_HOST, /* open the game chosen; the room follows */
     OPENRAC_FRONT_DO_COOP_MISSION, /* id: a mission; the host's */
     OPENRAC_FRONT_DO_SERVER        /* name: the server's own action; value; text: what was typed */
+};
+
+/* The website and hub count password bytes in UTF-8. A fresh code awaits acknowledgement. */
+enum {
+    OPENRAC_FRONT_PASSWORD_BYTES = 72,
+    OPENRAC_FRONT_CODE_UNSEEN = 2
+};
+
+/* OPENRAC_FRONT_DO_ACCOUNT's ids. Those up to _DELETE are steps: openrac_front_account::step grows
+ * when one ends. */
+enum {
+    OPENRAC_FRONT_PROFILE_CREATE,  /* name */
+    OPENRAC_FRONT_PROFILE_ADOPT,   /* name, text: the password of a website account */
+    OPENRAC_FRONT_PROFILE_RESTORE, /* text: a code or recovery words */
+    OPENRAC_FRONT_PROFILE_UNLOCK,  /* text: the passphrase */
+    OPENRAC_FRONT_PROFILE_RENAME,  /* name */
+    OPENRAC_FRONT_PROFILE_WEBSITE, /* text: the code a website shows */
+    OPENRAC_FRONT_PROFILE_APPROVE, /* sign in on the website */
+    OPENRAC_FRONT_PROFILE_DECLINE,
+    OPENRAC_FRONT_PROFILE_OTHERS, /* sign the other devices out */
+    OPENRAC_FRONT_PROFILE_LEAVE,  /* take the profile off this device */
+    OPENRAC_FRONT_PROFILE_DELETE,
+    OPENRAC_FRONT_PROFILE_SHOW_CODE,
+    OPENRAC_FRONT_PROFILE_PLAY,     /* go on, with the profile or as a guest */
+    OPENRAC_FRONT_PROFILE_CANCEL,   /* not online after all */
+    OPENRAC_FRONT_PROFILE_HIDE_CODE /* the player has closed the code page */
 };
 
 /* OPENRAC_FRONT_DO_CLAN's ids. */

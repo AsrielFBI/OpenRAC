@@ -4,6 +4,8 @@
  * See mp_front_input.h. */
 #include "openrac/mp_front_input.h"
 
+#include <string.h>
+
 #include "openrac/game_host.h"
 #include "openrac/mp_ui.h"
 #include "openrac/openrac_mod.h"
@@ -199,8 +201,16 @@ static void read_text(openrac_front_input* out) {
         } else if (code >= 0xA0 && code < 0x800) {
             g_input.typed[length++] = (char)(0xC0u | code >> 6);
             g_input.typed[length++] = (char)(0x80u | (code & 0x3Fu));
-        } else if (code >= 0x800 && code < 0x10000) {
-            g_input.typed[length++] = (char)(0xE0u | code >> 12);
+        } else if (code >= 0x800 && code <= 0x10FFFF && !(code >= 0xD800 && code <= 0xDFFF)) {
+            /* UTF-8 uses four bytes above the basic plane and three below it.
+             * UTF-16 surrogates are never characters on their own. */
+            if (code >= 0x10000) {
+                g_input.typed[length++] = (char)(0xF0u | code >> 18);
+                g_input.typed[length++] = (char)(0x80u | (code >> 12 & 0x3Fu));
+            } else {
+                g_input.typed[length++] = (char)(0xE0u | code >> 12);
+            }
+
             g_input.typed[length++] = (char)(0x80u | (code >> 6 & 0x3Fu));
             g_input.typed[length++] = (char)(0x80u | (code & 0x3Fu));
         }
@@ -300,6 +310,8 @@ openrac_front_input openrac_front_read_input(
     const openrac_input* in = openrac_mp_ui_input();
     const int editing = openrac_front_editing();
 
+    /* A paste can contain recovery words. Keep them only for the frame that takes them. */
+    memset(g_input.typed, 0, sizeof g_input.typed);
     out.seconds = 1.0f / 60.0f;
     out.device = prompt_device();
     out.has_keyboard = out.device == OPENRAC_FRONT_DEVICE_KEYBOARD;

@@ -8,6 +8,7 @@
  *
  * The game's message box and keyboard still open under the front end, unseen, so that the lobby's
  * own waiting works as it always did: the front end shows their text and presses their button. */
+#include "../../common/lib/mp_account.h"
 #include "../../common/lib/mp_rules.h"
 #include "../../common/lib/mp_text.h"
 #include "mp_admin.h"
@@ -22,6 +23,7 @@
 #include "mp_net_internal.h"
 #include "mp_rooms.h"
 #include "mp_servers.h"
+#include "mp_way_in.h"
 #include "mpui/words.h"
 #include "openrac/game_host.h"
 #include "openrac/social.h"
@@ -179,6 +181,14 @@ int mp_func_L39_006872E8(gaddr mgr, gaddr text, gaddr second, int buttons, float
     } ACCEPT[] = {{BOX_YES, "YES"}, {BOX_OK, "OK"}, {BOX_RETRY, "RETRY"}},
       CANCEL[] = {{BOX_NO, "NO"}, {BOX_CANCEL, "CANCEL"}, {BOX_DISCONNECT, "DISCONNECT"}};
 
+    const int expected = rac3_way_in_question();
+
+    /* Other questions can interrupt logout. Only confirm the requested action. */
+    if (expected && buttons == (BOX_YES | BOX_NO) && text
+        && text == (gaddr)mp_func_L39_0059A970(expected)) {
+        return BOX_YES;
+    }
+
     question* asked = open_question(POPUP_BOX);
 
     if (asked == NULL) {
@@ -229,6 +239,14 @@ int mp_func_L39_006872E8(gaddr mgr, gaddr text, gaddr second, int buttons, float
 int mp_func_L39_00687450(
     gaddr mgr, int title, int buffer, int unused, int size, int layout, int card
 ) {
+    /* An unsaved disc password would open a second keyboard (seen in game code:
+     * mp_profiles_login). The server ignores it. Leave the saved record untouched. */
+    if (size == 0x11 && buffer && rac3_way_in_covers()
+        && (gaddr)title == (gaddr)mp_func_L39_0059A970(0x1183)) {
+        put_text(G((gaddr)buffer), "openrac", (size_t)size);
+        return 1;
+    }
+
     question* asked = open_question(SCREEN_KEYBOARD);
 
     if (asked != NULL) {
@@ -911,9 +929,7 @@ static void answer_invitation(uint32_t id, int accept) {
         case 3:
             if (!(accept ? openrac_social_accept(g_invitation.note)
                          : openrac_social_decline(g_invitation.note))) {
-                say(OPENRAC_FRONT_NOTICE_ERROR,
-                    "CLAN",
-                    "The launcher did not take the answer. Try again.");
+                say(OPENRAC_FRONT_NOTICE_ERROR, "CLAN", "The answer was not taken. Try again.");
             }
             break;
         default:
@@ -1531,6 +1547,9 @@ void rac3_front_command(const openrac_front_command* command) {
         case OPENRAC_FRONT_DO_CANCEL:
             cancel();
             return;
+        case OPENRAC_FRONT_DO_ACCOUNT:
+            mp_account_command(command);
+            return;
         case OPENRAC_FRONT_DO_TALK:
             openrac_online.voice.push = command->value != 0;
             return;
@@ -1627,6 +1646,16 @@ static void tick_leaving(void) {
     }
 }
 
+/* Another profile, or another name: the player leaves the server and logs in as who they are now. */
+static void follow_profile(void) {
+    /* Leave a pending change for the first update outside the room. */
+    if (!room.in && mp_account_take_need() == MP_ACCOUNT_LOG_IN_AGAIN) {
+        cancel();
+        g_leaving = 1;
+        rac3_way_in_again();
+    }
+}
+
 /* Does what a bot wants next. Nobody reads its messages, so they go. */
 static void tick_bot(void) {
     if (!mp_bot()) {
@@ -1664,7 +1693,8 @@ void rac3_front_update(gaddr mgr) {
     if (rac3_front_busy()) {
         return;
     }
-    if (!g_shown) {
+    /* Before the menus there is nothing to carry out. */
+    if (!g_shown || rac3_way_in_covers()) {
         g_command_count = 0;
         return;
     }
@@ -1687,6 +1717,7 @@ void rac3_front_update(gaddr mgr) {
         tick_bot();
         tick_wait();
         tick_opened();
+        follow_profile();
         tick_leaving();
         refresh_lists();
     }

@@ -187,9 +187,21 @@ pub(super) fn path(file: &Path, d: &Device, authority: &str) -> PathBuf {
     file.with_extension(format!("social-{}-{}", d.id(), crate::sha256_hex(authority.as_bytes())))
 }
 
+/// Keep the list key before the device can open, even if the hub has yet to answer.
+pub(crate) fn keep_lists(file: &Path, d: &Device, key: &str) -> Result<()> {
+    let mut local = Local::default();
+    local.import(key)?;
+    local.save(&file.with_extension("lists"), d)
+}
+
 impl Local {
     pub fn load(file: &Path, d: &Device) -> Result<Self> {
-        let bytes = match std::fs::read(file) {
+        // Until the first successful sync, every poll and game change starts with the recovered key.
+        let read = std::fs::read(file).or_else(|error| match error.kind() {
+            std::io::ErrorKind::NotFound => std::fs::read(file.with_extension("lists")),
+            _ => Err(error),
+        });
+        let bytes = match read {
             Ok(b) => b,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                 let mut local = Self::default();
@@ -210,10 +222,6 @@ impl Local {
         stage.as_file().sync_all().map_err(|_| IO)?;
         stage.persist(file).map_err(|_| IO)?;
         Ok(())
-    }
-
-    pub fn export(&self) -> String {
-        self.key.clone()
     }
 
     pub fn import(&mut self, key: &str) -> Result<()> {
@@ -332,7 +340,7 @@ mod tests {
         let mut b = Local::default();
         b.reset(0).unwrap();
         assert!(b.restore(&d.root, old(), 1).is_err());
-        b.import(&a.export()).unwrap();
+        b.import(&a.key.clone()).unwrap();
         b.restore(&d.root, old(), 1).unwrap();
         assert_eq!(a.lists.recent, b.lists.recent);
         assert!(a.lists == b.lists);

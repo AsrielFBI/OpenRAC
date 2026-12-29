@@ -42,8 +42,7 @@ pub(crate) struct AppState {
     config: Mutex<Config>,
     config_file: Option<PathBuf>,
     jobs: Jobs,
-    player: Arc<Mutex<openrac_launcher_core::player::Player>>,
-    signers: openrac_launcher_core::player::Signers,
+    player: Arc<openrac_launcher_core::player::Desk>,
     /// Discord's presence (core discord.rs), shared by the commands that change it.
     discord: openrac_launcher_core::discord::Presence,
     visible: AtomicBool,
@@ -532,14 +531,10 @@ async fn run_action(
         Scope::Version(key) if is_play => openrac_launcher_core::online::OnlineGame::find(key),
         _ => None,
     };
-    let signer = if let Some(game) = online {
-        let handle = app.clone();
-        state.signers.signer(&config.multiplayer_key).map(|signer| {
-            signer.with_game(game).with_visibility(move |on| social_visibility(&handle.state::<AppState>(), on))
-        })
-    } else {
-        None
-    };
+    let signer = online.map(|game| {
+        open_profile(&state);
+        openrac_launcher_core::player::GameSigner::new(state.player.clone(), &config.multiplayer_key).with_game(game)
+    });
     // Android runs the game in a separate app process.
     if is_play && Platform::current() == Platform::Android {
         #[cfg(target_os = "android")]
@@ -2418,70 +2413,28 @@ async fn multiplayer_server_test(host: String, port: u32) -> Result<(), String> 
     .map_err(|e| e.to_string())?
 }
 
-/// Private launcher dialog only. Do not log the request, reply or parsing details.
-#[tauri::command]
-async fn player_account(
-    app: AppHandle,
-    state: State<'_, AppState>,
-    request: openrac_launcher_core::player::Request,
-) -> Result<openrac_launcher_core::player::View, String> {
-    let file = state.config_file.as_deref().ok_or("No launcher folder.")?.with_file_name("player.key");
+/// Opens the player's profile for the online game that starts. The game shows it and changes it.
+fn open_profile(state: &AppState) {
+    let Some(config_file) = &state.config_file else { return };
     let config = state.config.lock().unwrap().clone();
-    let player = state.player.clone();
-    let (ready, mut view) = tauri::async_runtime::channel(1);
-    tauri::async_runtime::spawn_blocking(move || {
-        let host = config.multiplayer_server_host.trim();
-        let port = config.multiplayer_server_port;
-        let state = app.state::<AppState>();
-        let mut player = match player.try_lock() {
-            Ok(player) => player,
-            Err(std::sync::TryLockError::WouldBlock) => {
-                if let Some(view) = state.signers.cached_state(host, port, &request) {
-                    let _ = ready.try_send(Ok(view));
-                    return;
-                }
-                let Ok(player) = player.lock() else { return };
-                player
-            }
-            Err(_) => return,
-        };
-        let visibility = player.account(&file, host, port, request, |result| {
-            let _ = ready.try_send(result);
-        });
-        if let Some(visible) = visibility {
-            social_visibility(&state, visible);
-        }
+    let file = config_file.with_file_name("player.key");
+    state.player.open(&file, config.multiplayer_server_host.trim(), config.multiplayer_server_port);
+}
+
+/// A player who hides from friends hides from Discord too, so a kept profile is read at the start.
+fn follow_visibility(app: &tauri::AppHandle) {
+    let handle = app.clone();
+    let state = app.state::<AppState>();
+    state.player.on_visibility(move |visible| {
+        let state = handle.state::<AppState>();
+        state.visible.store(visible, Ordering::Relaxed);
+        let config = state.config.lock().unwrap();
+        state.discord.settings(config.share_activity(visible), discord_client_id(&config));
     });
-    view.recv().await.ok_or("Restart the launcher to unlock your player key.")?
-}
 
-fn social_visibility(state: &AppState, visible: bool) {
-    state.visible.store(visible, Ordering::Relaxed);
-    let config = state.config.lock().unwrap();
-    state.discord.settings(config.share_activity(visible), discord_client_id(&config));
-}
-
-/// Neither a backup password nor an invitation belongs in a launcher or game log.
-#[tauri::command]
-async fn player_social(
-    state: State<'_, AppState>,
-    request: openrac_launcher_core::social::Request,
-) -> Result<openrac_launcher_core::social::View, String> {
-    let file = state.config_file.as_deref().ok_or("No launcher folder.")?.with_file_name("player.key");
-    let config = state.config.lock().unwrap().clone();
-    let player = state.player.clone();
-    let view = tauri::async_runtime::spawn_blocking(move || {
-        player.lock().map_err(|_| "Restart the launcher.")?.social(
-            &file,
-            config.multiplayer_server_host.trim(),
-            config.multiplayer_server_port,
-            request,
-        )
-    })
-    .await
-    .map_err(|_| "Could not open social data.".to_owned())?;
-    social_visibility(&state, view.as_ref().is_ok_and(|v| v.visible()));
-    view
+    if state.config_file.as_ref().is_some_and(|file| file.with_file_name("player.key").is_file()) {
+        open_profile(&state);
+    }
 }
 
 /// The launcher's Multiplayer name, for the mod settings that default to it (empty when invalid).
@@ -3925,9 +3878,6 @@ pub fn run() {
             reset_apply,
             plugins_list,
             player_name_used,
-            player_account,
-            android::player_keyboard,
-            player_social,
             multiplayer_server_test,
             enhanced_view,
             enhanced_set_enabled,
@@ -4154,13 +4104,11 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     tidy_set_ups(&config);
     let modset_link = Arc::new(Mutex::new(None));
     listen_for_links(app, &modset_link);
-    let player = openrac_launcher_core::player::Player::default();
     app.manage(AppState {
         config: Mutex::new(config),
         config_file,
         jobs: Jobs::default(),
-        signers: player.signers(),
-        player: Arc::new(Mutex::new(player)),
+        player: Arc::default(),
         visible: AtomicBool::new(visible),
         discord,
         bundled,
@@ -4168,6 +4116,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         mod_index: Mutex::new(None),
     });
     set_up_deep_links(app);
+    follow_visibility(app.handle());
     #[cfg(desktop)]
     if let Some(game) = play {
         start_from_shortcut(app.handle(), game, true, update_mods);

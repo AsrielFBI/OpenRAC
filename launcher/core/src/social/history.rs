@@ -355,26 +355,9 @@ mod tests {
         assert_eq!(device.career(&file, "read").unwrap(), "empty");
         assert_eq!(lists.through, 42);
     }
-    fn check_local_replay(bytes: &[u8], owner: &str) {
-        use crate::social::{indexer, profile};
-        let root = owner.to_string();
-        let record = hex::encode(bytes);
+    fn check_local_record(bytes: &[u8], owner: &str) {
         let dir = tempfile::tempdir().unwrap();
-        let device = Device::new(root.clone()).unwrap();
-        let mut sent = 0;
-        let peer = move |request: &str| {
-            if request == format!("home:lookup:{root}") {
-                return Ok(serde_json::json!({"root":root,"name":"Nick","id":3,"version":1,"revision":1,"policy":0,
-                    "candidate":"","ready":0,"blocked":0,"recovered":0,"backup":"","hub":"04".repeat(32),"now":100,
-                    "profile":"","features":2})
-                .to_string());
-            }
-            let (op, _, payload) = profile::verify(request.strip_prefix("home:").unwrap(), &root)?;
-            assert_eq!(op, "receipt");
-            assert_eq!(payload, record);
-            sent += 1;
-            Ok(if sent == 1 { "STORED" } else { "DUPLICATE" }.into())
-        };
+        let device = Device::new(owner.to_owned()).unwrap();
         crate::saves::with_data_home(dir.path(), || {
             for serial in ["SCES_524.56", "SCUS_974.65"] {
                 let folder = crate::saves::get_memcard_dir(serial).join("results");
@@ -382,9 +365,6 @@ mod tests {
                 std::fs::write(folder.join(format!("{}.signed", crate::sha256_hex(bytes))), bytes).unwrap();
                 std::fs::write(folder.join(format!("{}.signed", "00".repeat(32))), bytes).unwrap();
             }
-            crate::player::hub::with_peer(Box::new(peer), || {
-                assert_eq!(indexer::replay("new:88", &device).unwrap(), "1 added, 1 already ranked, 0 refused.");
-            });
             let mut history = Lists::default();
             let names = std::collections::BTreeMap::from([("02".repeat(32), "Sam".to_owned())]);
             merge(&dir.path().join("key"), &device, &mut history, &Roster::default(), 100, &names).unwrap();
@@ -466,7 +446,7 @@ mod tests {
         for (number, map, name) in [(1, 40, "Bakisi Isles"), (2, 44, "Sarathos Swamp")] {
             let mut bytes = sign_match(number, map);
             let owner = "01".repeat(32);
-            check_local_replay(&bytes, &owner);
+            check_local_record(&bytes, &owner);
             let mut lists = Lists::default();
             for _ in 0..2 {
                 parse(&bytes, &owner).unwrap().record(&mut lists, &Roster::default());

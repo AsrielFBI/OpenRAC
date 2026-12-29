@@ -179,6 +179,7 @@ const char* openrac_transport_protocol(const openrac_transport* stream) {
 
 void openrac_transport_close(openrac_transport* stream) {
     stream->closed = 1;
+
     if (stream->socket >= 0) {
         close(stream->socket);
     }
@@ -296,6 +297,7 @@ openrac_transport* openrac_transport_connect(
     (void)plain;
     (void)ticket;
     assert(0);
+
     return NULL;
 }
 
@@ -315,6 +317,7 @@ openrac_transport* openrac_transport_start(
 
     assert(expected_link);
     expected_link->closed = 0;
+
     return expected_link;
 }
 
@@ -561,8 +564,11 @@ const char* openrac_build_commit(void) {
 static int signer, conflicts, asked;
 static int defer_proof;
 static LoginProof pending_proof;
+static int on_worker, empty_launcher, career_result, signed_checks;
+static int defer_profile;
+static ProfileRead pending_profile;
 
-/* Normally complete immediately. Tests can hold a copied proof across logout. */
+/* Normally completes immediately. Tests can hold a copied proof or profile across logout. */
 int openrac_player_post(
     void (*work)(void*), void (*finish)(void*), const void* record, size_t size
 ) {
@@ -570,17 +576,24 @@ int openrac_player_post(
 
     assert(copy);
     memcpy(copy, record, size);
+    on_worker = 1;
     work(copy);
+    on_worker = 0;
 
     /* A deferred reply owns no pointer into the dispatcher's input. */
     if (defer_proof && finish == send_proof) {
         assert(size == sizeof pending_proof);
         memcpy(&pending_proof, copy, size);
+    } else if (defer_profile && finish == profile_ready) {
+        /* A second login can start before the first profile reaches the game. */
+        assert(size == sizeof pending_profile);
+        memcpy(&pending_profile, copy, size);
     } else if (finish) {
         finish(copy);
     }
 
     free(copy);
+
     return 1;
 }
 
@@ -590,13 +603,26 @@ void openrac_player_pump(void) {
         defer_proof = 0;
         send_proof(&pending_proof);
     }
+
+    /* Publish only after the game has had a chance to cancel. */
+    if (defer_profile) {
+        defer_profile = 0;
+        profile_ready(&pending_profile);
+    }
 }
 
 /* The menus are not part of this test. */
 void rac3_front_social_tick(void) {}
 
 const char* openrac_env_string(const char* name) {
-    return signer && !strcmp(name, "OPENRAC_SIGNER") ? "pipe" : NULL;
+    /* The launcher can be running before the player creates a profile. */
+    return (signer || empty_launcher) && !strcmp(name, "OPENRAC_SIGNER") ? "pipe" : NULL;
+}
+
+int openrac_player_signed(void) {
+    assert(on_worker);
+    ++signed_checks;
+    return signer;
 }
 
 /* What the launcher's refusal is made of in the tests, and the clock it names. */
@@ -629,9 +655,14 @@ int openrac_player_result(const uint8_t* data, size_t size) {
 }
 
 int openrac_player_career(uint8_t* bytes, int write) {
-    (void)bytes;
-    (void)write;
-    return 0;
+    assert(on_worker);
+
+    /* A known career has a recognizable first byte. */
+    if (!write && career_result > 0) {
+        bytes[0] = 1;
+    }
+
+    return career_result;
 }
 
 void openrac_player_conflict(void) {
@@ -1489,6 +1520,7 @@ static void addresses(void) {
 /* Leaves HELLO queued across multiple pumps, then sends it once the worker succeeds. */
 static void test_late_connect(void) {
     int pair[2];
+
     assert(!socketpair(AF_UNIX, SOCK_STREAM, 0, pair));
     openrac_transport stream = {.socket = pair[0], .blocked = 1, .dial = 1};
 
@@ -1580,11 +1612,11 @@ static void test_login_reason(void) {
          "Your device's clock is wrong. Set the right time and try again."},
         {OPENRAC_LOGIN_FAILURE_REFUSED,
          TEXT_LOGIN_FAILED,
-         "The launcher did not sign you in. Unlock your player key there and try again."},
+         "Your profile is locked. Open it under PROFILE and try again."},
         /* The launcher signs and the server refuses the key. */
         {OPENRAC_LOGIN_FAILURE_NONE,
          TEXT_LOGIN_FAILED,
-         "The server did not accept your player key. Check it in the launcher."},
+         "The server did not accept your profile. Check it under PROFILE."},
     };
 
     const int signed_in = signer;
@@ -1644,6 +1676,7 @@ static void test_cancelled_proof(void) {
 
     /* A late profile must not complete a login after a write lost the hub. */
     ProfileRead late_read = {.generation = stats.generation, .account = 42, .migrate = 1};
+
     lobby.login_waiting = stats.loading = 1;
     profile_ready(&late_read);
     assert(!lobby.login_waiting && !stats.loading && !stats.count && lobby_queued == 1);
@@ -1651,6 +1684,94 @@ static void test_cancelled_proof(void) {
     lobby_queued = 0;
     expected_link = NULL;
     asked = 0;
+}
+
+/* Checks that a late career cannot release the next login or select its ladder. */
+static void test_profile_after_logout(void) {
+    openrac_transport stream = {.socket = -1};
+    /* Medius login and the name field (documented in MP_PROTOCOL.md). */
+    uint8_t request[0x66] = {1};
+
+    memcpy(request + 0x26, "Nick", sizeof "Nick");
+    expected_link = &stream;
+    signer = defer_profile = career_result = 1;
+    social_answer = "1";
+    const int checks = signed_checks;
+
+    mp_net_lobby_request(1, 7, request, sizeof request);
+    offer(&hub, FEATURE_SERVERS | FEATURE_KEYS);
+    challenge(&hub);
+    accepted(&hub, 42, "Nick");
+    assert(stats.loading && lobby.login_waiting && !lobby_queued && !stats.career_known);
+    assert(signed_checks == checks && !selected_index);
+    ProfileRead previous = pending_profile;
+
+    /* The game logs out before the profile arrives, then signs in under a new name. */
+    mp_net_lobby_request(1, 0x15, request, sizeof request);
+    assert(!stats.loading && !lobby.login_waiting && lobby_queued == 1);
+    lobby_queued = 0;
+
+    /* The new profile supplies the spelling, even though the disc kept the old name. */
+    social_answer = "ready 0 1 ok 4e6f7661 30343231 1 0 0 0";
+    mp_account_begin();
+    mp_account_tick(mp_net_host_ms());
+    assert(!mp_account_waiting());
+    social_answer = NULL;
+    career_result = -1;
+    mp_net_lobby_request(1, 7, request, sizeof request);
+    offer(&hub, FEATURE_SERVERS | FEATURE_KEYS);
+    challenge(&hub);
+    accepted(&hub, 43, "nova");
+    profile_ready(&previous);
+    assert(stats.loading && lobby.login_waiting && !lobby_queued && !stats.career_known);
+    assert(!selected_index && !stats.count && signed_checks == checks + 1);
+
+    /* A repeated request must wait too. Only its MessageID comes back. */
+    request[0]++;
+    mp_net_lobby_request(1, 7, request, sizeof request);
+    assert(!lobby_queued && lobby.login_waiting);
+    openrac_player_pump();
+    assert(!lobby.login_waiting && !stats.loading && lobby_queued == 1);
+    assert(lobby_queue[0].bytes[2] == request[0] && get32(lobby_queue[0].bytes + 2 + M_BODY) == 43);
+    assert(stats.profile < 0 && !stats.count && !stats.career_known && !selected_index);
+    assert(!strcmp(net_login.name, "Nova"));
+    hub_logout();
+    mp_account_begin();
+    mp_account_tick(mp_net_host_ms());
+    expected_link = NULL;
+    signer = asked = career_result = lobby_queued = 0;
+}
+
+/* Checks that a launcher without a profile still permits guest play and legacy career reads. */
+static void test_empty_launcher(void) {
+    openrac_transport stream = {.socket = -1, .plain = 1};
+    /* The disc's login request (documented in MP_PROTOCOL.md). */
+    uint8_t request[0x66] = {1};
+
+    expected_link = &stream;
+    empty_launcher = defer_proof = 1;
+    mp_net_lobby_request(1, 7, request, sizeof request);
+    offer(&hub, FEATURE_SERVERS);
+    assert(lobby.login_waiting && !mp_net_hub_logged_in() && !lobby_queued);
+    openrac_player_pump();
+    assert(mp_net_hub_logged_in() && !lobby.login_waiting && !asked);
+
+    /* A profile can disappear between signing and the career read. */
+    hub_logout();
+    lobby_queued = 0;
+    stream.plain = 0;
+    signer = 1;
+    mp_net_lobby_request(1, 7, request, sizeof request);
+    offer(&hub, FEATURE_SERVERS | FEATURE_KEYS);
+    challenge(&hub);
+    signer = 0;
+    career_result = -1;
+    accepted(&hub, 42, "Nick");
+    assert(!lobby.login_waiting && lobby_queued == 1);
+    assert(!stats.profile && stats.count == 1 && stats.wait[0].op == STATS_CAREER_READ);
+    hub_logout();
+    expected_link = NULL;
+    empty_launcher = asked = career_result = lobby_queued = 0;
 }
 
 /* Exercise a complete launcher login without any hub, then select the top filter bit. */
@@ -2036,6 +2157,7 @@ static void logins(void) {
 
     /* The first account query shares the migration, including an empty answer. */
     uint8_t info[0x2C] = {0};
+
     put32(info + 0x28, 42);
     const size_t queued = hub.out_len;
 
@@ -6207,6 +6329,7 @@ static void chat_test(void) {
     srv.stream = &stream;
     srv.session = 10;
     srv.login = LOGIN_OFFER;
+    srv.login_ms = mp_net_host_ms();
     srv.state = 1;
     assert(CLIENT_POLICY == 32 && CLIENT_CHAT == 64 && PACKET_STATUS == 16);
     assert(PACKET_CHAT2 == 17 && PACKET_CARD == 18 && PACKET_ROSTER == 19);
@@ -6984,6 +7107,7 @@ static void named_room_test(void) {
     srv.stream = &stream;
     srv.session = 10;
     srv.login = LOGIN_OFFER;
+    srv.login_ms = mp_net_host_ms();
     srv.state = 1;
     const uint8_t bytes[22] = {[21] = OFFER_CHAT | OFFER_FILTERS | OFFER_ROOMS | OFFER_INVITES};
     reader hello = {bytes, sizeof bytes};
@@ -8696,6 +8820,8 @@ int main(int argc, char** argv) {
     test_late_fallback();
     test_city_retry();
     test_cancelled_proof();
+    test_profile_after_logout();
+    test_empty_launcher();
     test_login_reason();
     discovery();
     rules_flow();

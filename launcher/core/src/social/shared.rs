@@ -220,8 +220,8 @@ mod tests {
             assert_eq!(target(), (first + 1, place), "the same invitation again is another opening");
             run("hub", "open", &"ef".repeat(32)).unwrap();
             assert_eq!(target(), (first + 2, "[::1]:7780".into()));
-            run("hub", "choose", "My-Server.example.org").unwrap();
-            let chosen = (first + 3, "my-server.example.org:7770".to_owned());
+            run("hub", "open", &"ef".repeat(32)).unwrap();
+            let chosen = (first + 3, "[::1]:7780".to_owned());
             assert_eq!(target(), chosen);
 
             // An expired, unknown, misspelt or other kind of note leads nowhere.
@@ -230,7 +230,6 @@ mod tests {
                 ("open", "56".repeat(32)),
                 ("open", "34".repeat(32)),
                 ("open", "ab".repeat(32)),
-                ("choose", "two words".into()),
             ] {
                 assert!(run("hub", action, &value).is_err(), "{action} {value}");
             }
@@ -242,7 +241,7 @@ mod tests {
             run("hub", "open", &"78".repeat(32)).unwrap();
             assert_eq!(asks("invitation"), "ok ");
             assert_eq!(deadlocked(), format!("ok {} game.example.org:7770 ABC234", first + 4));
-            run("hub", "choose", "My-Server.example.org").unwrap();
+            run("hub", "open", &"ef".repeat(32)).unwrap();
             let chosen = (first + 5, chosen.1);
 
             shared.session.lock().unwrap().file = file();
@@ -258,8 +257,8 @@ mod tests {
             let old = Instant::now().checked_sub(FOLLOW + Duration::from_secs(1)).unwrap();
             shared.session.lock().unwrap().pending.as_mut().unwrap().at = old;
             assert_eq!(asks("invitation"), "ok ");
-            run("other-hub", "choose", "::1").unwrap();
-            assert_eq!(target(), (first + 6, "[::1]:7770".into()));
+            run("other-hub", "open", &"ef".repeat(32)).unwrap();
+            assert_eq!(target(), (first + 6, "[::1]:7780".into()));
         });
     }
 

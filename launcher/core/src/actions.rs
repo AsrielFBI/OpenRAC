@@ -620,9 +620,7 @@ impl Action {
             return Err(format!("{}: {}", self.label, blockers.join("; ")));
         }
         let program = self.program.as_deref().ok_or_else(|| format!("{} has no program", self.label))?;
-        // Only the stock Play action accepts the per-launch online policy.
-        let online = self.kind == Kind::Play && self.id == "play" && ctx.option == Some("online");
-        if let Some(option) = ctx.option.filter(|_| !online) {
+        if let Some(option) = ctx.option {
             if !self.free_option && !self.options.iter().any(|o| o == option) {
                 return Err(format!("{}: {option:?} is not one of {}", self.label, self.options.join(", ")));
             }
@@ -641,18 +639,7 @@ impl Action {
         // port never guesses it: the same in a checkout and in an installed launcher, whose own
         // folder is read-only.
         if self.kind == Kind::Play {
-            let with_mods = ctx.config.play_with_mods && !online;
-            if online {
-                let mut skip_path = false;
-                args.retain(|arg| {
-                    if std::mem::take(&mut skip_path) {
-                        return false;
-                    }
-                    skip_path = matches!(arg.as_str(), "--mods" | "--plugins");
-                    !skip_path && !matches!(arg.as_str(), "--map" | "--destinations" | "--ship-map" | "--no-mods")
-                });
-            }
-            if !with_mods {
+            if !ctx.config.play_with_mods {
                 args.push("--no-mods".to_string());
             } else if let Ok(data) = fill("{data}") {
                 args.push("--plugins".to_string());
@@ -660,12 +647,12 @@ impl Action {
             }
             // An older port must refuse a map session rather than play its files as a campaign
             // replacement (which would also allow it to save over the campaign's card).
-            if with_mods
+            if ctx.config.play_with_mods
                 && args.windows(2).any(|pair| pair[0] == "--mods" && Path::new(&pair[1]).join("map.json").is_file())
             {
                 args.push("--map".to_string());
             }
-            if with_mods
+            if ctx.config.play_with_mods
                 && args
                     .windows(2)
                     .any(|pair| pair[0] == "--mods" && Path::new(&pair[1]).join("destinations.json").is_file())
@@ -754,10 +741,9 @@ impl Action {
         // The Mods tab's Enhanced graphics (enhanced.rs): with `enhanced_rendering = 1` in the
         // version's settings file the game takes the probe bakes made from the player's levels. Off,
         // nothing is added. On Android too. It needs Vulkan, so an OpenGL pick gives way to it.
-        // Online play refuses it as it refuses mods, so an online session starts without it, and so
-        // does a game it is not ready for.
+        // A game it is not ready for starts without it.
         let game = ctx.version.map(|v| v.game.as_str()).unwrap_or_default();
-        if online || (self.kind == Kind::Play && crate::enhanced::not_ready(game).is_some()) {
+        if self.kind == Kind::Play && crate::enhanced::not_ready(game).is_some() {
             env.push(("OPENRAC_ENHANCED".to_string(), "0".to_string()));
         } else if self.kind == Kind::Play {
             if let (Some(v), Ok(data)) = (ctx.version, fill("{data}")) {
@@ -1465,18 +1451,6 @@ mod tests {
         assert!(added.args.iter().any(|a| a == "--destinations"));
         assert!(!added.args.iter().any(|a| a == "--map"));
         assert!(!map_play.plan(&ctx(&installed)).unwrap().args.iter().any(|a| a == "--destinations"));
-        let mut online_play = map_play.clone();
-        online_play.id = "play".into();
-        online_play
-            .args
-            .extend(["--plugins", "external.json", "--destinations", "--ship-map", "--map"].map(String::from));
-        for config in [&with_mods, &installed] {
-            let online = Context { option: Some("online"), ..ctx(config) };
-            let args = online_play.plan(&online).unwrap().args;
-            assert_eq!(args, ["--data", data.to_str().unwrap(), "--no-mods"]);
-            assert!(map_play.plan(&online).is_err());
-        }
-        assert_eq!(map_play.plan(&ctx(&with_mods)).unwrap().args, added.args);
         // Settings, "Save folder": unset, the game's own default card; set, its card in that folder.
         assert!(!plan.args.iter().any(|a| a == "--cards"), "{:?}", plan.args);
         let synced = Config { save_dir: Some("/sync/openrac".into()), ..installed.clone() };
@@ -1554,13 +1528,7 @@ mod tests {
         let probes = crate::enhanced::probes_dir(&data, "pal").display().to_string();
         assert!(plan.args.ends_with(&["--probes".to_string(), probes]), "{:?}", plan.args);
         assert!(!plan.env.iter().any(|(k, _)| k == "OPENRAC_ENHANCED"));
-        // Online play leaves it off, whatever the setting says.
-        let mut stock = play.clone();
-        stock.id = "play".into();
-        let plan = stock.plan(&Context { option: Some("online"), ..ctx(&installed) }).unwrap();
-        assert!(plan.env.contains(&("OPENRAC_ENHANCED".to_string(), "0".to_string())), "{:?}", plan.env);
-        assert!(!plan.args.iter().any(|a| a == "--probes"), "{:?}", plan.args);
-        // So does a game it is not ready for.
+        // A game it is not ready for starts without it.
         let mut uya = version.clone();
         uya.game = "rac3".into();
         let file3 = crate::differences::settings_file(&crate::saves::data_home(), "rac3", "pal");

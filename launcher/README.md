@@ -40,7 +40,7 @@ after [openrac.dev](https://openrac.dev).
 | -------------------------------------------------------------- | -------------------------------------------- |
 | Connect a game's set-up, build, checks or play to the launcher | [docs/INTEGRATION.md](docs/INTEGRATION.md)   |
 | Understand how the parts fit, add a command or a page          | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) |
-| Set up a player key, link a device or recover an account       | [docs/PLAYER_KEYS.md](docs/PLAYER_KEYS.md)   |
+| Know how a player's profile is made, kept and signed in        | [docs/PLAYER_KEYS.md](docs/PLAYER_KEYS.md)   |
 | Change the look, add a game's colours                          | [docs/STYLE.md](docs/STYLE.md)               |
 | Know where the native port stands                              | [docs/port](../docs/port/README.md)          |
 | Build, package and publish a new launcher release              | [docs/RELEASING.md](docs/RELEASING.md)       |
@@ -159,19 +159,17 @@ the game you used last.
   Classic. Compact puts the game's name and its main button side by side
   (`src/layouts/compact.css`).
 
-### Multiplayer server
+### Online play
 
-Settings, General, has a **Multiplayer server**: the address of the hub
-online play starts at, a host name or an IP address and a port,
-`hub.openrac.dev` and `7177` (the official OpenRAC hub) unless changed. The
-hub logs players in to their accounts and lists the game servers they pick
-from. In Up Your Arsenal and Deadlocked you choose a game server and accept its rules in the
-game itself. Anyone can host a hub (the
-[OpenRAC/Server](https://github.com/OpenRAC/Server) repository, "The hub" and
-"Self-hosting"); everyone playing together names the same one. **Reset to
-official** puts the official hub back. **Test connection** verifies the TLS
-connection without sending a login. Only host names, IP addresses and ports
-from 1 to 65535 can be saved.
+The launcher has nothing for online play. In Up Your Arsenal and Deadlocked you
+make your profile, find friends and pick a server in the game itself
+([docs/PLAYER_KEYS.md](docs/PLAYER_KEYS.md)).
+
+Settings, General, shows a **Multiplayer name** and a **Multiplayer server**
+while a mod that uses them is on, and the server while it isn't the official one.
+The server is a hub's address and port, `hub.openrac.dev` and `7177` unless
+changed. Anyone can host one ([OpenRAC/Server](https://github.com/OpenRAC/Server)).
+**Test connection** checks the TLS connection without a login.
 
 The launcher and Up Your Arsenal use TLS 1.3. Official hosts under `openrac.dev`
 require a public certificate for the requested name. For a private server with a

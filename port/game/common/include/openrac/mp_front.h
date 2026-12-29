@@ -16,6 +16,14 @@
 extern "C" {
 #endif
 
+#ifdef OPENRAC_PROFILE_CHECK
+/* Report changes on the disc, including popups running inside the login call. */
+void openrac_front_walk_disc(int id, int press, int connected, int login, int cities, int pending);
+
+/* Whether the disposable walk is returning to the profile list after logout. */
+int openrac_front_walk_returning(void);
+#endif
+
 /* One character of a font, in the font's own pixels. */
 typedef struct openrac_front_glyph {
     int page;         /* the font's page it is on */

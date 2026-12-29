@@ -8,6 +8,7 @@
  * Owns no state of its own: it reads the frames (mp_link.c) and applies them to `room`, `lobby`,
  * `stats`, `dme` and the net objects. */
 
+#include "../../common/lib/mp_account.h"
 #include "../../common/lib/mp_known.h"
 #include "../../common/lib/mp_rules.h"
 #include "../../common/lib/mp_text.h"
@@ -349,7 +350,7 @@ static void report_conflict(void* record) {
 /* The line for a service that refused the launcher's signature; empty for any other error. */
 static const char* refused_key(const net_link* link, int reason) {
     return link->login == LOGIN_PROOF && reason == ERROR_SESSION_INVALID
-               ? "The server did not accept your player key. Check it in the launcher."
+               ? "The server did not accept your profile. Check it under PROFILE."
                : "";
 }
 
@@ -434,8 +435,10 @@ static void login_ready(net_link* link, int32_t account, const char* name) {
     }
 
     /* Only a named account can keep the spelling from its local profile. */
-    if (link->login == LOGIN_PROOF && account > 0 && mp_text_same(name, net_login.requested)) {
-        name = net_login.requested;
+    const char* spelling = mp_account_login_name(net_login.requested);
+
+    if (link->login == LOGIN_PROOF && account > 0 && mp_text_same(name, spelling)) {
+        name = spelling;
     }
 
     /* Chat and the menus share one background snapshot until logout. */
@@ -522,6 +525,9 @@ static int rules_accepted(net_link* link, reader offer) {
     return 0;
 }
 
+/* Asks the launcher worker for a proof, or checks guest eligibility for a legacy offer. */
+static void request_proof(net_link* link, const reader* challenge);
+
 /* The offer follows HELLO, including when OPENRAC_SERVER is a standalone server.
  * Never send a launcher proof or an installation id on a plain connection. */
 static void login_offer(net_link* link, reader* r) {
@@ -607,19 +613,20 @@ static void login_offer(net_link* link, reader* r) {
         tx = link;
         mp_net_srv_begin(PACKET_ACCOUNT, ACCOUNT_BEGIN);
         mp_net_srv_end();
-    } else if (openrac_env_string("OPENRAC_SIGNER")) {
-        login_failed(link, ERROR_SESSION_INVALID, "");
     } else {
-        login_ready(link, 0, net_login.requested);
+        request_proof(link, NULL);
     }
 }
+
+/* The longest challenge accepted by openrac_player_answer. */
+#define CHALLENGE_BYTES 340
 
 /* One launcher request, independent of the link buffer and the lifetime of the socket. */
 typedef struct {
     int hub;                              /* Challenge role. */
     unsigned attempt;                     /* Identifies the requesting link on the game thread. */
-    size_t length;                        /* Exact length, including any embedded zero. */
-    char challenge[340];                  /* Maximum accepted by openrac_player_answer. */
+    size_t length;                        /* Zero only for a legacy offer. */
+    char challenge[CHALLENGE_BYTES];      /* Exact bytes, including any embedded zero. */
     char blocks[MP_POLICY_KEYS * 65 + 1]; /* Comma-separated public keys. */
     char answer[8193];                    /* Maximum launcher line and terminator. */
     enum openrac_login_result result;     /* A failed signature never becomes a guest. */
@@ -630,6 +637,12 @@ typedef struct {
 /* Reads the launcher pipe or the guest installation file on the worker. */
 static void sign_challenge(void* record) {
     LoginProof* proof = record;
+
+    /* A legacy server cannot authenticate a profile. The launcher may be running for a guest. */
+    if (!proof->length) {
+        proof->result = openrac_player_signed() ? OPENRAC_LOGIN_FAILED : OPENRAC_LOGIN_GUEST;
+        return;
+    }
 
     proof->result = openrac_player_answer(
         proof->hub, proof->challenge, proof->length, proof->answer, sizeof proof->answer
@@ -655,7 +668,7 @@ static const char* unsigned_login(const LoginProof* proof) {
             );
             return "Your device's clock is wrong. Set the right time and try again.";
         case OPENRAC_LOGIN_FAILURE_REFUSED:
-            return "The launcher did not sign you in. Unlock your player key there and try again.";
+            return "Your profile is locked. Open it under PROFILE and try again.";
         default:
             return "";
     }
@@ -674,6 +687,12 @@ static void send_proof(void* record) {
 
     if (proof->result == OPENRAC_LOGIN_FAILED) {
         login_failed(link, ERROR_SESSION_INVALID, unsigned_login(proof));
+        return;
+    }
+
+    /* Legacy offers need no further exchange and receive no installation id. */
+    if (!proof->length) {
+        login_ready(link, 0, net_login.requested);
         return;
     }
 
@@ -697,13 +716,28 @@ static void send_proof(void* record) {
     mp_net_srv_end();
 }
 
+static void request_proof(net_link* link, const reader* challenge) {
+    LoginProof proof = {.hub = link == &hub, .attempt = link->attempt};
+
+    /* A legacy offer asks only whether the player has a profile. */
+    if (challenge) {
+        proof.length = challenge->n;
+        memcpy(proof.challenge, challenge->p, proof.length);
+    }
+
+    link->login = LOGIN_SIGNING;
+
+    /* A missing worker cannot authorize this account. */
+    if (!openrac_player_post(sign_challenge, send_proof, &proof, sizeof proof)) {
+        login_failed(link, ERROR_SESSION_INVALID, "");
+    }
+}
+
 /* Pass exactly one complete challenge to the launcher, on the link that requested it. */
 static void login_challenge(net_link* link, reader* r) {
-    LoginProof proof = {.hub = link == &hub, .attempt = link->attempt};
     const size_t length = (size_t)mp_net_rd_u16(r);
 
-    if (link->login != LOGIN_CHALLENGE || length != r->n || !length
-        || length > sizeof proof.challenge) {
+    if (link->login != LOGIN_CHALLENGE || length != r->n || !length || length > CHALLENGE_BYTES) {
         login_failed(link, ERROR_SESSION_INVALID, "");
         return;
     }
@@ -718,14 +752,7 @@ static void login_challenge(net_link* link, reader* r) {
         return;
     }
 
-    proof.length = length;
-    memcpy(proof.challenge, r->p, length);
-    link->login = LOGIN_SIGNING;
-
-    /* A missing worker cannot authorize this account. */
-    if (!openrac_player_post(sign_challenge, send_proof, &proof, sizeof proof)) {
-        login_failed(link, ERROR_SESSION_INVALID, "");
-    }
+    request_proof(link, r);
 }
 
 /* LOGGED_IN has a positive or zero 32-bit account, printable label, empty token and
@@ -1479,8 +1506,7 @@ static void hub_login_failed(int reason) {
                            : reason == ERROR_TRY_LATER        ? M_SERVER_ERROR
                                                               : M_LOGIN_FAILED;
     rac3_mp_log(
-        "[warning] rac3: online: the hub refused the login of %s: %s\n",
-        net_login.name,
+        "[warning] rac3: online: the hub refused the login: %s\n",
         reason >= 0 && reason < (int)(sizeof why / sizeof why[0]) && why[reason] != NULL
             ? why[reason]
             : "refused"

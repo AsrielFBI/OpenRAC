@@ -20,6 +20,7 @@
 #include <vector>
 
 #include "game/common/debug/online_settings.h"
+#include "game/common/lib/mp_profile_walk.h"
 #include "mpui/front/chrome.h"
 #include "mpui/front/front.h"
 #include "mpui/front/icons.h"
@@ -1725,8 +1726,7 @@ void test_a_long_welcome_slides() {
 
 // Under a server's own words stands a line of the game's that the server cannot change.
 void test_a_servers_message_asks_for_no_words() {
-    constexpr const char* kNote =
-        "No server needs your recovery words. Type them only in the launcher.";
+    constexpr const char* kNote = "No server needs your code. Type it only under PROFILE.";
     Session session;
 
     session.frame();
@@ -2553,6 +2553,1001 @@ void test_every_rules_box_draws() {
     openrac_say_in(1);
 }
 
+// ---- The profile ----
+
+// Opens a session on the way into online play, which asks for a profile.
+void ask_for_profile(Session& session, int phase = OPENRAC_FRONT_ACCOUNT_EMPTY) {
+    session.world.state = {};
+    session.world.state.account.cover = session.world.state.account.ask = 1;
+    session.world.state.account.phase = phase;
+    settle(session);
+}
+
+// Types `text` into the field that has the caret.
+void type(Session& session, const char* text) {
+    Input input;
+
+    input.device = Device::KEYBOARD;
+    input.typed = text;
+    session.frame(input);
+    session.frame();
+}
+
+void click_on(Session& session, const char* label) {
+    settle(session);
+
+    for (const Recorder::Line& line : session.canvas.lines) {
+        if (line.text == label) {
+            session.click({line.at.x + line.wide * 0.5f, line.at.y});
+            return;
+        }
+    }
+
+    std::fprintf(stderr, "  no \"%s\" to click on\n", label);
+    CHECK(false);
+}
+
+// The launcher ends the step under way.
+void end_step(Session& session, const char* result) {
+    ++session.world.state.account.step;
+    put(session.world.state.account.result, result);
+    settle(session);
+}
+
+// Returns the id of the profile's next command, -1 for none, and drops the others.
+int profile_command(Session& session) {
+    const openrac_front_command command = session.find(OPENRAC_FRONT_DO_ACCOUNT);
+
+    return command.kind == 0 ? -1 : command.id;
+}
+
+// A new player types a name, sees the code and plays. Nothing else is asked.
+void test_a_new_profile() {
+    Session session;
+
+    ask_for_profile(session);
+    CHECK(session.canvas.shows("YOUR PROFILE") && session.front.screen() == OPENRAC_FRONT_CLOSED);
+    session.press(PRESS_ACCEPT);
+    settle(session);
+    // With a pad or a finger the page is read before the on-screen keys come over it.
+    CHECK(!session.front.editing());
+    session.press(PRESS_ACCEPT);
+    CHECK(session.front.ui().keys_out());
+
+    Input input;
+
+    input.typed = "Nova";
+    session.frame(input);
+    session.drop();
+    input.typed.clear();
+    input.edits = EDIT_ENTER;
+    session.frame(input);
+
+    const openrac_front_command command = session.find(OPENRAC_FRONT_DO_ACCOUNT);
+
+    CHECK(command.kind == OPENRAC_FRONT_DO_ACCOUNT && command.id == OPENRAC_FRONT_PROFILE_CREATE);
+    CHECK(command.name == std::string_view("Nova"));
+
+    // Pressed again while the launcher works, nothing goes out twice and there is no way back.
+    session.press(PRESS_ACCEPT);
+    session.press(PRESS_BACK);
+    CHECK(profile_command(session) == -1);
+
+    session.world.state.account.phase = OPENRAC_FRONT_ACCOUNT_READY;
+    session.world.state.account.coded = 1;
+    put(session.world.state.account.code, "ABCD-EFGH-JKMN-PQRS");
+    end_step(session, "ok");
+    CHECK(profile_command(session) == OPENRAC_FRONT_PROFILE_SHOW_CODE);
+    CHECK(session.canvas.shows("ABCD-EFGH-JKMN-PQRS"));
+    session.press(PRESS_ACCEPT);
+    CHECK(profile_command(session) == OPENRAC_FRONT_PROFILE_PLAY);
+
+    // The way in is free: the box goes and leaves no trace.
+    session.world.state.account.ask = 0;
+    settle(session);
+    CHECK(!session.canvas.shows("YOUR CODE") && session.canvas.shows("One moment..."));
+}
+
+// A name that is taken may be the player's own, from the website. The name need not be typed again.
+void test_a_name_from_the_website() {
+    Session session;
+
+    ask_for_profile(session);
+    session.press(PRESS_ACCEPT);
+    type(session, "Nova");
+    click_on(session, "CREATE");
+    session.drop();
+    end_step(session, "taken");
+    CHECK(session.canvas.shows("IT IS MINE") && session.canvas.shows("OTHER NAME"));
+    type(session, "secret");
+    CHECK(!session.canvas.shows("secret"));
+    click_on(session, "IT IS MINE");
+
+    const openrac_front_command command = session.find(OPENRAC_FRONT_DO_ACCOUNT);
+
+    CHECK(command.id == OPENRAC_FRONT_PROFILE_ADOPT);
+    CHECK(command.name == std::string_view("Nova") && command.text == std::string_view("secret"));
+    end_step(session, "password");
+    CHECK(session.canvas.shows("IT IS MINE"));
+    click_on(session, "OTHER NAME");
+    settle(session);
+    CHECK(session.canvas.shows("NEW PROFILE") && !session.canvas.shows("Nova"));
+}
+
+// A code brings a profile back. A wrong one says so, and keeps what was typed.
+void test_a_profile_comes_back() {
+    Session session;
+
+    ask_for_profile(session);
+    session.press(PRESS_DOWN);
+    session.press(PRESS_ACCEPT);
+    settle(session);
+    type(session, "abcd efgh jkmn pqrs");
+    click_on(session, "RESTORE");
+
+    const openrac_front_command command = session.find(OPENRAC_FRONT_DO_ACCOUNT);
+
+    CHECK(command.id == OPENRAC_FRONT_PROFILE_RESTORE);
+    CHECK(command.text == std::string_view("abcd efgh jkmn pqrs"));
+    end_step(session, "code");
+    CHECK(session.canvas.shows("This code is not right. Check it."));
+    CHECK(session.canvas.shows("abcd efgh jkmn pqrs"));
+    click_on(session, "RESTORE");
+    session.drop();
+    session.world.state.account.phase = OPENRAC_FRONT_ACCOUNT_READY;
+    end_step(session, "ok");
+    CHECK(profile_command(session) == OPENRAC_FRONT_PROFILE_PLAY);
+}
+
+// A guest plays, and who turns back does not go online.
+void test_the_ways_past_a_profile() {
+    Session session;
+
+    ask_for_profile(session);
+    click_on(session, "PLAY AS A GUEST");
+    CHECK(profile_command(session) == OPENRAC_FRONT_PROFILE_PLAY);
+    session.press(PRESS_BACK);
+    CHECK(profile_command(session) == OPENRAC_FRONT_PROFILE_CANCEL);
+
+    // The next visit starts from the first step, though this one ended on another.
+    click_on(session, "NEW PROFILE");
+    settle(session);
+    CHECK(session.canvas.shows("CREATE"));
+    session.world.state.account.ask = 0;
+    session.frame();
+    session.world.state.account.ask = 1;
+    settle(session);
+    CHECK(session.canvas.shows("I HAVE A PROFILE"));
+
+    // A profile that turns up by itself needs no answer.
+    session.world.state.account.phase = OPENRAC_FRONT_ACCOUNT_READY;
+    settle(session);
+    CHECK(profile_command(session) == OPENRAC_FRONT_PROFILE_PLAY);
+}
+
+// Shows the settings of a profile that is there.
+void open_settings(Session& session) {
+    openrac_front_account& account = session.world.state.account;
+
+    account.phase = OPENRAC_FRONT_ACCOUNT_READY;
+    account.coded = 1;
+    account.others = 2;
+    put(account.name, "Nova");
+    put(account.tag, "0421");
+    put(account.site, "openrac.dev");
+    put(account.code, "ABCD-EFGH-JKMN-PQRS");
+    settle(session);
+    click_on(session, "PROFILE");
+    settle(session);
+}
+
+// A mouse resting over NEW PROFILE leaves the next choice to the pad.
+void test_profile_pad_after_mouse() {
+    Session session;
+
+    ask_for_profile(session);
+
+    Input input;
+
+    for (const auto& line : session.canvas.lines) {
+        if (line.text == "NEW PROFILE") {
+            input.pointer = {line.at.x + line.wide * 0.5f, line.at.y};
+            input.has_pointer = input.pointer_moved = true;
+        }
+    }
+
+    CHECK(input.has_pointer);
+    session.frame(input);
+    input.presses = PRESS_DOWN;
+    session.frame(input);
+    input.presses = 0;
+    input.pointer.x += 0.25f;
+    session.frame(input);
+    input.presses = PRESS_ACCEPT;
+    session.frame(input);
+    settle(session);
+    CHECK(session.front.memory().account.step == AccountStep::RESTORE);
+}
+
+// The profile and its keys own the pad until the player returns to the online menu.
+void test_profile_shortcuts() {
+    Session session;
+
+    open_settings(session);
+    session.press(PRESS_SQUARE);
+    session.press(PRESS_CIRCLE);
+    CHECK(session.front.screen() == OPENRAC_FRONT_ONLINE);
+    CHECK(session.canvas.shows("DELETE PROFILE"));
+
+    click_on(session, "CHANGE NAME");
+    settle(session);
+    session.press(PRESS_ACCEPT);
+    CHECK(session.front.ui().keys_out());
+    session.press(PRESS_ACCEPT);
+    auto& name = session.front.memory().account.name;
+    const auto typed = name;
+
+    CHECK(!typed.empty());
+    session.press(PRESS_CIRCLE);
+    CHECK(name == typed + " ");
+    session.press(PRESS_SQUARE);
+    CHECK(name == typed);
+    CHECK(session.front.screen() == OPENRAC_FRONT_ONLINE);
+    CHECK(session.front.ui().keys_out());
+
+    // Close the keys, the name and the profile. Both online shortcuts work again.
+    session.press(PRESS_BACK);
+    session.press(PRESS_BACK);
+    session.press(PRESS_BACK);
+    settle(session);
+    CHECK(!session.front.popup_open());
+    session.press(PRESS_CIRCLE);
+    CHECK(session.front.popup_open());
+    session.press(PRESS_BACK);
+    settle(session);
+    session.press(PRESS_SQUARE);
+    CHECK(session.front.screen() == OPENRAC_FRONT_SETTINGS);
+}
+
+// The online menu has the profile's settings, where there is one to keep.
+void test_the_profiles_settings() {
+    Session session;
+
+    settle(session);
+    CHECK(!session.canvas.shows("PROFILE"));
+    open_settings(session);
+    CHECK(session.canvas.shows("Nova #0421") && session.canvas.shows("DELETE PROFILE"));
+
+    // What cannot be undone opens on CANCEL: a press too many deletes nothing.
+    click_on(session, "DELETE PROFILE");
+    settle(session);
+    session.drop();
+    session.press(PRESS_ACCEPT);
+    CHECK(profile_command(session) == -1);
+    settle(session);
+    CHECK(session.canvas.shows("Nova #0421"));
+
+    // The website's question opens on NO.
+    click_on(session, "SIGN IN ON THE WEBSITE");
+    settle(session);
+    type(session, "k7rq-22xp");
+    click_on(session, "NEXT");
+    session.drop();
+    end_step(session, "ok");
+    CHECK(session.canvas.shows("YES"));
+    session.press(PRESS_ACCEPT);
+    CHECK(profile_command(session) == OPENRAC_FRONT_PROFILE_DECLINE);
+    end_step(session, "ok");
+
+    // Back closes the box, and then the menu is under the selection again.
+    session.press(PRESS_BACK);
+    settle(session);
+    CHECK(!session.front.popup_open() && session.front.screen() == OPENRAC_FRONT_ONLINE);
+}
+
+// Checks that a late code cannot be skipped or lost through LOG OUT.
+void test_wait_for_code() {
+    Session session;
+
+    ask_for_profile(session);
+    click_on(session, "NEW PROFILE");
+    type(session, "Nova");
+    click_on(session, "CREATE");
+    session.drop();
+    session.world.state.account.phase = OPENRAC_FRONT_ACCOUNT_READY;
+    session.world.state.account.coded = 1;
+    end_step(session, "ok");
+    session.drop();
+    session.press(PRESS_ACCEPT);
+    session.press(PRESS_BACK);
+    CHECK(profile_command(session) == -1);
+    put(session.world.state.account.code, "ABCD-EFGH-JKMN-PQRS");
+    settle(session);
+    CHECK(session.canvas.shows("ABCD-EFGH-JKMN-PQRS"));
+    session.press(PRESS_ACCEPT);
+    CHECK(profile_command(session) == OPENRAC_FRONT_PROFILE_PLAY);
+
+    Session online;
+
+    open_settings(online);
+    online.world.state.account.code[0] = 0;
+    click_on(online, "LOG OUT");
+    online.drop();
+    settle(online);
+    Point logout{};
+
+    // The title and first button have the same label.
+    for (const Recorder::Line& line : online.canvas.lines) {
+        // Only the lower label belongs to the button.
+        if (line.text == "LOG OUT" && line.at.y > logout.y) {
+            logout = {line.at.x + line.wide * 0.5f, line.at.y};
+        }
+    }
+
+    CHECK(logout.y > 0);
+    online.click(logout);
+    CHECK(profile_command(online) == -1);
+    put(online.world.state.account.code, "ABCD-EFGH-JKMN-PQRS");
+    settle(online);
+    online.click(logout);
+    CHECK(profile_command(online) == OPENRAC_FRONT_PROFILE_LEAVE);
+}
+
+// Checks the website limit in bytes, including pasted multibyte letters.
+void test_password_limit() {
+    // The website accepts 72 UTF-8 bytes, including spaces.
+    const std::string password = std::string(64, 'x') + "ą üabc";
+
+    // A byte beyond the limit requires a visible error.
+    for (const auto& input : {password, password + "!"}) {
+        Session session;
+
+        ask_for_profile(session);
+        click_on(session, "NEW PROFILE");
+        type(session, "Nova");
+        click_on(session, "CREATE");
+        session.drop();
+        end_step(session, "taken");
+        type(session, input.c_str());
+        click_on(session, "IT IS MINE");
+        const auto command = session.find(OPENRAC_FRONT_DO_ACCOUNT);
+
+        // No truncated prefix may be sent.
+        if (input == password) {
+            CHECK(command.id == OPENRAC_FRONT_PROFILE_ADOPT && command.text == input);
+        } else {
+            settle(session);
+            CHECK(!command.kind && session.canvas.shows("Password too long"));
+        }
+    }
+}
+
+// Checks a lost popup both before CREATE ends and while the code is on screen.
+void test_code_survives_stage_change() {
+    Session session;
+
+    open_settings(session);
+    session.world.state.stage = OPENRAC_FRONT_STAGE_NONE;
+    session.frame();
+    session.world.state.stage = OPENRAC_FRONT_STAGE_MENU;
+    session.world.state.account.coded = OPENRAC_FRONT_CODE_UNSEEN;
+    end_step(session, "ok");
+    settle(session);
+    CHECK(session.canvas.shows("YOUR CODE"));
+    session.front.reset();
+    settle(session);
+    CHECK(session.canvas.shows("YOUR CODE"));
+    session.drop();
+    session.press(PRESS_ACCEPT);
+    CHECK(profile_command(session) == OPENRAC_FRONT_PROFILE_PLAY);
+}
+
+// Checks guest play during a slow open and Back on the next visit.
+void test_opening_timeout() {
+    Session session;
+
+    ask_for_profile(session, OPENRAC_FRONT_ACCOUNT_OPENING);
+    CHECK(!session.canvas.shows("NEW PROFILE") && !session.canvas.shows("I HAVE A PROFILE"));
+    click_on(session, "PLAY AS A GUEST");
+    CHECK(profile_command(session) == OPENRAC_FRONT_PROFILE_PLAY);
+    session.press(PRESS_BACK);
+    CHECK(profile_command(session) == OPENRAC_FRONT_PROFILE_CANCEL);
+}
+
+// Checks a pasted code and device changes while the player edits it.
+void test_profile_devices() {
+    Session session;
+
+    ask_for_profile(session);
+    click_on(session, "I HAVE A PROFILE");
+    settle(session);
+    session.press(PRESS_ACCEPT);
+    CHECK(session.front.ui().keys_out());
+    Input input;
+
+    input.device = Device::KEYBOARD;
+    input.typed = "abcd efgh jkmn pqrs\r\n";
+    session.frame(input);
+    CHECK(!session.front.ui().keys_out());
+    input.typed.clear();
+    input.device = Device::TOUCH;
+    session.frame(input);
+    CHECK(session.front.ui().keys_out());
+    input.device = Device::KEYBOARD;
+    input.edits = EDIT_ENTER;
+    session.frame(input);
+    const auto command = session.find(OPENRAC_FRONT_DO_ACCOUNT);
+
+    CHECK(command.id == OPENRAC_FRONT_PROFILE_RESTORE);
+    CHECK(command.text == std::string_view("abcd efgh jkmn pqrs"));
+}
+
+// Checks entry using only the mouse, which shares the keyboard's prompt device.
+void test_profile_mouse() {
+    Session session;
+
+    ask_for_profile(session);
+    click_on(session, "NEW PROFILE");
+    settle(session);
+    Point field{};
+
+    // The field starts below its 17-unit label.
+    for (const Recorder::Line& line : session.canvas.lines) {
+        // Aim a little below the centre of the label.
+        if (line.text == "NAME") {
+            field = {line.at.x + line.wide * 0.5f, line.at.y + 21.0f};
+        }
+    }
+
+    CHECK(field.y > 0);
+    session.click(field, Device::KEYBOARD);
+    Input mouse;
+
+    mouse.device = Device::KEYBOARD;
+    mouse.has_pointer = true;
+    session.frame(mouse);
+    CHECK(session.front.ui().keys_out());
+
+    // A failed check should not try to click keys that never opened.
+    if (session.front.ui().keys_out()) {
+        click_on(session, "a");
+        click_on(session, "b");
+        click_on(session, "c");
+        click_on(session, "Done");
+        settle(session);
+        const auto command = session.find(OPENRAC_FRONT_DO_ACCOUNT);
+
+        CHECK(command.id == OPENRAC_FRONT_PROFILE_CREATE);
+        CHECK(command.name == std::string_view("abc"));
+    }
+}
+
+// Checks that Enter advances to the password and sends only after the second field.
+void test_website_keyboard() {
+    Session session;
+
+    ask_for_profile(session);
+    click_on(session, "I HAVE A PROFILE");
+    click_on(session, "NO CODE");
+    settle(session);
+    Input input;
+
+    input.device = Device::KEYBOARD;
+    input.typed = "Nova";
+    input.edits = EDIT_ENTER;
+    session.frame(input);
+    CHECK(profile_command(session) == -1);
+    input.typed = "two words ü";
+    session.frame(input);
+    const auto command = session.find(OPENRAC_FRONT_DO_ACCOUNT);
+
+    CHECK(command.id == OPENRAC_FRONT_PROFILE_ADOPT);
+    CHECK(command.name == std::string_view("Nova"));
+    CHECK(command.text == std::string_view("two words ü"));
+}
+
+// Checks the warning for another network and a refusal with Back.
+void test_website_back() {
+    Session session;
+
+    open_settings(session);
+    click_on(session, "SIGN IN ON THE WEBSITE");
+    type(session, "ABCD2345");
+    click_on(session, "NEXT");
+    session.drop();
+    session.world.state.account.network = 2;
+    end_step(session, "ok");
+    CHECK(session.canvas.shows("another network"));
+    session.press(PRESS_BACK);
+    CHECK(profile_command(session) == OPENRAC_FRONT_PROFILE_DECLINE);
+}
+
+// Checks that a forgotten passphrase never becomes a website password.
+void test_locked_profile() {
+    Session session;
+
+    ask_for_profile(session);
+    session.world.state.account.phase = OPENRAC_FRONT_ACCOUNT_LOCKED;
+    settle(session);
+    type(session, "old passphrase");
+    click_on(session, "OPEN");
+    CHECK(profile_command(session) == OPENRAC_FRONT_PROFILE_UNLOCK);
+    end_step(session, "password");
+    CHECK(session.canvas.shows("passphrase is not right"));
+    click_on(session, "I FORGOT IT");
+    click_on(session, "NO CODE");
+    CHECK(session.front.memory().account.password.empty());
+    session.press(PRESS_BACK);
+    settle(session);
+    CHECK(session.canvas.shows("RESTORE"));
+    session.press(PRESS_BACK);
+    settle(session);
+    CHECK(session.canvas.shows("I FORGOT IT"));
+    click_on(session, "GUEST");
+    CHECK(profile_command(session) == OPENRAC_FRONT_PROFILE_PLAY);
+}
+
+// Checks that a used or expired browser code can be replaced without another approval.
+void test_website_expiry() {
+    Session session;
+
+    open_settings(session);
+    click_on(session, "SIGN IN ON THE WEBSITE");
+    click_on(session, "NEXT");
+    CHECK(profile_command(session) == -1);
+    settle(session);
+    CHECK(session.canvas.shows("This code is not right"));
+    type(session, "ABCD2345");
+    click_on(session, "NEXT");
+    CHECK(profile_command(session) == OPENRAC_FRONT_PROFILE_WEBSITE);
+    end_step(session, "invalid");
+    CHECK(session.canvas.shows("This code is not right"));
+    click_on(session, "NEXT");
+    session.drop();
+    end_step(session, "ok");
+    click_on(session, "YES");
+    CHECK(profile_command(session) == OPENRAC_FRONT_PROFILE_APPROVE);
+    session.world.state.account.site[0] = 0;
+    end_step(session, "expired");
+    CHECK(session.canvas.shows("too old") && session.canvas.shows("NEXT"));
+    CHECK(!session.canvas.shows("YES"));
+}
+
+// Run the game's scripted walk with the real pages and a launcher that answers here.
+void test_profile_walk() {
+    constexpr auto kName = "Q83490251";
+    constexpr auto kCode = "9AZQ-JKMN-P3YR-VX72";
+    Session session;
+    ProfileWalk walk(kName);
+    auto& state = session.world.state;
+    auto& account = state.account;
+    int plays = 0;
+
+    ask_for_profile(session);
+
+    for (int n = 0; n < 2000 && walk.page() != "restored"; ++n) {
+        const auto input = walk.frame(session.front, state);
+        if (walk.page() == "code" && input.presses == PRESS_ACCEPT) {
+            CHECK(walk.view(session.front, state) == "your code");
+        }
+        session.frame(input);
+        const auto command = session.find(OPENRAC_FRONT_DO_ACCOUNT);
+
+        if (!command.kind) {
+            continue;
+        }
+
+        switch (command.id) {
+            case OPENRAC_FRONT_PROFILE_CREATE:
+                CHECK(command.name == std::string_view(kName));
+                account.coded = OPENRAC_FRONT_CODE_UNSEEN;
+                break;
+            case OPENRAC_FRONT_PROFILE_SHOW_CODE:
+                put(account.code, kCode);
+                continue;
+            case OPENRAC_FRONT_PROFILE_PLAY:
+                ++plays;
+                put(state.me.name, kName);
+                account.ask = account.cover = 0;
+                account.coded = 1;
+                // Simulate the disc waiting inside PROFILES after DONE.
+                for (int frame = 0; frame < 20; ++frame) {
+                    CHECK(walk.view(session.front, state) == "login");
+                    const auto wait = walk.frame(session.front, state);
+                    CHECK(!wait.presses);
+                    session.frame(wait);
+                }
+                state.stage = OPENRAC_FRONT_STAGE_MENU;
+                continue;
+            case OPENRAC_FRONT_PROFILE_LEAVE:
+                CHECK(plays == 1);
+                state.stage = OPENRAC_FRONT_STAGE_NONE;
+                account = {};
+                ask_for_profile(session);
+                continue;
+            case OPENRAC_FRONT_PROFILE_RESTORE:
+                CHECK(command.text == std::string_view("9AZQJKMNP3YRVX72"));
+                break;
+            default:
+                CHECK(false);
+                return;
+        }
+
+        account.phase = OPENRAC_FRONT_ACCOUNT_READY;
+        put(account.name, kName);
+        put(account.tag, "0421");
+        put(account.result, "ok");
+        ++account.step;
+    }
+
+    CHECK(walk.page() == "restored" && plays == 2);
+}
+
+// The player can back out of a long registration, and sees a rate limit in plain words.
+void test_slow_profile() {
+    Session session;
+
+    ask_for_profile(session);
+    click_on(session, "NEW PROFILE");
+    type(session, "Nova");
+    click_on(session, "CREATE");
+    CHECK(profile_command(session) == OPENRAC_FRONT_PROFILE_CREATE);
+    end_step(session, "quota");
+    CHECK(session.canvas.shows("Too many requests"));
+    click_on(session, "CREATE");
+    CHECK(profile_command(session) == OPENRAC_FRONT_PROFILE_CREATE);
+    session.world.state.account.busy = 1;
+    put(session.world.state.account.result, "slow");
+    settle(session);
+    CHECK(session.canvas.shows("Still working"));
+    session.press(PRESS_BACK);
+    CHECK(profile_command(session) == OPENRAC_FRONT_PROFILE_CANCEL);
+    click_on(session, "BACK");
+    CHECK(profile_command(session) == OPENRAC_FRONT_PROFILE_CANCEL);
+}
+
+// Checks the name limit and the two distinct name refusals.
+void test_profile_names() {
+    // Try both ends of the range and one letter past each.
+    for (const auto* name : {"ab", "abc", "abcdefghijklmnop", "abcdefghijklmnopq"}) {
+        Session session;
+
+        ask_for_profile(session);
+        click_on(session, "NEW PROFILE");
+        type(session, name);
+        click_on(session, "CREATE");
+        const auto command = session.find(OPENRAC_FRONT_DO_ACCOUNT);
+
+        // The seventeenth character cannot be typed.
+        CHECK(command.id == OPENRAC_FRONT_PROFILE_CREATE);
+        CHECK(command.name == std::string_view(name).substr(0, 16));
+        end_step(session, "name");
+        CHECK(session.canvas.shows("3 to 16"));
+        click_on(session, "CREATE");
+        end_step(session, "close");
+        CHECK(session.canvas.shows("too much like"));
+    }
+}
+
+// Checks that a refused restore keeps the typed code and shows the reason.
+void test_restore_errors() {
+    // Try an empty code, both wrong lengths and the excluded signs.
+    for (const auto* text : {"", "ABCD-EFGH-JKLM-NPQ", "ABCD-EFGH-JKLM-NPQRS", "0O1I"}) {
+        Session session;
+
+        ask_for_profile(session);
+        click_on(session, "I HAVE A PROFILE");
+        type(session, text);
+        click_on(session, "RESTORE");
+
+        // The launcher rejects malformed codes without consulting the hub.
+        if (*text) {
+            CHECK(profile_command(session) == OPENRAC_FRONT_PROFILE_RESTORE);
+            end_step(session, "code");
+        }
+
+        CHECK(session.canvas.shows("This code is not right"));
+        CHECK(session.front.memory().account.code == text);
+    }
+}
+
+// Checks the messages the hub can give after a restore.
+void test_restore_refusals() {
+    const std::pair<const char*, const char*> reasons[] =
+        {{"deleted", "was deleted"}, {"full", "Too many devices"}, {"offline", "does not answer"}};
+
+    // Each refusal leaves the same code available for correction.
+    for (const auto& [word, message] : reasons) {
+        Session session;
+
+        ask_for_profile(session);
+        click_on(session, "I HAVE A PROFILE");
+        type(session, "ABCD-EFGH-JKMN-PQRS");
+        click_on(session, "RESTORE");
+        end_step(session, word);
+        CHECK(session.canvas.shows(message));
+        CHECK(session.front.memory().account.code == "ABCD-EFGH-JKMN-PQRS");
+    }
+}
+
+// Checks that rejected website passwords and a temporary limit leave the box usable.
+void test_website_refusals() {
+    Session session;
+
+    ask_for_profile(session);
+    click_on(session, "NEW PROFILE");
+    type(session, "Nova");
+    click_on(session, "CREATE");
+    end_step(session, "taken");
+    type(session, "wrong");
+
+    // The hub can throttle repeated wrong passwords.
+    for (const auto* word : {"password", "password", "busy"}) {
+        click_on(session, "IT IS MINE");
+        end_step(session, word);
+
+        // A throttle needs a different explanation from a wrong password.
+        if (std::string_view(word) == "busy") {
+            CHECK(session.canvas.shows("Wait"));
+        } else {
+            CHECK(session.canvas.shows("Wrong name or password") && session.canvas.shows("code"));
+        }
+    }
+
+    click_on(session, "OTHER NAME");
+    CHECK(session.front.memory().account.password.empty());
+    CHECK(session.front.memory().account.name.empty());
+}
+
+// Presses Accept without moving the selection. A complete code enables both logout choices.
+void check_confirmation(AccountStep step, int expected) {
+    Session session;
+    auto& account = session.world.state.account;
+
+    account.phase = OPENRAC_FRONT_ACCOUNT_READY;
+    account.coded = 1;
+    account.others = 1;
+    put(account.name, "Nova");
+    put(account.code, "ABCD-EFGH-JKMN-PQRS");
+    put(account.site, "openrac.dev");
+    settle(session);
+    show_account(session.front);
+    session.front.memory().account.step = step;
+    settle(session);
+    session.drop();
+    session.press(PRESS_ACCEPT);
+    CHECK(profile_command(session) == expected);
+
+    // Only the website needs to wait for a reply to the refusal.
+    if (step != AccountStep::APPROVE) {
+        CHECK(session.front.memory().account.step == AccountStep::HOME);
+    }
+}
+
+// Checks that the initial selection never authorizes a change in any disc language.
+void test_confirmation_focus() {
+    // A dismissal sends no command unless there is a code or website prompt to close.
+    for (int language = 1; language <= kLanguages; ++language) {
+        openrac_say_in(language);
+        check_confirmation(AccountStep::DELETE, -1);
+        check_confirmation(AccountStep::LEAVE, OPENRAC_FRONT_PROFILE_HIDE_CODE);
+        check_confirmation(AccountStep::OTHERS, -1);
+        check_confirmation(AccountStep::APPROVE, OPENRAC_FRONT_PROFILE_DECLINE);
+    }
+
+    openrac_say_in(1);
+}
+
+// Checks both directions of Tab from a field that has the caret.
+void test_profile_tab() {
+    Session session;
+    Input key;
+
+    ask_for_profile(session);
+    click_on(session, "I HAVE A PROFILE");
+    click_on(session, "NO CODE");
+    key.device = Device::KEYBOARD;
+    type(session, "Nova");
+    CHECK(session.front.editing());
+    key.presses = PRESS_NEXT;
+    session.frame(key);
+    CHECK(!session.front.editing());
+    type(session, "secret");
+    CHECK(session.front.memory().account.password == "secret");
+    key.presses = PRESS_PREVIOUS;
+    session.frame(key);
+    CHECK(!session.front.editing());
+    type(session, "2");
+    CHECK(session.front.memory().account.name == "Nova2");
+    CHECK(profile_command(session) == -1);
+}
+
+// Checks that leaving recovery removes the words even when another page reuses that field.
+void test_forget_recovery() {
+    Session session;
+
+    ask_for_profile(session);
+    click_on(session, "I HAVE A PROFILE");
+    type(session, "visible words");
+    CHECK(session.canvas.shows("visible words"));
+    session.press(PRESS_BACK);
+    CHECK(session.front.memory().account.code.empty());
+    click_on(session, "I HAVE A PROFILE");
+    CHECK(!session.canvas.shows("visible words"));
+    type(session, "another phrase");
+    click_on(session, "NO CODE");
+    CHECK(session.front.memory().account.code.empty());
+}
+
+// Checks that the restore page explains where the optional passphrase goes in each language.
+void test_recovery_help() {
+    // The disc orders Spanish before German.
+    constexpr std::array<const char*, kLanguages> kPhrase{
+        "passphrase", "phrase secrète", "frase de contraseña", "Passphrase", "frase segreta"
+    };
+
+    // Join the lines so a word wrap cannot change the check.
+    for (int language = 1; language <= kLanguages; ++language) {
+        Session session;
+        std::string message;
+
+        openrac_say_in(language);
+        ask_for_profile(session);
+        click_on(session, openrac_say("I HAVE A PROFILE"));
+        settle(session);
+
+        // The instruction can span several lines in the narrow box.
+        for (const auto& line : session.canvas.lines) {
+            message += line.text + " ";
+        }
+
+        const auto phrase = message.find(kPhrase[language - 1]);
+
+        CHECK(phrase != std::string::npos && message.find("24") < phrase);
+    }
+
+    openrac_say_in(1);
+}
+
+// Submits a recovery phrase or passphrase and checks that it is sent whole or refused.
+void check_recovery_input(bool locked, const std::string& input) {
+    Session session;
+
+    // Locked profiles open directly on the passphrase field.
+    if (locked) {
+        ask_for_profile(session, OPENRAC_FRONT_ACCOUNT_LOCKED);
+    } else {
+        ask_for_profile(session);
+        click_on(session, "I HAVE A PROFILE");
+    }
+
+    type(session, input.c_str());
+    click_on(session, locked ? "OPEN" : "RESTORE");
+    const auto command = session.find(OPENRAC_FRONT_DO_ACCOUNT);
+
+    // An oversized value stays in the editor for correction.
+    if (input.size() < sizeof command.text) {
+        CHECK(command.kind == OPENRAC_FRONT_DO_ACCOUNT && command.text == input);
+    } else {
+        settle(session);
+        CHECK(!command.kind && session.canvas.shows("255 UTF-8"));
+    }
+}
+
+// Checks both fields against the command's byte limit, including a paste past the editor limit.
+void test_recovery_length() {
+    // Leave room for the terminator and a two-byte final character.
+    constexpr std::size_t kLimit = sizeof(openrac_front_command::text) - 1;
+    const std::string exact = std::string(kLimit - 2, 'a') + "ü";
+
+    // A multibyte value can exceed the limit even when the editor accepts every character.
+    for (const auto& input : {exact, exact + "ü", std::string(kLimit + 1, 'x')}) {
+        check_recovery_input(false, input);
+        check_recovery_input(true, input);
+    }
+}
+
+// Checks the documented server page action against the parser and the online menu.
+void test_server_profile_action() {
+    Session session;
+
+    session.world.state.account.phase = OPENRAC_FRONT_ACCOUNT_EMPTY;
+    settle(session);
+    session.front.describe(described(R"({"schema":3,"revision":1,"show":"event","screens":[
+        {"id":"event","title":"Event","on":["online"],"items":[
+        {"kind":"button","label":"MY PROFILE","action":"game:profile"}]}]})"));
+    click_on(session, "MY PROFILE");
+    settle(session);
+    CHECK(session.front.popup_open() && session.canvas.shows("NEW PROFILE"));
+}
+
+// The code on show from the settings does not send the player online again.
+void test_a_code_to_look_at() {
+    Session session;
+
+    open_settings(session);
+    click_on(session, "SHOW MY CODE");
+    settle(session);
+    CHECK(profile_command(session) == OPENRAC_FRONT_PROFILE_SHOW_CODE);
+    CHECK(session.canvas.shows("ABCD-EFGH-JKMN-PQRS"));
+    session.press(PRESS_ACCEPT);
+    CHECK(profile_command(session) == OPENRAC_FRONT_PROFILE_HIDE_CODE);
+
+    // A stage change can also close the code without a button press.
+    click_on(session, "SHOW MY CODE");
+    session.drop();
+    session.world.state.stage = OPENRAC_FRONT_STAGE_NONE;
+    session.frame();
+    CHECK(profile_command(session) == OPENRAC_FRONT_PROFILE_HIDE_CODE);
+}
+
+// A finger gets the same on-screen keys as a pad, a keyboard none.
+void test_who_needs_on_screen_keys() {
+    for (const Device device :
+         {Device::PLAYSTATION, Device::XBOX, Device::TOUCH, Device::KEYBOARD}) {
+        Session session;
+        Input input;
+
+        ask_for_profile(session);
+        input.device = device;
+        input.presses = input.held = PRESS_ACCEPT;
+        session.frame(input);
+        input.presses = input.held = 0;
+        session.frame(input);
+        session.frame(input);
+        input.presses = input.held = PRESS_ACCEPT;
+        session.frame(input);
+        CHECK(session.front.editing());
+        CHECK(session.front.ui().keys_out() == (device != Device::KEYBOARD));
+    }
+}
+
+// Every step fits its box in every language and width, with the longest name and every trouble.
+void test_every_profile_box_draws() {
+    constexpr std::array<const char*, 21> kResults{"slow",     "timeout", "same",    "length",
+                                                   "ok",       "taken",   "close",   "name",
+                                                   "password", "code",    "offline", "busy",
+                                                   "quota",    "deleted", "wait",    "removed",
+                                                   "cooldown", "full",    "expired", "invalid",
+                                                   "failed"};
+
+    for (int language = 1; language <= kLanguages; ++language) {
+        openrac_say_in(language);
+
+        for (const float width : {kNarrowWidth, kWideWidth, look().widest}) {
+            for (int step = 0; step <= static_cast<int>(AccountStep::DELETE); ++step) {
+                for (std::size_t n = 0; n < kResults.size(); ++n) {
+                    Session session(width);
+                    openrac_front_account& account = session.world.state.account;
+
+                    account.phase = n % 2 == 0 && step == 0 ? OPENRAC_FRONT_ACCOUNT_EMPTY
+                                                            : OPENRAC_FRONT_ACCOUNT_READY;
+                    account.coded = n % 3 != 0;
+                    account.others = 4;
+                    account.network = static_cast<int>(n % 3);
+                    put(account.name, "WWWWWWWWWWWWWWWW");
+                    put(account.tag, "9999");
+                    put(account.site, std::string(63, 'w'));
+                    put(account.code, "WWWW-WWWW-WWWW-WWWW");
+                    settle(session);
+                    show_account(session.front);
+                    session.frame();
+                    session.front.memory().account.step = static_cast<AccountStep>(step);
+                    session.front.memory().account.name = "WWWWWWWWWWWWWWWW";
+                    session.front.memory().account.doing = OPENRAC_FRONT_PROFILE_RENAME + 1;
+                    account.busy = std::string_view(kResults[n]) == "slow";
+                    end_step(session, kResults[n]);
+                    CHECK(session.front.popup_open());
+                    CHECK(lines_outside(session, -1) == 0);
+                    CHECK(!session.canvas.clipped() && session.canvas.broken == 0);
+                }
+            }
+        }
+    }
+
+    openrac_say_in(1);
+}
+
 // The list of servers ends with the row that adds one, and only a server of the player's goes.
 void test_a_players_own_servers() {
     Session session;
@@ -3023,7 +4018,7 @@ void test_guest_screens() {
 
         state.social = state.friend_count = 0;
         settle(session);
-        CHECK(session.canvas.shows("Sign in with the launcher"));
+        CHECK(session.canvas.shows("Make a profile first"));
         state.stage = OPENRAC_FRONT_STAGE_ROOM;
         state.people_count = state.match.players = 2;
         settle(session);
@@ -4126,6 +5121,38 @@ void test_all() {
     test_long_rules_scroll();
     test_rules_before_the_menus();
     test_every_rules_box_draws();
+    test_a_new_profile();
+    test_a_name_from_the_website();
+    test_a_profile_comes_back();
+    test_the_ways_past_a_profile();
+    test_the_profiles_settings();
+    test_profile_pad_after_mouse();
+    test_profile_shortcuts();
+    test_profile_names();
+    test_slow_profile();
+    test_profile_walk();
+    test_restore_errors();
+    test_restore_refusals();
+    test_website_refusals();
+    test_code_survives_stage_change();
+    test_opening_timeout();
+    test_profile_devices();
+    test_profile_mouse();
+    test_website_keyboard();
+    test_website_back();
+    test_locked_profile();
+    test_website_expiry();
+    test_wait_for_code();
+    test_password_limit();
+    test_confirmation_focus();
+    test_profile_tab();
+    test_forget_recovery();
+    test_recovery_help();
+    test_recovery_length();
+    test_server_profile_action();
+    test_a_code_to_look_at();
+    test_who_needs_on_screen_keys();
+    test_every_profile_box_draws();
     test_a_players_own_servers();
     test_long_texts_stay_apart();
     test_the_selection_covers_nothing();

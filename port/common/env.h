@@ -172,6 +172,7 @@ enum class Var : std::uint16_t {
     PerfCapture,
     PickTrace,
     PlainServer,
+    PlayerName,
     PlayTrace,
     PlayTraceSave,
     Press,

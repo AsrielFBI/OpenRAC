@@ -44,7 +44,7 @@ void draw_without(Front& front, Area body) {
         : state.social != 0
             ? say("A clan is a group with a name of its own, a message for its members and its own "
                   "row in the ranking. Start one, or wait for a clan's leader to invite you.")
-            : say("Sign in with the launcher to start or join a clan."),
+            : say("Make a profile to start or join a clan."),
         kBodyText,
         theme::kGold,
         18.0f,

@@ -563,7 +563,7 @@ def run_route(route: Route, exe: Path, data: Path, out: Path, timeout: float,
         # The walker's own server has a certificate of its own: its pin stays out of the player's.
         env.update(own_data_home(data_home))
     # A small window: its pictures are written as fast as they come, so a crash loses none.
-    (rdir / "settings.ini").write_text(f"window_size = {WINDOW_SIZE}\naspect = {ASPECT}\n")
+    (rdir / "settings.ini").write_text(f"window_size = {WINDOW_SIZE}\naspect = {ASPECT}\n", newline="\n")
     cmd = [str(exe), "--data", str(data), *card, "--controls", str(rdir / "controls"),
            *extra, "--window", "--skip-movies",
            "--settings", str(rdir / "settings.ini"), "--frames", str(end)]

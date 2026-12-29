@@ -4,8 +4,8 @@
  * TEST ONLY, off unless OPENRAC_RAC3_FRONT_DEMO=SCREEN is set: a made-up server for the online
  * front end, so every screen can be tried and photographed without one. SCREEN is the screen to
  * start on (online, servers, find, create, lobby, staging, results, friends, clan, stats,
- * settings, settings-graphics, settings-game, settings-controls and more: openrac/mp_front_demo.h).
- * This file is what the server has.
+ * profile, settings, settings-graphics, settings-game, settings-controls and more).
+ * See openrac/mp_front_demo.h for the server screens. This file is what the server has.
  * The options of a new game, the filters and the settings are the real ones. */
 #include "openrac/mp_front_demo.h"
 
@@ -556,9 +556,25 @@ static const openrac_front_demo_game GAME = {
 };
 
 int rac3_front_demo(openrac_front_state* state) {
-    return openrac_front_demo(&GAME, openrac_env_string("OPENRAC_RAC3_FRONT_DEMO"), state);
+    const char* wanted = openrac_env_string("OPENRAC_RAC3_FRONT_DEMO");
+
+    /* Show the first visit without a launcher, a server or a saved profile. */
+    if (wanted && strcmp(wanted, "profile") == 0) {
+        memset(state, 0, sizeof *state);
+        state->account.cover = 1;
+        state->account.ask = 1;
+        state->account.phase = OPENRAC_FRONT_ACCOUNT_EMPTY;
+        return 1;
+    }
+
+    return openrac_front_demo(&GAME, wanted, state);
 }
 
 void rac3_front_demo_command(const openrac_front_command* command) {
-    openrac_front_demo_command(command);
+    const char* wanted = openrac_env_string("OPENRAC_RAC3_FRONT_DEMO");
+
+    /* The profile example has no demo server to answer commands. */
+    if (wanted && strcmp(wanted, "profile") != 0 && command->kind != OPENRAC_FRONT_DO_ACCOUNT) {
+        openrac_front_demo_command(command);
+    }
 }

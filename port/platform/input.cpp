@@ -594,13 +594,27 @@ void Input::text_input(const SDL_Event& event) {
     }
 }
 
+namespace {
+
+// Starts SDL's text input without the system's on-screen keyboard: each menu that types here draws
+// keys of its own, which the system's would cover on Android and the Steam Deck.
+bool start_text(SDL_Window* window) {
+    SDL_SetHint(SDL_HINT_ENABLE_SCREEN_KEYBOARD, "0");
+    const bool started = SDL_StartTextInput(window);
+    SDL_ResetHint(SDL_HINT_ENABLE_SCREEN_KEYBOARD);
+
+    return started;
+}
+
+}  // namespace
+
 void Input::set_typing(bool on) {
     SDL_Window* window = SDL_GetKeyboardFocus();
 
     // On: SDL's text input in the window with the keyboard (again, if something else turned it
     // off since). With no window focused it waits for the next call.
     if (on) {
-        if (window != nullptr && !SDL_TextInputActive(window) && SDL_StartTextInput(window)) {
+        if (window != nullptr && !SDL_TextInputActive(window) && start_text(window)) {
             m_started_text = true;
         }
 

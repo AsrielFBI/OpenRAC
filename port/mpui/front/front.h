@@ -35,6 +35,41 @@ enum class Popup : std::uint8_t {
     PROMPT,      // One line of text: a password, a name, a whisper.
     CONFIRM,     // Yes or no before something that cannot be undone.
     INVITATION,  // The invitation this player got, to accept or decline.
+    ACCOUNT,     // The player's profile and its settings.
+};
+
+// What the profile's box shows.
+enum class AccountStep : std::uint8_t {
+    HOME,  // What there is to do with the profile, or without one.
+    NEW,
+    TAKEN,  // The new name is somebody's: perhaps the player's own, from the website.
+    RESTORE,
+    ADOPT,   // An account that is only on the website.
+    LOCKED,  // An old profile behind a passphrase.
+    CODE,
+    RENAME,
+    WEBSITE,
+    APPROVE,  // Whether to sign in on the website that asks.
+    OTHERS,
+    LEAVE,
+    DELETE,
+};
+
+struct AccountMemory {
+    AccountStep step = AccountStep::HOME;
+    std::string name;
+    std::string password;
+    std::string code;
+    const char* trouble = "";  // What went wrong last.
+    bool good = false;         // That is good news instead.
+    bool fresh = true;         // The step is new on screen: it chooses where to start.
+    bool made = false;         // The code on show is a new profile's.
+    bool asked = false;        // The way into online play had the box last frame.
+    int doing = 0;             // The step the launcher works on, and one more.
+    std::uint32_t was = 0;     // openrac_front_account::step before it.
+
+    // Wipes the player's input when the page closes.
+    void forget();
 };
 
 // What the screens and popups keep between frames.
@@ -73,6 +108,7 @@ struct Memory {
     std::uint32_t rules = 0;      // The rules on show, how far they were, and since when.
     int rules_state = -1;
     double rules_since = 0.0;
+    AccountMemory account;
 };
 
 // The front end's state. The game's thread owns the one there is.
@@ -193,6 +229,8 @@ private:
     void draw_status(const Area& area);
     // The rules of a server on the way in, over the screen or before the first one.
     void draw_rules();
+    // The profile, which the way into online play asks for.
+    void draw_account();
     // The game's message, over everything.
     void draw_notice();
     // The card of an invitation, on the screens that do not show it themselves. Select opens it.
@@ -249,6 +287,9 @@ void draw_penalty_popup(Front& front);
 void draw_prompt_popup(Front& front);
 void draw_confirm_popup(Front& front);
 void draw_invitation_popup(Front& front);
+void draw_account_popup(Front& front);
+// Opens the profile's popup from its first step.
+void show_account(Front& front);
 // Returns the answer to the state's rules: 1 accepts, or tries again; 0 closes; -1 none yet.
 int draw_rules_popup(Front& front);
 

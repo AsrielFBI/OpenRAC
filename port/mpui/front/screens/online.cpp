@@ -23,7 +23,10 @@ struct Command {
     std::string_view name;  // What a server leaves it out by.
 };
 
-constexpr std::array<Command, 9> kCommands{{
+// The command that opens the profile's box.
+constexpr std::string_view kProfile = "profile";
+
+constexpr std::array<Command, 10> kCommands{{
     {"QUICK MATCH", OPENRAC_FRONT_CLOSED, "quick_match"},
     {"FIND GAME", OPENRAC_FRONT_FIND, "find"},
     {"CREATE GAME", OPENRAC_FRONT_CREATE, "create"},
@@ -31,6 +34,7 @@ constexpr std::array<Command, 9> kCommands{{
     {"FRIENDS", OPENRAC_FRONT_FRIENDS, "friends"},
     {"CLAN", OPENRAC_FRONT_CLAN, "clan"},
     {"STATS", OPENRAC_FRONT_STATS, "stats"},
+    {"PROFILE", OPENRAC_FRONT_CLOSED, kProfile},
     {"SERVERS", OPENRAC_FRONT_SERVERS, "servers"},
     {"SETTINGS", OPENRAC_FRONT_SETTINGS, "settings"},
 }};
@@ -39,6 +43,14 @@ constexpr std::array<Command, 9> kCommands{{
 constexpr std::string_view kAfterPages = "servers";
 // What the menu leaves of its column for the help under it.
 constexpr float kHelpRoom = 88.0f;
+
+// Whether the menu goes without `command`: by the server's wish, or because nothing here keeps a
+// profile.
+bool is_missing(Front& front, const Command& command) {
+    return front.pages().hides(command.name)
+           || (command.name == kProfile
+               && front.state().account.phase == OPENRAC_FRONT_ACCOUNT_NONE);
+}
 
 // What the help box says about the command under the selection.
 std::string help_text(const openrac_front_state& state, int command) {
@@ -84,6 +96,11 @@ std::string help_text(const openrac_front_state& state, int command) {
         case 6:
             return say("Your record in every mode, and the ranking.");
         case 7:
+            return state.account.phase == OPENRAC_FRONT_ACCOUNT_READY
+                       ? say("Your name, your code and where you are signed in.")
+                       : say("Make a profile, or bring yours back. It keeps your name, friends and "
+                             "stats.");
+        case 8:
             return say("Choose another server. You are on {0}.", link.server);
         default:
             return say("Picture, sound, controls, voice, chat and online preferences.");
@@ -171,7 +188,7 @@ void draw_open_games(Front& front, const Area& area) {
 
 int online_command_count(Front& front) {
     const auto left_out = [&front](const Command& command) {
-        return front.pages().hides(command.name);
+        return is_missing(front, command);
     };
 
     return static_cast<int>(
@@ -185,7 +202,7 @@ void draw_online_commands(Front& front, const std::function<Area()>& next) {
     Ui& ui = front.ui();
     const std::vector<int> pages = front.pages().offered("online");
     const auto left_out = [&front](const Command& command) {
-        return front.pages().hides(command.name);
+        return is_missing(front, command);
     };
     Memory& memory = front.memory();
     bool first = true;
@@ -220,6 +237,8 @@ void draw_online_commands(Front& front, const std::function<Area()>& next) {
         if (ui.command(row, label)) {
             if (command.screen != OPENRAC_FRONT_CLOSED) {
                 front.open(command.screen);
+            } else if (command.name == kProfile) {
+                show_account(front);
             } else {
                 front.send(searching ? OPENRAC_FRONT_DO_CANCEL : OPENRAC_FRONT_DO_QUICK_MATCH);
             }
@@ -325,7 +344,7 @@ void draw_online_news(Front& front, const Item& strip, Area line) {
         if (strip.chosen) {
             front.confirm(say("MESSAGE OF THE DAY"), state.motd, {});
             front.memory().prompt_note =
-                say("No server needs your recovery words. Type them only in the launcher.");
+                say("No server needs your code. Type it only under PROFILE.");
         }
 
         return;
@@ -405,7 +424,7 @@ void draw_friends_online(Front& front, const Area& rows, float pitch, TextStyle 
     spec.key = [&state](int n) {
         return state.friends[n].key;
     };
-    spec.empty = state.social == 0         ? say("Sign in with the launcher")
+    spec.empty = state.social == 0         ? say("Make a profile first")
                  : state.friend_count == 0 ? say("Add friends from the lobby or after a game")
                                            : say("No friend is online now");
     const ListResult result = ui.list(rows, spec, [&](const ListRow& row) {

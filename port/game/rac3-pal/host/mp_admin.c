@@ -403,7 +403,7 @@ static int sanction_packet(reader r) {
          NULL,
          NULL,
          NULL,
-         "Change your name in the launcher",
+         "Change your name under PROFILE",
          "Team changed",
          "Address banned",
          "Game closed"};

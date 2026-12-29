@@ -1161,7 +1161,7 @@ void mp_talk_tick(void) {
         }
     }
     /* Refresh local profile changes twice a minute without a hub round trip. */
-    if (talk->now() >= sending.social_at && openrac_env_string("OPENRAC_SIGNER")) {
+    if (talk->now() >= sending.social_at) {
         sending.social_at = talk->now() + 30000;
         (void)openrac_social_refresh();
         if (talk->activity) {
@@ -1176,9 +1176,7 @@ void mp_talk_tick(void) {
 
 void mp_talk_open(void) {
     const mp_talk_state at = here();
-    if (openrac_env_string("OPENRAC_SIGNER")) {
-        (void)openrac_social_refresh();
-    }
+    (void)openrac_social_refresh();
     openrac_online.active = 1;
     openrac_online.extended = at.extended;
     openrac_online.session = at.session;

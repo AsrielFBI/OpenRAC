@@ -483,7 +483,7 @@ int mp_net_link_open(net_link* l, const char* host, const char* port, const char
     l->features = 0;
     l->tokens_ms = 0; /* a new connection: a full budget */
     l->state = 2;
-    rac3_mp_log("[info] rac3: online: connecting to the OpenRAC %s as %s\n", what, name);
+    rac3_mp_log("[info] rac3: online: connecting to the OpenRAC %s\n", what);
     /* The initial address may itself be a locked standalone region. Request
      * the channel handshake there too, before checking FEATURE_SERVERS. */
     /* Discovery stays at 48. The game link adds structured notices (CLIENT_CHAT is always set). */

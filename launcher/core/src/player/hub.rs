@@ -12,9 +12,14 @@ use zeroize::Zeroizing;
 use super::Result;
 use crate::transport::Tls;
 
-pub(super) const BUSY: &str = "Wait a few minutes before trying again.";
-pub(super) const OFFLINE: &str = "The hub isn't available. You can still play under your key tag.";
-const INVALID: &str = "The hub didn't send a valid reply.";
+/// The hub does not answer.
+pub(super) const OFFLINE: &str = "offline";
+const INVALID: &str = "failed";
+/// What the hub refuses a request with. The words go to the game, which says them in its language.
+const REFUSALS: [&str; 16] = [
+    "busy", "close", "cooldown", "depth", "expired", "home", "invalid", "linked", "missing", "owner", "password",
+    "quorum", "quota", "stale", "taken", "wait",
+];
 const HELLO: u8 = 0;
 const OFFER: u8 = 6;
 const ACCOUNT: u8 = 13;
@@ -106,6 +111,15 @@ pub(crate) fn with_password_peer(reply: Reply, test: impl FnOnce()) {
     test();
 }
 
+/// DirectoryConstants.WORK_PREFIX is six hex digits. Only the in-memory peer asks for less.
+pub(super) fn work_bytes() -> usize {
+    #[cfg(test)]
+    if PEER.with_borrow(Option::is_some) {
+        return 1;
+    }
+    3
+}
+
 impl<'a> Hub<'a> {
     pub fn new(host: &'a str, port: u16) -> Self {
         // The protocol specifies no idle lifetime for launcher sockets. Drop the stream with the
@@ -130,7 +144,7 @@ impl<'a> Hub<'a> {
         if let Some(result) = PEER.with_borrow_mut(|peer| peer.as_mut().map(|ask| ask(request, password))) {
             return result;
         }
-        let mut slot = self.link.as_ref().ok_or(BUSY)?.lock().map_err(|_| OFFLINE)?;
+        let mut slot = self.link.as_ref().ok_or("busy")?.lock().map_err(|_| OFFLINE)?;
         if let Some(mut tls) = slot.take() {
             pace(&tls)?;
             if tls.ready().map_err(|_| OFFLINE)? {
@@ -239,7 +253,7 @@ fn introduce(stream: &mut (impl Read + Write)) -> FrameResult<()> {
         return Err(INVALID.into());
     }
     if offer[13] & (FEATURE_KEYS | FEATURE_SERVERS) != FEATURE_KEYS | FEATURE_SERVERS {
-        return Err("This hub needs an update to use player keys.".into());
+        return Err(INVALID.into());
     }
     Ok(())
 }
@@ -267,33 +281,16 @@ fn exchange(stream: &mut (impl Read + Write), request: &str, password: &str) -> 
 }
 
 /// The hub has a newer record than the one a change was made from. Nothing was changed.
-pub(crate) const STALE: &str = "Another device changed your account. Refresh and try again.";
+pub(crate) const STALE: &str = "stale";
 
 fn interpret(request: &str, code: String) -> Result<String> {
-    match code.as_str() {
-        "quota" => Err("That list is full, or an invitation is already pending. Wait before sending more.".into()),
-        "home" => Err("Check each home address and ask your hub which mirrors it supports.".into()),
-        "quorum" => Err("Choose five friends of at least 30 days. Three different approvals are required.".into()),
-        "wait" => Err("A recovery or cancellation delay is still in effect.".into()),
-        "missing" if request.starts_with("home:") => Err("Player or invitation not found.".into()),
-        "expired" if request.starts_with("home:") => Err("This request expired. Refresh and check your clock.".into()),
-        "invalid" if request.starts_with("home:") => {
-            Err("The home refused this request. Check its address and version.".into())
-        }
-        "password" => Err("Check the name, including capitals, and password.".into()),
-        "expired" if request.starts_with("web:") => Err("That code expired. Get a new one on the website.".into()),
-        "stale" => Err(STALE.into()),
-        "owner" | "linked" => Err("This device can't make that change.".into()),
-        "depth" => Err("Link from an earlier device or use your recovery words.".into()),
-        "expired" => Err("Make a new code on the device you're linking.".into()),
-        "cooldown" => Err("You can change your name once every 30 days.".into()),
-        "busy" => Err(BUSY.into()),
-        "invalid" => Err("Check the name or device code and try again.".into()),
-        "taken" | "close" if request.starts_with("apply:") => {
-            Err("That name is taken or too close to another name.".into())
-        }
-        _ => Ok(code),
+    // Lookups return some refusal words as data. Pass actual errors to the game's own messages.
+    let answer = (request.starts_with("check:") && matches!(code.as_str(), "taken" | "close" | "invalid"))
+        || (request.starts_with("status:") && code == "missing");
+    if !answer && REFUSALS.contains(&code.as_str()) {
+        return Err(code);
     }
+    Ok(code)
 }
 
 #[cfg(test)]
@@ -369,16 +366,44 @@ mod tests {
             Ok(())
         }
     }
-    #[test]
-    fn the_hub_offer_precedes_a_framed_directory_request() {
+    fn replying(code: &str) -> Peer {
         let mut peer = Peer::default();
         send(peer.replies.get_mut(), &[0; 5]).unwrap();
         let mut offer = [0; 22];
         offer[0] = OFFER;
         offer[13] = FEATURE_SERVERS | FEATURE_KEYS;
         send(peer.replies.get_mut(), &offer).unwrap();
-        send(peer.replies.get_mut(), &[ACCOUNT, REPLY, 0, 4, b'f', b'r', b'e', b'e']).unwrap();
+        let mut frame = vec![ACCOUNT, REPLY];
+        string(&mut frame, code).unwrap();
+        send(peer.replies.get_mut(), &frame).unwrap();
         introduce(&mut peer).unwrap();
+        peer
+    }
+
+    #[test]
+    fn only_the_fake_hub_accepts_short_registration_work() {
+        assert_eq!(work_bytes(), 3);
+        with_peer(Box::new(|_| unreachable!()), || assert_eq!(work_bytes(), 1));
+        assert_eq!(work_bytes(), 3);
+    }
+
+    #[test]
+    fn lookups_pass_on_the_hubs_limits() {
+        for (request, refusal) in [("check:41", "quota"), ("status:41", "busy")] {
+            let reply = exchange(&mut replying(refusal), request, "").unwrap();
+            assert_eq!(interpret(request, reply), Err(refusal.into()));
+        }
+        for (request, answer) in
+            [("check:41", "taken"), ("check:41", "close"), ("check:41", "invalid"), ("status:41", "missing")]
+        {
+            let reply = exchange(&mut replying(answer), request, "").unwrap();
+            assert_eq!(interpret(request, reply).unwrap(), answer);
+        }
+    }
+
+    #[test]
+    fn the_hub_offer_precedes_a_framed_directory_request() {
+        let mut peer = replying("free");
         assert_eq!(exchange(&mut peer, "check:41", "").unwrap(), "free");
         let mut sent = Cursor::new(peer.sent);
         let hello = receive(&mut sent).unwrap();

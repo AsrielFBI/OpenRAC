@@ -249,6 +249,7 @@ add_library(openrac_mpui STATIC
   mpui/front/screens/person.cpp
   mpui/front/screens/popups.cpp
   mpui/front/screens/results.cpp
+  mpui/front/screens/account.cpp
   mpui/front/screens/rules.cpp
   mpui/front/screens/server.cpp
   mpui/front/screens/servers.cpp
@@ -962,6 +963,13 @@ openrac_add_test(rac3_mp_backdrop SOURCES tests/rac3_mp_backdrop_test.cpp
 openrac_add_c_test(rac3_mp_results
   INCLUDES tests/rac3_host game/common/include runtime/include game/rac3-pal/host)
 openrac_add_c_test(rac3_mp_filters INCLUDES game/rac3-pal/host)
+# The online entry runs against a fake list with each release's addresses.
+foreach(region pal ntsc)
+  openrac_add_c_test(rac3_mp_way_in_${region} NO_STRICT_ALIASING
+    SOURCES tests/rac3_mp_way_in_test.c game/rac3-pal/host/mp_way_in.c game/common/lib/mp_account.c
+    INCLUDES game/rac3-${region}/host tests/rac3_host game/rac3-pal/host game/common/include
+      runtime/include . ../sdk/include)
+endforeach()
 # Exercise the real stream, lobby, chat and party implementations without linking a disc.
 if(APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
   # Once with each disc's addresses: rac3_version.h is the first folder's on the include path.
@@ -981,7 +989,7 @@ if(APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
       game/common/lib/mp_front_settings.c game/common/lib/mp_filter_rows.c
         tests/rac3_mp_settings_test.c
       game/rac3-pal/host/mp_bot_host.c game/rac3-pal/host/mp_bot_link.c tests/rac3_mp_bots_test.c
-      game/common/lib/mp_known.c game/common/lib/mp_rules.c game/common/lib/mp_status.c)
+      game/common/lib/mp_account.c game/common/lib/mp_known.c game/common/lib/mp_rules.c game/common/lib/mp_status.c)
     target_compile_options(${program}_test PRIVATE -ffunction-sections -fdata-sections)
     if(APPLE)
       target_link_options(${program}_test PRIVATE -Wl,-dead_strip)
@@ -1065,10 +1073,16 @@ openrac_add_c_test(rac4_mp_front NO_STRICT_ALIASING
   game/rac4-ntsc/host/mp_front_words.c game/rac4-ntsc/host/mp_front_create.c
   game/rac4-ntsc/host/mp_front_filter.c game/rac4-ntsc/host/mp_front_letters.c
   game/common/lib/mp_front_people.c game/common/lib/mp_front_settings.c
-  game/common/lib/mp_filter_rows.c game/common/lib/mp_known.c game/common/lib/mp_rules.c
+  game/common/lib/mp_filter_rows.c game/common/lib/mp_account.c game/common/lib/mp_known.c game/common/lib/mp_rules.c
   game/common/lib/mp_text.c game/common/net/frame.c
   INCLUDES . game/common/include runtime/include ../sdk/include game/rac4-ntsc/host
   DEFINITIONS MP_ROOM_LIMIT=24 LIBS openrac_words Threads::Threads)
+# Keyboard input passes whole UTF-8 characters into the online menus.
+openrac_add_c_test(mp_front_input SOURCES tests/mp_front_input_test.c game/common/lib/mp_front_input.c
+  INCLUDES . game/common/include runtime/include ../sdk/include)
+# The player's profile between the game and the launcher.
+openrac_add_c_test(mp_account SOURCES tests/mp_account_test.c game/common/lib/mp_account.c
+  INCLUDES . game/common/include runtime/include)
 # What a server says beside the game: its staff, notices, invitations and ladder, from packets here.
 openrac_add_c_test(mp_server NO_STRICT_ALIASING
   SOURCES tests/mp_server_test.c game/common/lib/mp_server.c game/common/lib/mp_staff.c

@@ -328,7 +328,6 @@ mod tests {
         let view = View {
             root: d.root.clone(),
             name: "Nick".into(),
-            output: "private".into(),
             devices: vec![d.id()],
             favourites: vec!["x".repeat(255); 32],
             ..Default::default()

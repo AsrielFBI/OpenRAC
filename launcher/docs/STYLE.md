@@ -302,22 +302,6 @@ the click puts it back. With reduced motion the game starts at once.
 On Android a game's page has no Play, Mods switch or menu (they are beside the
 disc); its band has a "‹ Games" button.
 
-## Online sign-in and profile
-
-One dialog (`PlayerAccount.svelte`), its steps in `src/lib/accountFlow.svelte.ts`.
-
-- Every screen is an `AccountPanel`: a title, content that scrolls, a foot that
-  stays in view. The foot has the quiet way out on the left, the gold button on
-  the right, and what went wrong above them.
-- Making a player is four short steps with a bar under the title. The steps
-  share one height, so the buttons stay in place.
-- The profile's parts are Settings' tabs in one row, swiped sideways when
-  narrow. Rows as in Settings; rare things fold away.
-- A low window (520 px) is wider and drops the profile's title. With a phone's
-  keyboard open (300 px) the whole screen scrolls.
-- `e2e/account.test.ts` checks every screen at many window sizes: nothing may
-  leave the dialog. Try them in the preview with `?account=active` (mockPlayer.ts).
-
 ## The update screen
 
 A new launcher has a screen of its own over the whole window, the same on a

@@ -14,18 +14,26 @@ online, start with [MULTIPLAYER_UI.md](MULTIPLAYER_UI.md).
 
 ## 1. What the port adds
 
-The lobby is one screen manager with a stack of screens. It runs in three situations:
+The lobby uses one screen manager with a stack of screens.
 
 | Where the player is | Who draws | Who reads the input |
 |---|---|---|
 | online, logged in, and in local play | the online menus (`port/mpui/front`) | the online menus; the lobby gets only what they press for the player |
-| the login pages and profiles | the game | the game, with the mouse, touch and keyboard added |
+| online entry and PROFILE | the online menus | the online menus, with the disc's list covered |
+| offline profile editor and other disc pages | the game | the game, with the mouse, touch and keyboard added |
 | online while both the hub's and the game server's links are lost, for the seconds until the next try | the game | the game, as above |
 
-Four wraps (`mp/libraries.tsv`) connect the port:
+On ONLINE PLAY, YOUR PROFILE offers a new name, a restore code or guest play. If the name
+belongs to a website account, its owner can enter the password there. The game shows the new
+code before going online. Keep it private. PROFILE in the online menu also handles website
+sign-in, renaming, logout and deletion. Without a launcher the game goes straight in as a
+guest and hides PROFILE. See [the profile guide](../../launcher/docs/PLAYER_KEYS.md).
+
+These wraps in `mp/libraries.tsv` connect the port.
 
 | Function | What the port does there |
 |---|---|
+| 0x0068C0E0, the PROFILES update | waits for the card and the player's choice, then sends LOGIN or BACK |
 | 0x00686138, the menu event from the pad | gives the input to the online menus while they are up, else adds the mouse, the touch and the keyboard |
 | 0x006862D0, the manager's update | types into the on-screen keyboard before it; after it, learns the current screen, shows waiting messages and carries out what the online menus asked for |
 | 0x005D69C0, the 2D pass | draws the online menus while they are up, else spreads the game's backdrop over a wide window |
@@ -35,7 +43,8 @@ The files, in `port/game/rac3-pal/host/`:
 
 | File | What it does |
 |---|---|
-| `mp_ui.c` | the four wraps, the current screen, the host's START, the skins and teams a player may take, BUDDIES and CLAN greyed without the launcher |
+| `mp_way_in.c`, `mp_standins.c` | cover the online disc list, use a local record for character and settings and accept the selected city on first login |
+| `mp_ui.c` | the menu input, update and drawing wraps, the current screen, the host's START, the skins and teams a player may take, BUDDIES and CLAN greyed without the launcher |
 | `mp_ui_pointer.c` | the mouse, the touch and the keyboard's keys on the game's screens |
 | `mp_ui_keyboard.c` | typing, marking and pasting in the on-screen keyboard; its letters kept for the chat of a match |
 | `mp_ui_notices.c` | the messages that wait, a locked server's password, refusals |
@@ -168,7 +177,7 @@ A label is at most 32 bytes. `help` (160 bytes) shows at the side while the item
 |---|---|
 | `back` | closes the page |
 | `open:ID` | opens another page |
-| `game:NAME` | in the menu: `quick_match`, `find`, `create`, `lobby`, `friends`, `clan`, `stats`, `servers`, `settings`. In a room: `ready`, `start`, `leave`, which asks first |
+| `game:NAME` | in the menu: `quick_match`, `find`, `create`, `lobby`, `friends`, `clan`, `stats`, `profile`, `servers`, `settings`. In a room: `ready`, `start`, `leave`, which asks first |
 | `server:KEY` | sends the server an ACTION: the key, a value (a choice's place, a toggle's 0 or 1, a number, a table's row; 0 for the others), and what was typed |
 
 A button takes any of them, the other items only `server:`. A choice, toggle or number is sent when
@@ -343,8 +352,8 @@ player's name. The bank lines used:
 | Account already playing | 0x1288 "Account already logged in…" | none |
 | Malformed login answer | 0x128B "Login failed! Please check your account details…" | none |
 | Clock more than 60 s from the server's | 0xF78 "Login failed" | "Your device's clock is wrong. Set the right time and try again." |
-| Launcher silent, or it refused to sign | 0xF78 "Login failed" | "The launcher did not answer. …" or "The launcher did not sign you in. …" |
-| Server refuses the Player key | 0xF78 "Login failed" | "The server did not accept your player key. Check it in the launcher." |
+| Launcher silent, or it refused to sign | 0xF78 "Login failed" | "The launcher did not answer. …" or "Your profile is locked. …" |
+| Server refuses the Player key | 0xF78 "Login failed" | "The server did not accept your profile. Check it under PROFILE." |
 | Mods loaded | 0xF78 "Login failed" | "Please turn off mods and try again." (the local check names them) |
 | Rules not accepted | none | none: the game shows the rules to accept |
 | Other version or room size | 0xF6C "Connection failed" | "This server needs …" |

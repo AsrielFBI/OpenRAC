@@ -474,7 +474,7 @@ static void on_offer(struct mp_client* c, reader r) {
         c->phase = MP_CHALLENGE;
         begin(c, PACKET_ACCOUNT, ACCOUNT_BEGIN);
         end(c);
-    } else if (openrac_env_string("OPENRAC_SIGNER")) {
+    } else if (openrac_player_signed()) {
         /* The launcher's proof never goes to a server that takes none. */
         give_up(c, ERROR_SESSION_INVALID);
     } else {

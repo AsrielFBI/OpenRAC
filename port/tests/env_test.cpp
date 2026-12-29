@@ -341,6 +341,9 @@ void test_the_table_is_in_order_and_complete() {
 
     CHECK(place == static_cast<std::size_t>(Var::Write) + 1);
 
+    // The launcher supplies the fallback name for the disc's online record.
+    CHECK(env::find("OPENRAC_PLAYER_NAME").has_value());
+
     // find takes the whole name, exactly.
     CHECK(!env::find("OPENRAC_NOT_A_VARIABLE").has_value());
     CHECK(!env::find("TRACE_CD").has_value());

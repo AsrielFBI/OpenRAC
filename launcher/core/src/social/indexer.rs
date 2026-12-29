@@ -1,13 +1,8 @@
 //! The player chooses a ranking hub independently of game and home addresses.
-//! Replays require an explicit launcher action. The game can only read ladders.
-use super::{history, lookup, profile, Device, Hub, Result, INVALID};
+//! The game can only read ladders.
+use super::{lookup, profile, Device, Hub, Result, INVALID};
 use crate::multiplayer::endpoint;
 use crate::online::OnlineGame;
-
-pub(super) fn check(address: &str, d: &Device) -> Result<u64> {
-    let (host, port) = endpoint(address)?;
-    time(&Hub::new(&host, port), d)
-}
 
 fn time(hub: &Hub<'_>, d: &Device) -> Result<u64> {
     let info = lookup(hub, &d.root)?;
@@ -79,30 +74,6 @@ fn valid(mut data: &[u8], op: u32, limit: usize) -> bool {
         data = &data[15 + length + values * 4..];
     }
     data.is_empty()
-}
-
-pub(super) fn replay(address: &str, d: &Device) -> Result<String> {
-    let (host, port) = endpoint(address)?;
-    let hub = Hub::new(&host, port);
-    let now = time(&hub, d)?;
-    let at = std::time::Instant::now();
-    let (mut stored, mut duplicate, mut refused) = (0, 0, 0);
-    for file in history::files() {
-        let Some(bytes) = history::receipt(&file) else {
-            continue;
-        };
-        if history::parse(&bytes, &d.root).is_none() {
-            continue;
-        }
-        let command = profile::command(d, "receipt", now + at.elapsed().as_secs(), &hex::encode(bytes))?;
-        match hub.ask(&format!("home:{command}"), "")?.as_str() {
-            "STORED" => stored += 1,
-            "DUPLICATE" => duplicate += 1,
-            "REJECTED" | "UNTRUSTED" | "DELETED" | "CONFLICT" => refused += 1,
-            _ => return Err(INVALID.into()),
-        }
-    }
-    Ok(format!("{stored} added, {duplicate} already ranked, {refused} refused."))
 }
 
 #[test]

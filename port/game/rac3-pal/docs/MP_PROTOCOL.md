@@ -860,8 +860,14 @@ The launcher's [player key guide](../../../../launcher/docs/PLAYER_KEYS.md) desc
 | 8 | `ACCOUNT_IDENTITY` | launcher → hub | Request and optional old password strings |
 | 9 | `ACCOUNT_REPLY` | hub → launcher | Result string, private for signed social requests |
 
-The port echoes the disc MessageID and keeps the profile password local. An authenticated hub
-login starts the city watch. A positive account id enables stats. A zero id uses the hub
+The port echoes the disc MessageID. The disc record supplies local character and settings
+data. Its password stays local. Before login, the in-game PROFILE box asks the launcher to
+create, restore or open the online profile. Only migration of a website account sends the
+website password to the hub, over TLS in `ACCOUNT_IDENTITY`. The recovery code stays off
+the wire. The launcher signs each challenge for the selected profile. Guests use
+`ACCOUNT_GUEST`. Changing profile or name starts a new login.
+
+An authenticated hub login starts the city watch. A positive account id enables stats. A zero id uses the hub
 session id in Medius and the local staging row. A direct server uses its own session id.
 LIST, CREATE and JOIN wait for the selected city's login. An older or explicitly plain
 server can admit a guest on its offer. Failed authentication or a missing reply after

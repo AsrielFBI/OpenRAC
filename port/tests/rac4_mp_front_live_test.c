@@ -729,6 +729,14 @@ int openrac_player_result(const uint8_t* data, size_t size) {
     return 1;
 }
 
+/* This test has a fixed local profile and no launcher pipe. */
+int openrac_player_post(
+    void (*work)(void*), void (*finish)(void*), const void* record, size_t size
+) {
+    (void)work, (void)finish, (void)record, (void)size;
+    return 0;
+}
+
 int openrac_player_social(const char* command, char* answer, size_t capacity) {
     (void)command, (void)answer, (void)capacity;
     return 0;

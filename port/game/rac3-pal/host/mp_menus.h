@@ -47,6 +47,14 @@
 #define MGR_NO_REQUEST 0x2D
 #define MGR_BACK 0x2C
 
+/* The pages between LOGIN and the hub (seen in game code: mp_license_input). */
+#define SCREEN_NEWS 2
+#define SCREEN_LICENCE 0x14
+#define LICENCE_ACCEPT 8
+
+/* Returns a button for a covered intermediate screen, or zero for normal input. */
+int rac3_way_in_press(int screen, gaddr object);
+
 /* The screens' ids (docs/port/MULTIPLAYER_LOBBY.md lists them all). */
 #define SCREEN_CREATE 0x0C
 #define SCREEN_FIND 0x0F

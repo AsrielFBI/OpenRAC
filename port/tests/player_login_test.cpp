@@ -143,7 +143,10 @@ int main() {
 #if !defined(_WIN32) && !defined(__ANDROID__)
     // One late answer, then the two matching tickets. No network or launcher.
     int replies[2];
-    const char data[] = "social 0 ok old\nsocial 1 ok 4 1 41\nsocial 2 refused\n";
+    const char data[] = "social 0 ok old\nsocial 1 ok 4 1 41\nsocial 2 refused\n"
+                        "social 3 ok empty 0 1 ok 0 0 0 0 0 0\n"
+                        "social 4 ok ready 0 2 ok 4e6f7661 30343231 1 0 0 0\nsocial 5 ok\n";
+
     if (pipe(replies) != 0 || write(replies[1], data, sizeof data - 1) != sizeof data - 1
         || dup2(replies[0], STDIN_FILENO) < 0) {
         return 11;
@@ -156,6 +159,15 @@ int main() {
         || std::strcmp(answer, "4 1 41") != 0
         || openrac_player_social("block 4", answer, sizeof answer)) {
         return 12;
+    }
+    // A launcher without a profile answers for a guest: nobody is signed in.
+    if (openrac_player_signed() || !openrac_player_signed()) {
+        return 13;
+    }
+
+    // Desk::account acknowledges an accepted step without a payload.
+    if (!openrac_player_social("account refresh", answer, sizeof answer) || answer[0]) {
+        return 14;
     }
 
     // A refusal over an old challenge is the clock's, one over a fresh challenge is the key's.

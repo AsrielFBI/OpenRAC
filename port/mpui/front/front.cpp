@@ -139,6 +139,7 @@ void Front::frame(Canvas& canvas, const openrac_front_state& state, const Input&
         m_opening.clear();
 
         draw_invitation();
+        draw_account();
         draw_rules();
         draw_notice();
         m_ui.draw_keys();
@@ -151,13 +152,29 @@ void Front::frame(Canvas& canvas, const openrac_front_state& state, const Input&
         } else if (!m_ui.draw_hints(places.hint_left, places.hint_middle, places.hint_right)) {
             draw_status(places.hint_middle);
         }
-    } else if (state.rules.id != 0) {
-        // The way into online play stops at a server's rules before there are menus.
+    } else if (state.rules.id != 0 || state.account.cover != 0 || state.account.ask != 0) {
+        // The way into online play asks for a profile and a server's rules before there are menus.
         m_ui.begin_layer("before the menus", false);
         const Frame places = draw_frame(m_ui, say("ONLINE PLAY"));
 
+        if (state.rules.id == 0 && state.account.ask == 0 && state.notice.id == 0) {
+            const Area middle{places.body.x, places.body.middle_y() - 20.0f, places.body.w, 24.0f};
+
+            paint().text(middle, say("One moment..."), kBodyText, theme::kGold, Align::CENTRE);
+            draw_wait(*this, Area{middle.x, middle.bottom() + 8.0f, middle.w, 8.0f});
+
+            // The player need not wait for a launcher that says nothing.
+            if (state.account.phase == OPENRAC_FRONT_ACCOUNT_OPENING && m_ui.take(PRESS_BACK)) {
+                m_ui.sound(SOUND_BACK);
+                send(OPENRAC_FRONT_DO_ACCOUNT, OPENRAC_FRONT_PROFILE_CANCEL);
+            }
+        }
+
         m_ui.end_layer();
+        draw_account();
         draw_rules();
+        draw_notice();
+        m_ui.draw_keys();
 
         if (places.foot.w > 0.0f) {
             m_ui.draw_foot(places.foot);
@@ -193,6 +210,20 @@ void Front::follow_stage() {
     // A room can start or close while its settings are still open.
     if (before == OPENRAC_FRONT_STAGE_ROOM && screen() == OPENRAC_FRONT_SETTINGS) {
         m_screens.pop_back();
+    }
+
+    // A stage change can close the profile without a Back press.
+    if (std::ranges::find(m_popups, Popup::ACCOUNT) != m_popups.end()) {
+        auto& account = m_memory.account;
+
+        // A new code still needs confirmation. Logout has already removed the old one.
+        if (!account.made && m_state->account.coded == 1
+            && (account.step == AccountStep::CODE || account.step == AccountStep::LEAVE)) {
+            send(OPENRAC_FRONT_DO_ACCOUNT, OPENRAC_FRONT_PROFILE_HIDE_CODE);
+        }
+
+        account.forget();
+        m_ui.stop_editing();
     }
 
     // What was open belonged to where the player was.
@@ -456,6 +487,9 @@ void Front::draw_popup(Popup popup) {
         case Popup::INVITATION:
             draw_invitation_popup(*this);
             break;
+        case Popup::ACCOUNT:
+            draw_account_popup(*this);
+            break;
     }
 }
 
@@ -594,6 +628,24 @@ void Front::draw_rules() {
     }
 }
 
+void Front::draw_account() {
+    const bool asks = m_state->account.ask != 0;
+
+    if (std::exchange(m_memory.account.asked, asks) != asks) {
+        m_memory.account.forget();
+        m_memory.account = {};
+        m_memory.account.asked = asks;
+        m_ui.stop_editing();
+    }
+    if (asks) {
+        draw_account_popup(*this);
+    } else if (m_state->account.coded == OPENRAC_FRONT_CODE_UNSEEN && m_popups.empty()
+               && !m_screens.empty() && m_stage != OPENRAC_FRONT_STAGE_LOADING) {
+        // CREATE may have finished after the last stage closed its popup.
+        show_account(*this);
+    }
+}
+
 void Front::draw_invitation() {
     const openrac_front_invitation& invitation = m_state->invitation;
 
@@ -673,6 +725,8 @@ void Front::describe_pages(const std::function<void()>& change) {
 }
 
 void Front::reset() {
+    m_memory.account.forget();
+    m_ui.stop_editing();
     ServerPages pages = std::move(m_pages);
     *this = Front();
     m_pages = std::move(pages);
@@ -683,7 +737,7 @@ void Front::follow_server() {
     // Not over a map that loads, nor over what the player is in the middle of.
     if (m_screens.empty() || m_stage == OPENRAC_FRONT_STAGE_LOADING
         || m_stage == OPENRAC_FRONT_STAGE_SERVERS || popup_open() || m_ui.editing()
-        || m_state->notice.id != 0 || m_state->rules.id != 0) {
+        || m_state->notice.id != 0 || m_state->rules.id != 0 || m_state->account.ask != 0) {
         return;
     }
 
@@ -765,6 +819,10 @@ void Front::run_game(std::string_view name) {
         confirm(say("Leave game"), say("Do you want to leave this game?"), leave);
     } else if (m_stage == OPENRAC_FRONT_STAGE_MENU && name == "quick_match") {
         send(OPENRAC_FRONT_DO_QUICK_MATCH);
+    } else if (m_stage == OPENRAC_FRONT_STAGE_MENU && name == "profile"
+               && m_state->account.phase != OPENRAC_FRONT_ACCOUNT_NONE) {
+        // A server page can open the same profile box as the online menu.
+        show_account(*this);
     } else if (m_stage == OPENRAC_FRONT_STAGE_MENU) {
         // A room's screens stand over the menu's, so these open from the menu alone.
         for (const Named& each : kScreens) {

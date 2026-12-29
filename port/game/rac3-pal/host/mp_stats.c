@@ -64,7 +64,8 @@ typedef struct {
     int32_t account;              /* Only the hub can supply a missing career. */
     int migrate;                  /* Whether the hub is available. */
     int selected;                 /* The launcher serves the ladder. */
-    int loaded;                   /* A failed profile must not be overwritten. */
+    int loaded;                   /* Whether the career bytes are present. */
+    int profile;                  /* Local, legacy or unreadable, as in net_stats_state. */
     uint8_t career[CAREER_BYTES]; /* The encrypted profile's cosmetic bytes. */
 } ProfileRead;
 
@@ -76,6 +77,13 @@ static void read_profile_settings(void* record) {
     own_read->selected =
         openrac_player_social("index2", answer, sizeof answer) && !strcmp(answer, "1");
     own_read->loaded = openrac_player_career(own_read->career, 0);
+
+    /* An empty career still belongs to a writable profile. Only guests can fall back on failure. */
+    if (own_read->loaded >= 0) {
+        own_read->profile = 1;
+    } else {
+        own_read->profile = openrac_player_signed() ? -1 : 0;
+    }
 }
 
 /* Publishes only to the requesting account before Medius can ask for its stats. */
@@ -97,9 +105,7 @@ static void profile_ready(void* record) {
     }
 
     selected_index = own_read->selected;
-    /* Only a standalone player may fall back to legacy storage after a failed read. */
-    const int unavailable = openrac_env_string("OPENRAC_SIGNER") ? -1 : 0;
-    stats.profile = own_read->loaded >= 0 ? 1 : unavailable;
+    stats.profile = own_read->profile;
     stats.career_known = own_read->loaded > 0;
 
     /* A device with no local profile imports the hub copy once. */
@@ -118,7 +124,7 @@ static void profile_ready(void* record) {
 /* Starts the local profile read without delaying the server list or the network pump. */
 void mp_net_profile_load(int32_t account, int migrate) {
     ProfileRead own_read =
-        {.generation = ++stats.generation, .account = account, .migrate = migrate, .loaded = -1};
+        {.generation = ++stats.generation, .account = account, .migrate = migrate, .profile = -1};
 
     stats.ladder_known = 0;
     stats.career_known = 0;

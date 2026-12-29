@@ -2,9 +2,8 @@
 // shelf and the game's page, so the main button says and does the same thing in both.
 import type { IconName } from "$components/Icon.svelte";
 
-import { beforeOnline } from "./account.svelte";
 import type { ActionView, GameView, VersionView } from "./api";
-import { api, errorText, onAndroid, pickFolder, pickIso } from "./api";
+import { onAndroid, pickFolder, pickIso } from "./api";
 import {
   acceptWarning,
   app,
@@ -725,25 +724,8 @@ async function prepareLevels(v: VersionView): Promise<boolean> {
 // eslint-disable-next-line svelte/prefer-svelte-reactivity
 const acting = new Set<string>();
 
-/** Before an online game: the player signs in, or stays a guest. False to not start. */
-export async function readyOnline(): Promise<boolean> {
-  try {
-    const view = await api.playerAccount({ action: "state" });
-
-    return await beforeOnline(view.state);
-  } catch (e) {
-    toast(errorText(e), "error");
-
-    return false;
-  }
-}
-
-/** Does what the state's button says. `online`: Play online; "ready" when readyOnline() said yes. */
-export async function playerAct(
-  v: VersionView,
-  state: PlayerState,
-  online: boolean | "ready" = false,
-): Promise<void> {
+/** Does what the state's button says. */
+export async function playerAct(v: VersionView, state: PlayerState): Promise<void> {
   if (state.job) {
     await cancel(state.job);
 
@@ -754,14 +736,13 @@ export async function playerAct(
   acting.add(v.key);
 
   try {
-    if (online === true && !(await readyOnline())) return;
-    await act(v, state, !!online);
+    await act(v, state);
   } finally {
     acting.delete(v.key);
   }
 }
 
-async function act(v: VersionView, state: PlayerState, online: boolean): Promise<void> {
+async function act(v: VersionView, state: PlayerState): Promise<void> {
   if (state.kind === "return") {
     await gameWindow(false);
 
@@ -783,7 +764,7 @@ async function act(v: VersionView, state: PlayerState, online: boolean): Promise
     if (start && !(await acceptWarning(scope, start, true))) return;
 
     try {
-      if (await prepare(v)) await play(v, online);
+      if (await prepare(v)) await play(v);
     } finally {
       forgetWarning(scope, "play");
     }
@@ -805,7 +786,7 @@ async function act(v: VersionView, state: PlayerState, online: boolean): Promise
 
   if (state.kind !== "play") return;
   await addVisibility(v);
-  await play(v, online);
+  await play(v);
 }
 
 /** Rebuilds the version (rebuildSteps), on demand or when it is not built. True when every step ran. */
@@ -825,20 +806,11 @@ export async function rebuild(v: VersionView): Promise<boolean> {
  *  and the packs that are on are put together first (overrides-stack), then the game starts with
  *  them and its gameplay mods (play-edited). A version without those actions plays as it is, its
  *  gameplay mods following the switch (actions.rs). */
-async function play(v: VersionView, online: boolean): Promise<void> {
+async function play(v: VersionView): Promise<void> {
   const fresh = freshVersion(v);
   const start = action(fresh, "play");
 
   if (!start?.runnable) return;
-
-  // Keep the saved switch for ordinary Play. Online skips updates and edited level stacks.
-  if (online) {
-    if (app.config?.playWithMods) toast("Online play turns mods off for this session");
-    showLaunch(v.game, v.title);
-    await run({ kind: "version", key: v.key }, start, { option: "online" });
-
-    return;
-  }
 
   // Mods load: they are brought up to date first (lib/modAutoUpdate), never holding Play long.
   if (app.config?.playWithMods) {

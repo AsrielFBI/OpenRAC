@@ -6,6 +6,11 @@ here has been seen in a running game. Up Your Arsenal's study is
 [MP_PROTOCOL.md](../../rac3-pal/docs/MP_PROTOCOL.md); its layers are the same, so only what differs is
 written out.
 
+Deadlocked shares [player login](../../rac3-pal/docs/MP_PROTOCOL.md#l1-account) and the
+[in-game PROFILE box](../../../../launcher/docs/PLAYER_KEYS.md) with Up Your Arsenal.
+In `host/mp_front_drive.c`, `follow_profile` waits for the player's choice before opening
+the hub. A name or profile change closes the current links and opens the hub again.
+
 ## 1. The stack, against Up Your Arsenal's
 
 | | Deadlocked | Up Your Arsenal | Port |

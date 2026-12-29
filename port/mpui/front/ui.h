@@ -147,6 +147,9 @@ public:
         const Area& area, std::string_view label, bool enabled = true, Colour colour = theme::kGold
     );
 
+    // Keeps a translated command's selection under its original id.
+    bool command(const Area& area, Id id, std::string_view label, bool enabled, Colour colour);
+
     // An action of a player's card or another short list: the same capitals, from the left.
     bool action(
         const Area& area, std::string_view label, bool enabled = true, Colour colour = theme::kGold
@@ -155,6 +158,9 @@ public:
     // An answer of a message box, as the game draws its OK: the label alone, the bar behind the
     // selected one.
     bool button(const Area& area, std::string_view label, bool enabled = true);
+
+    // Keeps a translated answer's selection under its original id.
+    bool button(const Area& area, Id id, std::string_view label, bool enabled);
 
     // The frame of an option row: label left, line under. Returns what is left for the value, which
     // wants `value` units.
@@ -235,6 +241,7 @@ public:
     // Whether the on-screen keys are out.
     bool keys_out() const { return editing() && m_edit.keys; }
 
+    // Releases the caret and wipes the on-screen keyboard's copy of the field.
     void stop_editing();
     // Draws the on-screen keys over every other layer while the pad types. Called last.
     void draw_keys();

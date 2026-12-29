@@ -241,6 +241,10 @@ struct openrac_online_mod openrac_game_online_mod(unsigned index) {
     return (struct openrac_online_mod){0};
 }
 
+int openrac_player_signed(void) {
+    return 0;
+}
+
 enum openrac_login_result openrac_player_answer(
     int hub, const char* challenge, size_t length, char* answer, size_t capacity
 ) {

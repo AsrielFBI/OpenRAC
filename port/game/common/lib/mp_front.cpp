@@ -28,6 +28,11 @@
 #include "openrac/guest.h"
 #include "openrac/ui.h"
 
+#ifdef OPENRAC_PROFILE_CHECK
+#include "common/env.h"
+#include "mp_profile_walk.h"
+#endif
+
 namespace {
 
 using namespace openrac::mpui::front;
@@ -685,9 +690,56 @@ Input read_input(const openrac_front_input& in) {
     return out;
 }
 
+#ifdef OPENRAC_PROFILE_CHECK
+// Only play_signed's hidden loopback run can drive a new, disposable profile.
+std::optional<ProfileWalk>& profile_walk() {
+    static auto walk = []() -> std::optional<ProfileWalk> {
+        using namespace openrac::env;
+
+        const auto name = system_variable("SIGNED_WALK");
+        const auto hub = system_variable("SIGNED_HUB");
+
+        if (name && hub && flag(Var::Hidden) && value(Var::Signer) == "pipe"
+            && value(Var::Server) == "127.0.0.1:" + *hub) {
+            return ProfileWalk(*name);
+        }
+
+        return {};
+    }();
+
+    return walk;
+}
+#endif
+
 }  // namespace
 
 extern "C" {
+
+#ifdef OPENRAC_PROFILE_CHECK
+void openrac_front_walk_disc(int id, int press, int connected, int login, int cities, int pending) {
+    static std::array<int, 6> last{-1};
+    const std::array now{id, press, connected, login, cities, pending};
+
+    if (now != last && profile_walk()) {
+        last = now;
+        openrac::log::info(
+            "profile disc [screen={} accept={} lobby={} hub={} cities={} stats={}]",
+            id,
+            press,
+            connected,
+            login,
+            cities,
+            pending
+        );
+    }
+}
+
+int openrac_front_walk_returning(void) {
+    const auto& walk = profile_walk();
+
+    return walk && walk->page() == "confirm";
+}
+#endif
 
 void openrac_front_install(const openrac_front_host* host) {
     g_host = host;
@@ -733,7 +785,32 @@ uint32_t openrac_front_frame(const openrac_front_state* state, const openrac_fro
             g_host->spread(1);
         }
 
-        front().frame(canvas, *state, read_input(*input));
+        Input controls = read_input(*input);
+
+#ifdef OPENRAC_PROFILE_CHECK
+        auto& walk = profile_walk();
+
+        if (walk) {
+            const auto before = walk->page();
+
+            static std::string_view last;
+            const auto view = walk->view(front(), *state);
+            if (view != last) {
+                last = view;
+                openrac::log::info("profile view [{}]", view);
+            }
+
+            controls = walk->frame(front(), *state);
+            if (walk->page() != before) {
+                openrac::log::info("profile walk [{}]", walk->page());
+                if (walk->page() == "restored" || walk->page() == "failed") {
+                    openrac_game_request_quit();
+                }
+            }
+        }
+#endif
+
+        front().frame(canvas, *state, controls);
 
         // Loading keeps the front end on screen while the game takes its controls back.
         openrac_online.front_input =

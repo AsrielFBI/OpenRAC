@@ -31,6 +31,9 @@
 #include "mp_ui_parts.h"
 #include "mpui/words.h"
 #include "openrac/host_env.h"
+#ifdef OPENRAC_PROFILE_CHECK
+#include "openrac/mp_front.h"
+#endif
 
 /* The profile each local player picked, -1 none, and the text of each skin's name (the table
  * func_L39_006C20B0 reads). */
@@ -60,9 +63,6 @@
 
 /* The level of the first map. */
 #define FIRST_MAP_LEVEL 40
-/* The game's own licence page and the event that accepts it, Square (func_L39_006AF5D8). */
-#define SCREEN_LICENCE 0x14
-#define LICENCE_ACCEPT 8
 #define LOCAL_STAGING_SEATS 0x2D8u
 /* Its player of each pad's place, -1 none; and the settings' level (func_L39_006AE3D8). */
 #define LOCAL_STAGING_PAD_PLAYERS 0x2B8u
@@ -545,6 +545,31 @@ static void mark_menu_log(gaddr mgr) {
 int mp_func_L39_00686138(gaddr mgr, gaddr pad) {
     int event = mp_func_L39_00686138__game(mgr, pad);
 
+    gaddr screen = 0;
+    const int id = mp_ui_top_screen((gaddr)mgr, &screen);
+
+    /* Only the first pad advances a covered login page. */
+    if (pad == GREF(gaddr, ACTIVE_PAD)) {
+        const int press = rac3_way_in_press(id, screen);
+
+#ifdef OPENRAC_PROFILE_CHECK
+        /* The top popup can block the outer update. Report only its state, never pad input. */
+        openrac_front_walk_disc(
+            id,
+            press != 0,
+            lobby.connected,
+            mp_net_hub_logged_in(),
+            lobby.regions_count,
+            stats.count
+        );
+#endif
+
+        /* A covered page takes this event before the front end reads input. */
+        if (press) {
+            return press;
+        }
+    }
+
     if (rac3_front_event(pad, event)) {
         const int pressed = (gaddr)pad == GREF(gaddr, ACTIVE_PAD) ? g_press : 0;
 
@@ -554,9 +579,6 @@ int mp_func_L39_00686138(gaddr mgr, gaddr pad) {
 
         return pressed;
     }
-
-    gaddr screen = 0;
-    const int id = mp_ui_top_screen((gaddr)mgr, &screen);
 
     /* The player accepts a server's own rules on the way into it (mp_rules.c), once. */
     if (id == SCREEN_LICENCE) {

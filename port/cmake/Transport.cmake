@@ -110,7 +110,7 @@ openrac_add_c_test(rac4_mp_front_live NO_TEST NO_STRICT_ALIASING
           game/rac4-ntsc/host/mp_front_letters.c game/common/lib/mp_server.c game/common/lib/mp_staff.c
           game/common/lib/mp_listing.c game/common/lib/mp_ladder.c game/common/lib/mp_hub.c
           game/common/lib/mp_talk.c game/common/lib/mp_pings.c game/common/lib/mp_front_people.c
-          game/common/lib/mp_front_settings.c game/common/lib/mp_filter_rows.c game/common/lib/mp_known.c
+          game/common/lib/mp_front_settings.c game/common/lib/mp_filter_rows.c game/common/lib/mp_account.c game/common/lib/mp_known.c
           game/common/lib/mp_rules.c game/common/lib/mp_status.c game/common/lib/mp_text.c
           game/common/lib/mp_ui.cpp runtime/ps2float.cpp common/ps2_float.cpp
   INCLUDES game/rac4-ntsc/host game/common/include runtime/include game/common "${PROJECT_SOURCE_DIR}"

@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "../../common/lib/mp_account.h"
 #include "../../common/lib/mp_filter_rows.h"
 #include "../../common/lib/mp_known.h"
 #include "../../common/lib/mp_rules.h"
@@ -69,6 +70,8 @@ static struct {
         int64_t until;
         int slot, team, skin, ready;
     } wish[2]; /* what each player here asked for last, until the host's answer had its time */
+
+    int asks; /* the way online waits for the choice of a profile */
 } g_drive = {.skin = -1};
 
 const char* rac4_front_here(void) {
@@ -137,7 +140,9 @@ static void change(int seat, int team, int skin, int ready);
 const char* rac4_front_player_name(void) {
     const openrac_social_profile* profile = openrac_social_read();
 
-    return profile != NULL && profile->name[0] != 0 ? profile->name : "Player";
+    return mp_account_login_name(
+        profile != NULL && profile->name[0] != 0 ? profile->name : "Player"
+    );
 }
 
 /* The client asks whether the player took the rules a server names. Those not yet taken are shown. */
@@ -291,6 +296,39 @@ static void open_address(const char* text) {
     look_for_server();
 }
 
+static void leave_online(void);
+
+/* Goes on once the player has a profile or is a guest, and logs in again when that changes. Returns
+ * 0 while the way in waits. */
+static int follow_profile(void) {
+    mp_account_tick(openrac_net_ms());
+
+    const int again = mp_account_take_need() == MP_ACCOUNT_LOG_IN_AGAIN;
+
+    if (g_drive.asks) {
+        if (mp_account_waiting()) {
+            return 0;
+        }
+
+        g_drive.asks = 0;
+
+        if (mp_account_cancelled()) {
+            leave_online();
+            return 0;
+        }
+
+        open_address(NULL);
+    } else if (again) {
+        /* The server and the hub know the player as somebody else. */
+        go_offline();
+        rac4_front_link_close();
+        openrac_social_clear();
+        open_address(NULL);
+    }
+
+    return 1;
+}
+
 void rac4_front_go_online(void) {
     const struct mp_client* c = rac4_mp_client();
 
@@ -300,13 +338,17 @@ void rac4_front_go_online(void) {
         return;
     }
 
-    open_address(NULL);
+    /* The player chooses a profile first, unless there is one. */
+    mp_account_begin();
+    g_drive.asks = 1;
+    follow_profile();
 }
 
 static void leave_online(void) {
     mp_rules_close();
     rac4_mp_close();
     rac4_front_link_close();
+    openrac_social_clear();
     g_drive.online = g_drive.entering = g_drive.looking = 0;
     g_drive.quick = 0;
     g_drive.notice.id = 0;
@@ -931,6 +973,10 @@ static int follow_staff(void) {
 
 /* Advance login and room requests once per menu frame. */
 void rac4_front_tick(void) {
+    if (!follow_profile()) {
+        return;
+    }
+
     const int64_t now = openrac_net_ms();
     const int rules = mp_rules_tick();
     struct mp_client* c;
@@ -1083,6 +1129,13 @@ void rac4_front_fill_messages(openrac_front_state* state) {
     }
 
     fill_rules(state);
+    mp_account_fill(&state->account);
+
+    /* While the profile opens, Back belongs to the way in, not the server list. */
+    if (g_drive.asks) {
+        state->account.cover = 1;
+        state->stage = OPENRAC_FRONT_STAGE_NONE;
+    }
 }
 
 /* ---- The commands ---- */
@@ -1238,7 +1291,7 @@ static int server_command(const openrac_front_command* command) {
 
             /* Stars belong to the launcher's account. */
             if (profile == NULL || profile->key[0] == 0) {
-                tell("FAVOURITES", "Sign in with the launcher to save favourites.");
+                tell("FAVOURITES", "Make a profile to save favourites.");
             } else if (!(command->value ? openrac_social_favourite(address)
                                         : openrac_social_unfavourite(address))) {
                 tell("FAVOURITES", "Could not save your favourites. Try again.");
@@ -1362,6 +1415,9 @@ void rac4_front_command(const openrac_front_command* command) {
     }
 
     switch (command->kind) {
+        case OPENRAC_FRONT_DO_ACCOUNT:
+            mp_account_command(command);
+            break;
         case OPENRAC_FRONT_DO_LEAVE_ONLINE:
             leave_online();
             break;

@@ -14,7 +14,6 @@ getrandom = "0.4"
 hex = "0.4"
 hmac = "0.13"
 zeroize = "1"
-zxcvbn = { version = "3.1", default-features = false }
 base64 = "0.23.1"
 chd = { version = "0.4.0", default-features = false, features = ["std"] }
 # Mod codes (modset.rs): a set's JSON, zlib-compressed.

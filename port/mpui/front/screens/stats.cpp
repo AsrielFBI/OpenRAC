@@ -42,7 +42,7 @@ void draw_record(Front& front, Area body, int page) {
         paint.text(
             box,
             has(front.state().me, OPENRAC_FRONT_GUEST)
-                ? say("Sign in with the launcher to keep a record")
+                ? say("Make a profile to keep a record")
                 : say("Play a game and your record starts here"),
             kBodyText,
             theme::kMuted,

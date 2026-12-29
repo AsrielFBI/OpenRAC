@@ -233,8 +233,8 @@ void draw_friends(Front& front, Area body) {
     spec.key = [&people](int n) {
         return people[static_cast<std::size_t>(n)]->key;
     };
-    spec.empty = state.social == 0 && tab < 2 ? say("Sign in with the launcher to have friends")
-                                              : say(kEmpty[tab]);
+    spec.empty =
+        state.social == 0 && tab < 2 ? say("Make a profile to have friends") : say(kEmpty[tab]);
     const ListResult result = ui.list(rows, spec, [&](const ListRow& row) {
         draw_row(front, row, *people[static_cast<std::size_t>(row.index)]);
     });

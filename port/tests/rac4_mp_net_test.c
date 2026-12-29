@@ -219,6 +219,10 @@ const char* openrac_build_commit(void) {
     return "test";
 }
 
+int openrac_player_signed(void) {
+    return 0;
+}
+
 enum openrac_login_result openrac_player_answer(
     int hub, const char* challenge, size_t length, char* answer, size_t capacity
 ) {
@@ -232,6 +236,7 @@ static struct {
     void (*work)(void*);
     void (*finish)(void*);
     int asked;
+    int pumps; /* Deliveries, counted apart from the game connection. */
 } launcher;
 
 /* Copies an edit without consulting the launcher on submission. */
@@ -257,6 +262,8 @@ int openrac_player_social(const char* command, char* answer, size_t capacity) {
 
 /* Runs the queued request and its callback together for a deterministic reply. */
 void openrac_player_pump(void) {
+    launcher.pumps++;
+
     /* Most frames have no pending edit. */
     if (launcher.record) {
         launcher.work(launcher.record);
@@ -773,6 +780,7 @@ static void test_closed(void) {
     CHECK(!game.gone);
     CHECK(func_01E9E630(WORD) == 0 && func_01E9E668(0, WORD) == 0 && func_01E9E668(0, 0) == 0x17);
     CHECK(func_0015ADA8() == 0);
+    CHECK(launcher.pumps == 1);
     func_L00_006EC4C8(0);
     func_L00_006ED1F8(0);
     func_L00_006E8DC8(0);
@@ -1091,7 +1099,11 @@ static void test_match(void) {
     CHECK(rac4_mp_match_phase() == MATCH_PLAYING);
     in_level = 1;
     GREF(int32_t, CURRENT_LEVEL) = 44;
-    rac4_mp_match_update();
+    /* The same network update continues delivering replies during play. */
+    const int before = launcher.pumps;
+
+    func_0015ADA8();
+    CHECK(launcher.pumps == before + 1);
 
     /* Back in level 0: the results, and the same room again. */
     in_level = 0;

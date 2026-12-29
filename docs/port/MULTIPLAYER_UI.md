@@ -625,7 +625,8 @@ both ([DEBUGGING.md](DEBUGGING.md)). `--help` says the rest.
 
 **Signed in.** Friends, clans, records and staff roles need an account, which the launcher holds.
 `play_signed` is the launcher's account code without its window. It goes in the game's place, and
-makes a key and a name of its own in `SIGNED_HOME` on the first run:
+makes a profile of its own in `SIGNED_HOME` on the first run. With an empty `SIGNED_NAME` it makes
+none, and the game asks for one:
 
 ```sh
 cargo build --manifest-path launcher/Cargo.toml -p openrac-launcher-core --example play_signed
@@ -636,7 +637,24 @@ port/tools/game_checks/rac3/online.py play Clank "0:down,40:cross" --out run --d
 
 `PORT` is the server's port plus 7. For staff roles, start the server with
 `SERVER_OWNER_KEY=KEY ADMIN_ACTIONS=true` in the environment; `play_signed` prints the account's
-public key in the first line of the run's log.
+public key after the profile opens.
+
+**Profile walk.** On a test build configured with `-DOPENRAC_PROFILE_CHECK=ON`, use
+`profile_walk.py` with a fresh disposable loopback hub, the default menus and a release build
+of `play_signed`. From the repository root run
+
+```sh
+python3 port/tools/game_checks/rac3/profile_walk.py --play-signed launcher/target/release/examples/play_signed \
+  --exe GAME --data DATA --version pal --hub PORT
+```
+
+The walk starts with an empty home. `OPENRAC_PRESS` chooses the network. The test pad then
+follows the profile pages, types on the on-screen keys, opens PROFILE on the online menu,
+logs out and restores the same profile. It checks the name on both visits and keeps the code
+in memory. Each milestone starts a new 60-second wait. On failure the driver reports the next
+step, the last visible page, the top disc screen and the state of the lobby, hub, cities and
+stats requests. It only prints known labels and counts. The walk can accept rules on the
+disposable server. Discard the server data afterwards. Normal builds omit the driver.
 
 **Voice.** `OPENRAC_VOICE_TONE=1` sends a tone in place of the microphone. What the other player hears
 is in a recording of the computer's own output; `OPENRAC_AUDIO_DUMP` leaves voices out. After a second the encoder

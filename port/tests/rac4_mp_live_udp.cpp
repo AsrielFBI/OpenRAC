@@ -23,7 +23,9 @@ std::optional<openrac::voice::Transport> udp;
 extern "C" {
 void live_udp_open(openrac_transport* link, int32_t session, const uint8_t* offer, size_t size) {
     openrac_peer peer{};
+
     udp.reset();
+
     if (openrac_transport_peer(link, &peer)) {
         udp.emplace().setup(peer, {offer, size}, static_cast<std::uint32_t>(session));
     }
@@ -39,6 +41,7 @@ int live_udp_send(void*, const uint8_t* body, size_t size) {
 
 size_t live_udp_receive(void*, uint8_t* body, size_t capacity) {
     unsigned dropped = 0;
+
     return udp ? udp->state({body, capacity}, dropped) : 0;
 }
 
@@ -84,6 +87,10 @@ openrac_online_mod openrac_game_online_mod(unsigned) {
     return {};
 }
 
+int openrac_player_signed(void) {
+    return 0;
+}
+
 // OPENRAC_LIVE_SIGN is a command that prints a player's proof for "hub" or "game" and a challenge.
 openrac_login_result openrac_player_answer(
     int hub, const char* challenge, size_t length, char* answer, size_t capacity
@@ -97,6 +104,7 @@ openrac_login_result openrac_player_answer(
     }
 
     const std::string words(challenge, length);
+
     answer[0] = 0;
 
     // A challenge has letters, digits, colons and hyphens alone: nothing for the shell to read.

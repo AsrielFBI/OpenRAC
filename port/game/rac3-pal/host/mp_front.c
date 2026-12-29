@@ -384,7 +384,7 @@ int rac3_front_draw(void) {
     }
 
     /* A server's rules may come before the menus: nothing of theirs is open yet. */
-    const int open = openrac_front_screen() != OPENRAC_FRONT_CLOSED;
+    const int open = openrac_front_screen() != OPENRAC_FRONT_CLOSED || g_state.account.cover != 0;
 
     g_shown = open || g_state.rules.id != 0;
     rac3_front_opened(open && !demo);

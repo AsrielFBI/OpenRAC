@@ -26,7 +26,7 @@ constexpr float kDense = 18.5f;  // A row of the lists at the foot, and its text
 constexpr TextStyle kDenseText{Font::PLAIN, 12.8f};
 
 // The picture of each command, in OnlineCommand's order.
-constexpr std::array<int, 9> kPictures{
+constexpr std::array<int, 10> kPictures{
     ART_QUICK,
     ART_FIND,
     ART_CREATE,
@@ -34,6 +34,7 @@ constexpr std::array<int, 9> kPictures{
     ART_FRIENDS,
     ART_CLAN,
     ART_STATS,
+    ART_HELMET,
     ART_SERVERS,
     ART_ARMOUR,
 };
@@ -78,7 +79,10 @@ void draw_help(Front& front, const Area& panel) {
     const Area picture = rest.cut_top(116.0f * kDown);
     rest.cut_top(4.0f * kDown);
     const bool page = !memory.command_page.empty();
-    const auto command = static_cast<std::size_t>(std::clamp(memory.command, 0, 8));
+
+    const auto command = static_cast<std::size_t>(
+        std::clamp(memory.command, 0, static_cast<int>(kPictures.size()) - 1)
+    );
     draw_art(paint, page ? ART_HELMET : kPictures[command], picture);
     recess(paint, rest);
     paint.wrapped(
