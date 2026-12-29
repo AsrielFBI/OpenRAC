@@ -74,6 +74,7 @@ static void run_callbacks(uint32_t list, gaddr count_at, gaddr functions, gaddr 
     const gaddr outer = rac2_draw_owner;
     const rac2_strip_anchor outer_anchor = rac2_draw_anchor;
     const uint32_t outer_list = rac2_draw_list;
+    const uint32_t outer_id = rac2_effect_quad_id;
 
     rac2_draw_list = list;
     const gaddr hero = hero_moby(), hand = hand_moby();
@@ -84,6 +85,9 @@ static void run_callbacks(uint32_t list, gaddr count_at, gaddr functions, gaddr 
         const gaddr argument = GREF(gaddr, arguments + (gaddr)index * 4u);
 
         rac2_draw_owner = argument;
+        /* The hero's glows (the light on Clank's antenna among them) count their ids up from his
+         * moby, 0x100 bytes long, so a frame between ticks moves them as it does his body. */
+        rac2_effect_quad_id = argument != 0 && argument == hero ? argument + 1 : 0;
         const rac2_strip_anchor anchor = rac2_strip_anchor_of(argument, hero, hand);
 
         rac2_draw_anchor = anchor;
@@ -104,6 +108,7 @@ static void run_callbacks(uint32_t list, gaddr count_at, gaddr functions, gaddr 
     rac2_draw_owner = outer;
     rac2_draw_anchor = outer_anchor;
     rac2_draw_list = outer_list;
+    rac2_effect_quad_id = outer_id;
 }
 
 /* Runs draw callback list 1 (its count, functions and arguments). */

@@ -146,6 +146,39 @@ void test_nanotech_keeps_its_position_without_a_mesh() {
     }
 }
 
+// Captures the axes a Thruster-Pack flame's draw gave it, though its scale is 0.
+void test_flame_keeps_its_axes_without_a_mesh() {
+    std::vector<std::uint8_t> ram(0x200);
+    constexpr std::uint32_t kMoby = 0x100;
+    constexpr std::uint16_t kFlameClass = 167;
+
+    std::memcpy(ram.data() + kMoby + 0xAA, &kFlameClass, sizeof(kFlameClass));
+    put_float(ram, kMoby + 0x10, 10.0f);
+    put_float(ram, kMoby + 0x14, 20.0f);
+    put_float(ram, kMoby + 0x18, 30.0f);
+
+    // Before its first draw only the position is known; after it, the axes too.
+    for (const bool drawn : {false, true}) {
+        if (drawn) {
+            put_float(ram, kMoby + 0xC4, 1.0f);
+            put_float(ram, kMoby + 0xD0, -1.0f);
+            put_float(ram, kMoby + 0xE8, 1.0f);
+        }
+
+        const renderer::Mat4 placed =
+            drawn ? renderer::Mat4{0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1, 0, 10, 20, 30, 1}
+                  : renderer::translation({10, 20, 30});
+
+        // All releases share the flame's layout.
+        for (const std::string_view game : {"rac2-ntsc", "rac2-ntsc2", "rac2-pal"}) {
+            const auto anchor = host::game_profile(game).read_moby(ram, kMoby);
+
+            CHECK(anchor.has_value());
+            CHECK(anchor && anchor->model_only && anchor->matrix == placed);
+        }
+    }
+}
+
 // Names a moby by its spawn id at +0xB2 (OpenRAC Editor's skins.json), 0xFFFF none.
 void test_moby_spawn_id() {
     std::array<std::uint8_t, 0x100> moby{};
@@ -464,6 +497,7 @@ int main() {
     test_sound_slots();
     test_wrench_takes_its_loaded_form();
     test_nanotech_keeps_its_position_without_a_mesh();
+    test_flame_keeps_its_axes_without_a_mesh();
     test_extra_moby_keeps_its_bangles();
     test_nanotech_sparks_name_their_position_anchor();
     test_flames_name_their_position_anchor();

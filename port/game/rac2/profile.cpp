@@ -176,6 +176,8 @@ constexpr std::int32_t kNanotechClass = 806;
 // The Shield Charger's and the Tesla Barrier's moby (weapon_culling.c's classes).
 constexpr std::int32_t kShieldChargerClass = 2652;
 constexpr std::int32_t kTeslaBarrierClass = 4498;
+// A Thruster-Pack flame (host/draw_owner.h's RAC2_THRUSTER_FLAME_CLASS).
+constexpr std::int32_t kThrusterFlameClass = 167;
 
 // Ratchet's class holds only his skeleton: the game loads his packets and textures over it from a
 // pack of the disc, the armour's unless one of four flags names another (func_00292078). The export
@@ -399,6 +401,24 @@ std::optional<renderer::Mat4> scaled_axes(
     };
 }
 
+// Captures the place and axes a callback-only moby's draw gave it, unscaled, without inventing a
+// renderable moby mesh; only its position before its first draw.
+std::optional<host::LiveMoby> axes_anchor(
+    std::span<const std::uint8_t> ram,
+    std::uint32_t address,
+    std::int32_t class_id,
+    const renderer::Vec3& position
+) {
+    auto anchor = position_anchor(address, class_id, position);
+
+    // Placed: its axes too, once drawn.
+    if (anchor) {
+        anchor->matrix = scaled_axes(ram, address, 1.0f, position).value_or(anchor->matrix);
+    }
+
+    return anchor;
+}
+
 // Returns a mesh transform or callback-only position anchor from a complete moby record.
 std::optional<host::LiveMoby> read_live_moby(
     std::span<const std::uint8_t> ram, std::uint32_t m, const Release& r
@@ -420,6 +440,12 @@ std::optional<host::LiveMoby> read_live_moby(
     // and drawn by its callback alone: when its axes were never built, its position still anchors
     // the shield's strips (host/draw_owner.h's rac2_strip_anchor_of).
     const bool shield = class_id == kShieldChargerClass || class_id == kTeslaBarrierClass;
+
+    // A Thruster-Pack flame has no mesh and scale 0. Its draw callback sets its place and axes
+    // (draw_joint_aligned_beam_effect), which the flame's quads and strips follow.
+    if (class_id == kThrusterFlameClass) {
+        return axes_anchor(ram, m, class_id, pos);
+    }
 
     const float scale = host::read_guest<float>(ram, m + 0x2C);
 

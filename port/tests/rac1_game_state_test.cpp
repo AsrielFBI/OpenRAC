@@ -195,9 +195,32 @@ void test_sounds_have_places() {
     CHECK(sounds.empty());
 }
 
+// A Thruster-Pack flame (class 167) has scale 0 and no mesh, but gives the place and axes that its
+// draw callback set; another moby of scale 0 is no moby.
+void test_flame_gives_its_axes() {
+    std::vector<std::uint8_t> ram(0x200);
+    constexpr std::uint32_t kMoby = 0x100;
+
+    put(ram, kMoby + 0xA6, std::int16_t{167});
+    vec(ram, kMoby + 0x10, 10.0f, 20.0f, 30.0f);
+    vec(ram, kMoby + 0xC0, 0.0f, 1.0f, 0.0f);
+    vec(ram, kMoby + 0xD0, -1.0f, 0.0f, 0.0f);
+    vec(ram, kMoby + 0xE0, 0.0f, 0.0f, 1.0f);
+
+    const auto flame = openrac::game::rac1::read_live_moby(ram, kMoby);
+    const openrac::renderer::Mat4 placed{0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1, 0, 10, 20, 30, 1};
+
+    CHECK(flame.has_value());
+    CHECK(flame && flame->model_only && flame->matrix == placed);
+
+    put(ram, kMoby + 0xA6, std::int16_t{168});
+    CHECK(!openrac::game::rac1::read_live_moby(ram, kMoby));
+}
+
 }  // namespace
 
 int main() {
+    test_flame_gives_its_axes();
     test_sounds_have_places();
     test_camera_and_fog();
     test_ranges();
