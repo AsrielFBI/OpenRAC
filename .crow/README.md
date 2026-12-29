@@ -229,6 +229,9 @@ sections are not used.
 Dev builds also keep their build folders there (`build/<system>/`, Embree too), so the next
 build of a system redoes only what changed: a warm build is a fraction of a cold one. Give the
 folder room: about 30 GB per system.
+Each `pixi.lock` has build folders of its own. When the disk has less than 40 GB free, a job's setup
+removes those of other `pixi.lock`s, the longest unused first, until there is room (`make_room` in
+`scripts/lib.sh`). One used in the last 12 hours stays, and one being built.
 On Windows only the containers have that folder (`windows-games`). Each run is a new clone, so there
 `tools/source_times.py` gives unchanged sources their old file times, which Ninja goes by.
 

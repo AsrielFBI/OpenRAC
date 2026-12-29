@@ -189,13 +189,17 @@ retry() {
 
 # Runs of one agent may share the cache at the same time: one at a time fills it. flock where
 # there is one (Linux), else a lock folder that names its host, process and start (macOS,
-# Windows); a folder left by a process that is gone is taken over.
+# Windows); a folder left by a process that is gone is taken over. `lock NAME try` never waits: it
+# fails when another run has the lock.
 held_locks=()
 lock() {
-    local name=$1 dir host pid since beat now
+    local name=$1 try=${2:-} dir host pid since beat now
     if command -v flock > /dev/null; then
         exec {fd}> "$cache/.$name.lock"
-        flock "$fd"
+        if ! flock ${try:+-n} "$fd"; then
+            exec {fd}>&-
+            return 1
+        fi
         held_locks+=("fd:$fd")
         return
     fi
@@ -214,6 +218,7 @@ lock() {
             rm -rf "$dir"
             continue
         fi
+        [ -z "$try" ] || return 1
         sleep 2
     done
     printf '%s %s %s\n' "$HOSTNAME" $$ "$(date +%s)" > "$dir/pid"
@@ -249,6 +254,32 @@ keep_lock() {
 
 lock_cache() { lock cache; }
 unlock_cache() { unlock; }
+
+# Dev builds keep 10 to 25 GB per system and pixi.lock on the agent (dev-build.sh, keep_build_trees),
+# and a full disk fails every job there. With less than 40 GB free the build folders of other
+# pixi.locks than KEY go, the longest unused first, until there is room again: the next build with
+# such a pixi.lock is a cold one, nothing more. One used in the last 12 hours stays (its job may
+# still test or pack it), and one being built. The caller holds the cache's lock.
+free_gb() { df -Pk "$cache" | awk 'END { print int($(NF - 2) / 1048576) }'; }
+make_room() {
+    local key=$1 old gone=$cache/.old-build-folder
+    [ "$host_cache" = true ] || return 0
+    # Left by a job that was stopped while it removed one.
+    rm -rf "$gone" || true
+    while IFS= read -r old; do
+        [ "$(free_gb)" -lt 40 ] || break
+        old=${old%/}
+        [ "$old" != "$cache/pixi-envs/$key/build/${old##*/}" ] || continue
+        [ -z "$(find "$old" -maxdepth 0 -mmin -720)" ] || continue
+        lock "build-${old##*/}" try || continue
+        echo "less than 40 GB free: removing ${old#"$cache"/}, the build folder of another pixi.lock"
+        # Moved first: half a build folder would be worse than none.
+        mv "$old" "$gone" || true
+        unlock
+        rm -rf "$gone" || true
+    # Not a pipe: an agent without any build folder is no error.
+    done < <(ls -dtr "$cache"/pixi-envs/*/build/*/ 2> /dev/null)
+}
 
 # ccache in the cache folder. A pull request only reads it, so that its code cannot leave
 # objects for the builds that ship. A shared folder keeps its own size (ccache.conf, 30 GB at
@@ -388,6 +419,7 @@ setup_pixi() {
         rm "$dir/$asset"
     fi
     mkdir -p "$PIXI_HOME" "$envs"
+    make_room "$key"
     local native=$envs
     # pixi reads Windows paths (C:/...) in its config; Git for Windows' bash gives /c/....
     if command -v cygpath > /dev/null; then native=$(cygpath -m "$envs"); fi

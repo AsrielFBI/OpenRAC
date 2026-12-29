@@ -360,9 +360,11 @@ keep_build_trees() {
     local tree kept
     # Next to the pixi environment: other tools make a new tree, and an old one goes with its tools.
     local trees=$OPENRAC_PIXI_ENVS/build/$system
-    mkdir -p "$trees"
     lock "build-$system"
     [ "$system" != windows ] || keep_lock "build-$system"
+    # Its last use, for make_room (lib.sh). Gone since the setup if another job needed the room.
+    mkdir -p "$trees"
+    touch "$trees"
     for tree in "$@"; do
         kept=$trees/$(echo "$tree" | tr / _)
         mkdir -p "$kept" "$(dirname "$tree")"
