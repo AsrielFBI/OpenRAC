@@ -92,7 +92,8 @@ def problems(key: str, source: Path, rev: str) -> dict[str, list[str]]:
 
 
 def plain(line: str) -> str:
-    """LINE without what differs between two runs of one fault: the temporary folder, line numbers and counts."""
+    """LINE without what differs between two runs of one fault: the temporary folder, the commit, line numbers and counts."""
+    line = re.sub(r"does not apply to [0-9a-f]+", "does not apply to N", line)
     line = re.sub(r"^hostgen: \d+ ", "hostgen: N ", line)
     line = re.sub(r"^\s*\d+ (?:\| |(?:warning|error)s? )", "N ", line)  # Clang's quote of a line, and its last one
     return re.sub(r":\d+", ":N", re.sub(r"\S*decomp-check-[^/\s]*/", "", line))

@@ -50,6 +50,11 @@ class DecompCheckTest(unittest.TestCase):
         self.assertEqual(self.run_with({"rac4-ntsc": after}, {"rac4-ntsc": before})[0], 0)
         self.assertEqual(self.run_with({"rac4-ntsc": ["  114 | Hero *m;"]}, {"rac4-ntsc": before})[0], 1)
 
+    def test_a_patch_that_already_failed_is_no_new_problem(self):
+        before = {"patches": ["rac3/decomp: 0001-a.patch does not apply to e0dbdba:"]}
+        self.assertEqual(self.run_with({"patches": ["rac3/decomp: 0001-a.patch does not apply to f6a30a7:"]}, before)[0], 0)
+        self.assertEqual(self.run_with({"patches": ["rac3/decomp: 0002-b.patch does not apply to f6a30a7:"]}, before)[0], 1)
+
     def test_a_change_fails_only_for_what_it_breaks(self):
         old = "/tmp/decomp-check-aa/decomp/src/a.c:12: unknown type name 'Moby'"
         same = "/tmp/decomp-check-bb/decomp/src/a.c:14: unknown type name 'Moby'"
