@@ -2,8 +2,8 @@
  * Copyright (c) 2026 the OpenRAC contributors
  *
  * The open water of the later games (common/lib/water_plane.c) as strips, from a view and a water made
- * up here: where its grid lies, how far it reaches in a wider picture, its waves, its two layers and
- * the settings each is drawn with.
+ * up here: where its grid lies, how far it reaches in a wider picture and to the far plane, its waves,
+ * its two layers and the settings each is drawn with.
  */
 #include <math.h>
 #include <stdint.h>
@@ -77,11 +77,17 @@ void openrac_frame_strips_follow(const openrac_frame_follow_desc* desc) {
     }
 }
 
+#define VIEW 0x1000u
+#define CONTEXT 0x2000u
+#define VARS 0x3000u
+#define WAVES 0x4000u
+#define CLIP 0x5000u
+
 /* The settings in effect, and what the strips came to. */
 static uint64_t settings[0x100];
 static int begun, strips, plains;
 static float side, far_x, low, high;
-static uint32_t first_colour;
+static uint32_t first_colour, surface_colour;
 
 static void set(int name, uint64_t word) {
     settings[name] = word;
@@ -107,7 +113,11 @@ static void take(const openrac_strip* strip) {
 
     /* The surface has effect texture 5 of the game's, the reflection none. */
     if (surface) {
-        CHECK(settings[0x06] == 0x1000u + 0x62u + 5u && !strip->plain);
+        const int32_t own = GREF(int32_t, VARS);
+        const uint32_t image = own < 0 ? 0x16u : 0x62u + (uint32_t)own;
+
+        CHECK(settings[0x06] == 0x1000u + image && !strip->plain);
+        surface_colour = GREF(uint32_t, strip->colours);
     } else {
         first_colour = GREF(uint32_t, strip->colours);
     }
@@ -131,11 +141,6 @@ static void take(const openrac_strip* strip) {
         high = fmaxf(high, at[2]);
     }
 }
-
-#define VIEW 0x1000u
-#define CONTEXT 0x2000u
-#define VARS 0x3000u
-#define WAVES 0x4000u
 
 /* Draws `water` from nothing drawn. */
 static int draw(const openrac_water_plane* water) {
@@ -231,6 +236,28 @@ int main(void) {
     GREF(float, WAVES + 0x10u) = 0.7f;
     water.reach = 0.5f;
     CHECK(draw(&water) == 1 && low < 1.6f && low >= 1.5f && high > 2.4f && high <= 2.5f);
+
+    /* A far plane 400 units ahead: the rows before it and none past it. */
+    GREF(float, CLIP + 0x08u) = 1.0f / 1024.0f;
+    GREF(float, CLIP + 0x38u) = -400.0f;
+    water.to_clip = CLIP;
+    CHECK(draw(&water) == 1 && strips < 208 && strips > 190 && far_x < 400.0f && far_x > 200.0f);
+
+    /* One nearer than the water's first row leaves none of it. */
+    GREF(float, CLIP + 0x38u) = -1.0f;
+    CHECK(draw(&water) == 1 && strips == 0);
+    water.to_clip = 0;
+
+    /* A colour of 101, halved by the white texture: 51 rounded, 50 with its fraction dropped. */
+    water.white_texture = 0x16;
+    GREF(int32_t, VARS + 0x00u) = -1;
+    GREF(uint8_t, VARS + 0x30u) = 101;
+    CHECK(draw(&water) == 1 && (surface_colour & 0xFFu) == 51u);
+    water.cut_colours = 1;
+    CHECK(draw(&water) == 1 && (surface_colour & 0xFFu) == 50u);
+    water.cut_colours = 0;
+    water.white_texture = -1;
+    GREF(int32_t, VARS + 0x00u) = 5;
 
     /* From under the water, and looking up, nothing. */
     GREF(float, VIEW + 0x148u) = 1.0f;

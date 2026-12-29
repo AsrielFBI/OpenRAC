@@ -24,7 +24,9 @@ typedef struct openrac_water_plane {
     gaddr context;        /* the view context: the tangents of half the view at +0xB0 and +0xB4 */
     gaddr vars;           /* the water's own values */
     gaddr waves;          /* the table of eight waves */
+    gaddr to_clip;        /* the matrix from round the eye to the clip space; 0: no far plane */
     int mirrored;         /* the view block's second axis is negated */
+    int cut_colours;      /* a colour's fraction is dropped, not rounded */
     int frame;            /* the frame count, 60 a second */
     float row_unit;       /* units between the near rows */
     float reach;          /* the waves' amplitudes summed */

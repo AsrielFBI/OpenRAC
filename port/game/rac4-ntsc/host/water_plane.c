@@ -5,8 +5,9 @@
  * Deadlocked's open water, in 31 of its levels: Up Your Arsenal's (rac3-pal/host/water_plane.c). Its
  * update (0x003C56E8 of level 2) queues the draw callback 0x003C6480 with the moby, whose own values
  * (+0xAC) have Up Your Arsenal's places. What the callback draws is worked out in
- * ../../common/lib/water_plane.c. Two things differ: the effect textures begin at 0x62, and a layer
- * with no texture is drawn as its colours alone.
+ * ../../common/lib/water_plane.c. What differs: the effect textures begin at 0x62, a layer with no
+ * texture is drawn as its colours alone, and its program (0x00116210 of the boot program) was seen
+ * to stop at the far plane and to drop the fraction of a colour.
  */
 #include "../../common/lib/water_plane.h"
 
@@ -20,10 +21,11 @@
 #include "textures.h"
 #include "views.h"
 
-/* Level 2's words, in the loaded level: the view block (the eye, 0x0022CD40, is at +0x140), the view
- * context, the frame count, the mirrored view, the near rows' step, the slope factor (0x003C5F10), the
- * waves' amplitudes summed and the wave table (0x003C58D8), the fog (0x003C5FD0: near, far, slope,
- * offset) and what the game knows of its settings. */
+/* Level 2's words, in the loaded level: the view block (the matrix to the clip space, 0x0022CD00, is
+ * at +0x100, the eye, 0x0022CD40, at +0x140), the view context, the frame count, the mirrored view,
+ * the near rows' step, the slope factor (0x003C5F10), the waves' amplitudes summed and the wave table
+ * (0x003C58D8), the fog (0x003C5FD0: near, far, slope, offset) and what the game knows of its
+ * settings. */
 #define WATER(a) OPENRAC_LDATA(2, a)
 #define WATER_VIEW WATER(0x0022CC00u)
 #define WATER_CONTEXT WATER(0x0023C9C0u)
@@ -89,7 +91,9 @@ void func_L02_003C6480(int argument) {
          .context = context,
          .vars = GREF(gaddr, moby + MOBY_VARS),
          .waves = WATER_WAVES,
+         .to_clip = WATER_VIEW + 0x100u,
          .mirrored = GREF(uint8_t, WATER_MIRROR) != 0,
+         .cut_colours = 1,
          .frame = GREF(int32_t, WATER_FRAME),
          .row_unit = f32_at(WATER_ROW_STEP),
          .reach = f32_at(WATER_WAVE_REACH),

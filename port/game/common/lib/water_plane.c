@@ -49,6 +49,10 @@
  * - Each row goes to the GS as the reflection's strip and then the surface's over it.
  * - Nothing is drawn while the camera is under the water or the corner ray does not reach the
  *   plane.
+ * - Deadlocked's program (the boot program's 0x00116210) stops at the far plane: it tests a point a
+ *   quarter of a unit over each row's centre and draws neither a row past it nor those behind. It
+ *   drops the fraction of a colour. Up Your Arsenal's was not checked for either, so a game asks
+ *   for them (to_clip, cut_colours).
  *
  * In a picture wider than 4:3 the grid is worked out from the view the window shows, not the
  * game's: the view block's tangents (+0xB0 across, +0xB4 up) are the game's 4:3 ones, and the
@@ -255,6 +259,7 @@ typedef struct Plane {
     float shade;          /* 0x001E00D4 */
     uint8_t colour[3];    /* the surface's, +0x30..+0x32 */
     int halved;           /* the surface is drawn with a white texture, which doubles a colour */
+    float rounding;       /* added to a colour before its fraction is dropped */
     float surface_repeat; /* +0x24 */
     float scroll[2];      /* the surface's ST at the first row's centre */
     Vec3 centre;
@@ -269,9 +274,10 @@ typedef struct Grid {
     float opening, widen;
 } Grid;
 
-/* Rounds a colour channel to a byte, held within 0 to 255. */
-static uint8_t colour_byte(float v) {
-    return (uint8_t)(v <= 0.0f ? 0.0f : v >= 255.0f ? 255.0f : v + 0.5f);
+/* A colour channel as a byte, held within 0 to 255: rounded with a `rounding` of a half, its
+ * fraction dropped with 0. */
+static uint8_t colour_byte(float v, float rounding) {
+    return (uint8_t)(v <= 0.0f ? 0.0f : v >= 255.0f ? 255.0f : v + rounding);
 }
 
 /* Where each wave is at one point of a row, and how far it goes on to the next point. Along a row a
@@ -356,8 +362,9 @@ static void point_at(
         }
     }
 
-    out->surface_rgba = (uint32_t)colour_byte(rgb[0]) | (uint32_t)colour_byte(rgb[1]) << 8
-                        | (uint32_t)colour_byte(rgb[2]) << 16 | 0x80u << 24;
+    out->surface_rgba = (uint32_t)colour_byte(rgb[0], p->rounding)
+                        | (uint32_t)colour_byte(rgb[1], p->rounding) << 8
+                        | (uint32_t)colour_byte(rgb[2], p->rounding) << 16 | 0x80u << 24;
 
     /* the reflection: the ray from the eye reflected by the waves' normal, in a paraboloid map
      * (the program's S, T, Q). The eye's height is over the plane, not the wave. */
@@ -589,6 +596,22 @@ static int grids_around(
     return 1;
 }
 
+/* Nonzero when `row` is past the far plane of the game's view from `eye`: the program's test, of the
+ * point a quarter of a unit over the row's centre. The matrix takes places round the eye in 1024ths. */
+static int past_far_plane(gaddr to_clip, const Grid* grid, const Row* row, Vec3 eye) {
+    Vec3 at = add(grid->centre, scale(grid->row_step, row->distance));
+
+    at.z += 0.25f;
+    at = scale(sub(at, eye), 1024.0f);
+
+    const float z = at.x * f32_at(to_clip + 0x08) + at.y * f32_at(to_clip + 0x18)
+                    + at.z * f32_at(to_clip + 0x28) + f32_at(to_clip + 0x38);
+    const float w = at.x * f32_at(to_clip + 0x0C) + at.y * f32_at(to_clip + 0x1C)
+                    + at.z * f32_at(to_clip + 0x2C) + f32_at(to_clip + 0x3C);
+
+    return z > fabsf(w);
+}
+
 /* Fills `points` with one row of the grid, its column step widened with its distance. */
 static void fill_row(const Plane* p, const Grid* grid, const Row* row, Point points[COLUMNS]) {
     const Vec3 base = add(grid->centre, scale(grid->row_step, row->distance));
@@ -790,9 +813,22 @@ int openrac_water_plane_draw(const openrac_water_plane* w) {
     const int32_t reflection_texture = GREF(int32_t, vars + 0x04);
 
     p->halved = surface_texture < 0 && w->white_texture >= 0;
+    p->rounding = w->cut_colours ? 0.0f : 0.5f;
 
     Row rows[ROWS];
-    const int row_count = around ? make_rows_around(rows, &water) : make_rows(rows, 1.0f);
+    int row_count = around ? make_rows_around(rows, &water) : make_rows(rows, 1.0f);
+
+    /* The game's view ends at its far plane; a free camera is not the one the matrix is of. */
+    if (!around && w->to_clip != 0) {
+        int seen = 0;
+
+        /* Rows go away from the camera, so all behind the first one past it are past it too. */
+        while (seen < row_count && !past_far_plane(w->to_clip, &grids[0], &rows[seen], p->eye)) {
+            ++seen;
+        }
+
+        row_count = seen;
+    }
 
     GFRAME(frame, STRIP * (12 + 4 + 8));
     const gaddr positions = frame;
