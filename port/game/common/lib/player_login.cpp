@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <charconv>
 #include <chrono>
 #include <condition_variable>
 #include <cstddef>
@@ -328,6 +329,43 @@ std::string ask(const char* signer, const std::string& request, std::string_view
 #endif
 }
 
+// The launcher signs a challenge only when its time is this close to the device's
+// (Device::answer in launcher/core/src/player/mod.rs).
+constexpr std::int64_t kFreshSeconds = 60;
+
+// What openrac_player_failure tells. The worker that asks also reads it.
+struct Failure {
+    openrac_login_failure why = OPENRAC_LOGIN_FAILURE_NONE;
+    std::int64_t ahead = 0;  // Seconds, only after the launcher refused.
+};
+
+thread_local Failure g_failure;
+
+openrac_login_result failed(openrac_login_failure why) {
+    g_failure = {why, 0};
+    return OPENRAC_LOGIN_FAILED;
+}
+
+// The launcher says only that it refused. The challenge's own time tells a wrong clock apart.
+openrac_login_result refused(std::string_view time) {
+    using namespace std::chrono;
+    std::int64_t server = 0;
+
+    const auto [end, error] = std::from_chars(time.data(), time.data() + time.size(), server);
+
+    if (error != std::errc{} || end != time.data() + time.size()) {
+        return failed(OPENRAC_LOGIN_FAILURE_CHALLENGE);
+    }
+
+    const std::int64_t ahead =
+        duration_cast<seconds>(system_clock::now().time_since_epoch()).count() - server;
+    const bool fresh = ahead >= -kFreshSeconds && ahead <= kFreshSeconds;
+
+    g_failure = {fresh ? OPENRAC_LOGIN_FAILURE_REFUSED : OPENRAC_LOGIN_FAILURE_CLOCK, ahead};
+
+    return OPENRAC_LOGIN_FAILED;
+}
+
 }  // namespace
 
 extern "C" int openrac_player_post(
@@ -378,34 +416,55 @@ extern "C" void openrac_player_conflict(void) {
 extern "C" openrac_login_result openrac_player_answer(
     int hub, const char* challenge, size_t length, char* answer, size_t capacity
 ) {
+    g_failure = {};
+
     if (!challenge || !answer || length > 340 || capacity == 0) {
-        return OPENRAC_LOGIN_FAILED;
+        return failed(OPENRAC_LOGIN_FAILURE_CHALLENGE);
     }
+
     const std::string_view text(challenge, length);
     const std::string role = hub ? "HUB" : "GAME";
     const std::string prefix = "openrac-challenge-v1:" + role + ":";
+
     // No server text can add another line to the private request.
     if (!text.starts_with(prefix) || text.size() < prefix.size() + 64 + 1 + 64 + 1 + 1 + 1 + 128) {
-        return OPENRAC_LOGIN_FAILED;
+        return failed(OPENRAC_LOGIN_FAILURE_CHALLENGE);
     }
+
     const auto fields = text.substr(prefix.size());
+
     if (fields[64] != ':' || fields[129] != ':' || fields[fields.size() - 129] != ':'
         || !hex_text(fields.substr(0, 64)) || !hex_text(fields.substr(65, 64))
         || !hex_text(fields.substr(fields.size() - 128))
         || fields.substr(130, fields.size() - 259).find_first_not_of("0123456789")
                != std::string_view::npos) {
-        return OPENRAC_LOGIN_FAILED;
+        return failed(OPENRAC_LOGIN_FAILURE_CHALLENGE);
     }
 
     const char* signer = openrac_env_string("OPENRAC_SIGNER");
     const std::string value =
         signer ? ask(signer, "openrac-sign " + role + " " + std::string(text) + "\n")
                : guest_id(fields.substr(0, 64));
-    if (value.empty() || value == "refused" || value.size() >= capacity) {
-        return OPENRAC_LOGIN_FAILED;
+
+    if (value == "refused") {
+        return refused(fields.substr(130, fields.size() - 259));
     }
+
+    if (value.empty() || value.size() >= capacity) {
+        return failed(signer ? OPENRAC_LOGIN_FAILURE_SILENT : OPENRAC_LOGIN_FAILURE_GUEST);
+    }
+
     std::memcpy(answer, value.c_str(), value.size() + 1);
+
     return signer ? OPENRAC_LOGIN_PLAYER : OPENRAC_LOGIN_GUEST;
+}
+
+extern "C" openrac_login_failure openrac_player_failure(int64_t* ahead) {
+    if (ahead) {
+        *ahead = g_failure.ahead;
+    }
+
+    return g_failure.why;
 }
 
 // Only fixed-length hex crosses the private pipe. The game never receives a decryption key.

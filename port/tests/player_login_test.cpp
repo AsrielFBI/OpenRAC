@@ -3,6 +3,7 @@
 //
 // A guest has no signer and reveals only a different id to each server.
 #include <array>
+#include <cstdint>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -156,7 +157,38 @@ int main() {
         || openrac_player_social("block 4", answer, sizeof answer)) {
         return 12;
     }
+
+    // A refusal over an old challenge is the clock's, one over a fresh challenge is the key's.
+    const auto ask_at = [&](std::int64_t time, const char* reply) {
+        const std::string text = "openrac-challenge-v1:GAME:" + std::string(64, 'b') + ":"
+                                 + std::string(64, 'c') + ":" + std::to_string(time) + ":"
+                                 + std::string(128, 'd');
+        int line[2];
+        CHECK(pipe(line) == 0 && dup2(line[0], STDIN_FILENO) >= 0);
+        CHECK(write(line[1], reply, std::strlen(reply)) == ssize_t(std::strlen(reply)));
+        close(line[0]);
+        close(line[1]);
+        return openrac_player_answer(0, text.data(), text.size(), answer, sizeof answer);
+    };
+    const std::int64_t now = std::chrono::duration_cast<std::chrono::seconds>(
+                                 std::chrono::system_clock::now().time_since_epoch()
+    )
+                                 .count();
+    std::int64_t ahead = 1;
+
+    CHECK(ask_at(now, "proof\n") == OPENRAC_LOGIN_PLAYER);
+    CHECK(openrac_player_failure(&ahead) == OPENRAC_LOGIN_FAILURE_NONE && ahead == 0);
+    CHECK(ask_at(now, "refused\n") == OPENRAC_LOGIN_FAILED);
+    CHECK(openrac_player_failure(&ahead) == OPENRAC_LOGIN_FAILURE_REFUSED);
+    CHECK(ask_at(now + 600, "refused\n") == OPENRAC_LOGIN_FAILED);
+    CHECK(openrac_player_failure(&ahead) == OPENRAC_LOGIN_FAILURE_CLOCK);
+    CHECK(ahead <= -590 && ahead >= -600);
+    CHECK(ask_at(now - 600, "refused\n") == OPENRAC_LOGIN_FAILED);
+    CHECK(openrac_player_failure(&ahead) == OPENRAC_LOGIN_FAILURE_CLOCK && ahead >= 600);
+    CHECK(ask_at(now, "") == OPENRAC_LOGIN_FAILED);
+    CHECK(openrac_player_failure(nullptr) == OPENRAC_LOGIN_FAILURE_SILENT);
 #endif
     test_background_request();
+
     return openrac::test::result();
 }

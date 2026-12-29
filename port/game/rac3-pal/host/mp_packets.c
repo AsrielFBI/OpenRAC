@@ -345,9 +345,17 @@ static void report_conflict(void* record) {
     openrac_player_conflict();
 }
 
+/* The line for a service that refused the launcher's signature; empty for any other error. */
+static const char* refused_key(const net_link* link, int reason) {
+    return link->login == LOGIN_PROOF && reason == ERROR_SESSION_INVALID
+               ? "The server did not accept your player key. Check it in the launcher."
+               : "";
+}
+
 /* Both links run the same exchange. Closing a refused attempt prevents a late offer
- * or LOGGED_IN from granting a guest session after a failed signature. */
-static void login_failed(net_link* link, int reason) {
+ * or LOGGED_IN from granting a guest session after a failed signature. `why` is the port's line
+ * for the player, empty when the game's own words say enough. */
+static void login_failed(net_link* link, int reason, const char* why) {
     const int conflict =
         link == &srv && link->login == LOGIN_PROOF && reason == ERROR_ALREADY_PLAYING;
 
@@ -364,28 +372,32 @@ static void login_failed(net_link* link, int reason) {
     }
 
     /* The game's words: "Account already logged in." (0x1288) and "Login failed! Please check your
-     * account details and try again." (0x128B); mods have none, so "Login failed" over the
-     * reason. */
+     * account details and try again." (0x128B); mods and a known reason have none, so "Login
+     * failed" over the reason. */
     const int text = reason == ERROR_ADDRESS_LIMIT ? TEXT_CONNECTION_FAILED
                      : reason == ERROR_MODS        ? TEXT_LOGIN_FAILED
                      : conflict                    ? TEXT_LOGGED_IN
+                     : why[0]                      ? TEXT_LOGIN_FAILED
                                                    : TEXT_LOGIN_REFUSED;
-    const char* message = reason == ERROR_MODS ? "Please turn off mods and try again." : "";
+    const char* message = reason == ERROR_MODS ? "Please turn off mods and try again."
+                          : conflict           ? ""
+                                               : why;
 
     /* The address cap applies before either link has a session. */
     if (reason == ERROR_ADDRESS_LIMIT) {
         message = "Too many connections from your address.";
     }
 
-    if (mp_net_log()) {
-        rac3_mp_log(
-            "[warning] rac3: login refused link=%s session=%d phase=%d reason=%d\n",
-            link == &hub ? "hub" : "game",
-            link->session,
-            link->login,
-            reason
-        );
-    }
+    /* Always logged: a player's log has to say why the login failed. */
+    rac3_mp_log(
+        "[warning] rac3: online: login refused link=%s session=%d phase=%d reason=%d%s%s\n",
+        link == &hub ? "hub" : "game",
+        link->session,
+        link->login,
+        reason,
+        message[0] ? ": " : "",
+        message
+    );
 
     keep_refusal(link, text, message);
 
@@ -476,7 +488,7 @@ static int rules_accepted(net_link* link, reader offer) {
     char policy[65];
 
     if (!mp_net_offer_policy(offer, policy)) {
-        login_failed(link, ERROR_SESSION_INVALID);
+        login_failed(link, ERROR_SESSION_INVALID, "");
         return 0;
     }
 
@@ -508,7 +520,7 @@ static int rules_accepted(net_link* link, reader offer) {
  * Never send a launcher proof or an installation id on a plain connection. */
 static void login_offer(net_link* link, reader* r) {
     if (!link->stream || link->state != 1 || link->login != LOGIN_OFFER || r->n < 12) {
-        login_failed(link, ERROR_SESSION_INVALID);
+        login_failed(link, ERROR_SESSION_INVALID, "");
         return;
     }
 
@@ -590,7 +602,7 @@ static void login_offer(net_link* link, reader* r) {
         mp_net_srv_begin(PACKET_ACCOUNT, ACCOUNT_BEGIN);
         mp_net_srv_end();
     } else if (openrac_env_string("OPENRAC_SIGNER")) {
-        login_failed(link, ERROR_SESSION_INVALID);
+        login_failed(link, ERROR_SESSION_INVALID, "");
     } else {
         login_ready(link, 0, net_login.requested);
     }
@@ -605,6 +617,8 @@ typedef struct {
     char blocks[MP_POLICY_KEYS * 65 + 1]; /* Comma-separated public keys. */
     char answer[8193];                    /* Maximum launcher line and terminator. */
     enum openrac_login_result result;     /* A failed signature never becomes a guest. */
+    enum openrac_login_failure failure;   /* Why there is no answer. */
+    int64_t ahead;                        /* This device's clock less the server's, in seconds. */
 } LoginProof;
 
 /* Reads the launcher pipe or the guest installation file on the worker. */
@@ -614,10 +628,30 @@ static void sign_challenge(void* record) {
     proof->result = openrac_player_answer(
         proof->hub, proof->challenge, proof->length, proof->answer, sizeof proof->answer
     );
+    proof->failure = openrac_player_failure(&proof->ahead);
 
     /* The first city admission must already know the player's blocks. */
     if (!proof->hub && proof->result == OPENRAC_LOGIN_PLAYER) {
         (void)openrac_player_social("blockKeys", proof->blocks, sizeof proof->blocks);
+    }
+}
+
+/* Says why the launcher did not sign: a line for the player, and the clocks in the log. */
+static const char* unsigned_login(const LoginProof* proof) {
+    switch (proof->failure) {
+        case OPENRAC_LOGIN_FAILURE_SILENT:
+            return "The launcher did not answer. Restart it and try again.";
+        case OPENRAC_LOGIN_FAILURE_CLOCK:
+            rac3_mp_log(
+                "[warning] rac3: online: this device's clock is %lld seconds %s the server's\n",
+                (long long)(proof->ahead < 0 ? -proof->ahead : proof->ahead),
+                proof->ahead < 0 ? "behind" : "ahead of"
+            );
+            return "Your device's clock is wrong. Set the right time and try again.";
+        case OPENRAC_LOGIN_FAILURE_REFUSED:
+            return "The launcher did not sign you in. Unlock your player key there and try again.";
+        default:
+            return "";
     }
 }
 
@@ -633,7 +667,7 @@ static void send_proof(void* record) {
     }
 
     if (proof->result == OPENRAC_LOGIN_FAILED) {
-        login_failed(link, ERROR_SESSION_INVALID);
+        login_failed(link, ERROR_SESSION_INVALID, unsigned_login(proof));
         return;
     }
 
@@ -664,7 +698,7 @@ static void login_challenge(net_link* link, reader* r) {
 
     if (link->login != LOGIN_CHALLENGE || length != r->n || !length
         || length > sizeof proof.challenge) {
-        login_failed(link, ERROR_SESSION_INVALID);
+        login_failed(link, ERROR_SESSION_INVALID, "");
         return;
     }
 
@@ -684,7 +718,7 @@ static void login_challenge(net_link* link, reader* r) {
 
     /* A missing worker cannot authorize this account. */
     if (!openrac_player_post(sign_challenge, send_proof, &proof, sizeof proof)) {
-        login_failed(link, ERROR_SESSION_INVALID);
+        login_failed(link, ERROR_SESSION_INVALID, "");
     }
 }
 
@@ -734,7 +768,7 @@ static void on_account(net_link* link, reader* r) {
     if (opcode == ACCOUNT_CHALLENGE) {
         login_challenge(link, r);
     } else if (opcode != ACCOUNT_LOGGED_IN || !login_accepted(link, r)) {
-        login_failed(link, ERROR_SESSION_INVALID);
+        login_failed(link, ERROR_SESSION_INVALID, "");
     }
 }
 
@@ -926,7 +960,7 @@ static void on_frame(int id, reader* r) {
 
             if (reason == ERROR_ADDRESS_LIMIT) {
                 if (!r->n) {
-                    login_failed(&srv, reason);
+                    login_failed(&srv, reason, refused_key(&srv, reason));
                 }
 
                 break;
@@ -963,7 +997,7 @@ static void on_frame(int id, reader* r) {
             /* A card update can carry a mod refusal even after admission. */
             if (reason == ERROR_MODS || reason == ERROR_ALREADY_PLAYING
                 || (srv.login != LOGIN_READY && reason != ERROR_INCOMPATIBLE)) {
-                login_failed(&srv, reason);
+                login_failed(&srv, reason, refused_key(&srv, reason));
                 break;
             }
 
@@ -1480,7 +1514,7 @@ static void on_hub_frame(int id, reader* r) {
 
             if (reason == ERROR_ADDRESS_LIMIT) {
                 if (!r->n) {
-                    login_failed(&hub, reason);
+                    login_failed(&hub, reason, refused_key(&hub, reason));
                 }
 
                 break;
@@ -1491,7 +1525,7 @@ static void on_hub_frame(int id, reader* r) {
             /* An error answers the waiting login if there is one; otherwise it refuses the oldest
              * stats request. */
             if (reason == ERROR_MODS || (hub.login != LOGIN_OFFER && hub.login != LOGIN_READY)) {
-                login_failed(&hub, reason);
+                login_failed(&hub, reason, refused_key(&hub, reason));
             } else if (lobby.login_waiting) {
                 hub_login_failed(reason);
             } else {

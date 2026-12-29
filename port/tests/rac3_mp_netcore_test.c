@@ -9,6 +9,7 @@
  */
 #undef NDEBUG
 #include <assert.h>
+#include <stdarg.h>
 #include <stdatomic.h>
 #include <sys/socket.h>
 #include <time.h>
@@ -589,12 +590,26 @@ const char* openrac_env_string(const char* name) {
     return signer && !strcmp(name, "OPENRAC_SIGNER") ? "pipe" : NULL;
 }
 
+/* What the launcher's refusal is made of in the tests, and the clock it names. */
+static enum openrac_login_failure sign_failure;
+
+enum openrac_login_failure openrac_player_failure(int64_t* ahead) {
+    *ahead = sign_failure == OPENRAC_LOGIN_FAILURE_CLOCK ? -580 : 0;
+    return sign_failure;
+}
+
 enum openrac_login_result openrac_player_answer(
     int is_hub, const char* challenge, size_t length, char* answer, size_t capacity
 ) {
     assert(length == 1 && *challenge == (is_hub ? 'h' : 's'));
     asked++;
+
+    if (sign_failure != OPENRAC_LOGIN_FAILURE_NONE) {
+        return OPENRAC_LOGIN_FAILED;
+    }
+
     snprintf(answer, capacity, "%s", signer ? "proof" : "install");
+
     return signer ? OPENRAC_LOGIN_PLAYER : OPENRAC_LOGIN_GUEST;
 }
 
@@ -626,8 +641,15 @@ void openrac_game_warn(const char* message) {
     (void)message;
 }
 
+/* The last line for the player's log. */
+static char logged[512];
+
 void rac3_mp_log(const char* format, ...) {
-    (void)format;
+    va_list list;
+
+    va_start(list, format);
+    vsnprintf(logged, sizeof logged, format, list);
+    va_end(list);
 }
 
 static int dialog;
@@ -1503,6 +1525,63 @@ static void test_city_retry(void) {
     mp_net_srv_ensure();
     assert(srv.stream == &city && !city.sent);
     hub_logout();
+    expected_link = NULL;
+}
+
+/* Every refused login names its reason in the log and under the game's "Login failed". */
+static void test_login_reason(void) {
+    static const struct {
+        enum openrac_login_failure failure;
+        int text;
+        const char* line;
+    } cases[] = {
+        {OPENRAC_LOGIN_FAILURE_CHALLENGE, TEXT_LOGIN_REFUSED, ""},
+        {OPENRAC_LOGIN_FAILURE_SILENT,
+         TEXT_LOGIN_FAILED,
+         "The launcher did not answer. Restart it and try again."},
+        {OPENRAC_LOGIN_FAILURE_CLOCK,
+         TEXT_LOGIN_FAILED,
+         "Your device's clock is wrong. Set the right time and try again."},
+        {OPENRAC_LOGIN_FAILURE_REFUSED,
+         TEXT_LOGIN_FAILED,
+         "The launcher did not sign you in. Unlock your player key there and try again."},
+        /* The launcher signs and the server refuses the key. */
+        {OPENRAC_LOGIN_FAILURE_NONE,
+         TEXT_LOGIN_FAILED,
+         "The server did not accept your player key. Check it in the launcher."},
+    };
+
+    const int signed_in = signer;
+    const int asked_before = asked;
+
+    signer = 1;
+
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+        openrac_transport stream = {.socket = -1};
+        const uint8_t bytes[] = {ACCOUNT_CHALLENGE, 0, 1, 's'};
+        const uint8_t error[] = {ERROR_SESSION_INVALID};
+        reader challenge_frame = {bytes, sizeof bytes};
+        reader error_frame = {error, sizeof error};
+
+        expected_link = &stream;
+        assert(mp_net_srv_open("Nick"));
+        offer(&srv, FEATURE_KEYS);
+        sign_failure = cases[i].failure;
+        on_account(&srv, &challenge_frame);
+
+        if (cases[i].failure == OPENRAC_LOGIN_FAILURE_NONE) {
+            assert(srv.login == LOGIN_PROOF);
+            on_frame(PACKET_ERROR, &error_frame);
+        }
+
+        assert(!srv.stream && stream.closed);
+        assert(srv.refusal_text == cases[i].text && !strcmp(srv.refusal, cases[i].line));
+        assert(strstr(logged, "login refused link=game") && strstr(logged, cases[i].line));
+    }
+
+    sign_failure = OPENRAC_LOGIN_FAILURE_NONE;
+    signer = signed_in;
+    asked = asked_before;
     expected_link = NULL;
 }
 
@@ -8334,6 +8413,7 @@ int main(int argc, char** argv) {
     test_late_fallback();
     test_city_retry();
     test_cancelled_proof();
+    test_login_reason();
     discovery();
     rules_flow();
     rules_that_fail();

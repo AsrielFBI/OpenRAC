@@ -1346,6 +1346,12 @@ void mp_net_lobby_give_up(int server_gone) {
     if (lobby.login_waiting
         && ((server_gone && (net_login.direct || net_login.hubless))
             || now - lobby.login_ms >= LOGIN_GIVE_UP_MS)) {
+        rac3_mp_log(
+            "[warning] rac3: online: login gave up after %lld ms, hub phase=%d, game phase=%d\n",
+            (long long)(now - lobby.login_ms),
+            hub.login,
+            srv.login
+        );
         mp_net_lobby_reply_login(M_LOGIN_FAILED);
     }
     /* The cities: the hub's watch that listed none (an empty list is the game's own "none"), or a

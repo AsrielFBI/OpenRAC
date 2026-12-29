@@ -341,12 +341,18 @@ player's name. The bank lines used:
 | Case | Game text | Port's line under it |
 |---|---|---|
 | Account already playing | 0x1288 "Account already logged in…" | none |
-| Bad Player key | 0x128B "Login failed! Please check your account details…" | none |
+| Malformed login answer | 0x128B "Login failed! Please check your account details…" | none |
+| Clock more than 60 s from the server's | 0xF78 "Login failed" | "Your device's clock is wrong. Set the right time and try again." |
+| Launcher silent, or it refused to sign | 0xF78 "Login failed" | "The launcher did not answer. …" or "The launcher did not sign you in. …" |
+| Server refuses the Player key | 0xF78 "Login failed" | "The server did not accept your player key. Check it in the launcher." |
 | Mods loaded | 0xF78 "Login failed" | "Please turn off mods and try again." (the local check names them) |
 | Rules not accepted | none | none: the game shows the rules to accept |
 | Other version or room size | 0xF6C "Connection failed" | "This server needs …" |
 | Game data mismatch, TLS failure, bad server list | 0xF6C "Connection failed" | the reason |
 | Server that never greets (an older protocol) | 0x1144 "Connection timed out…" | none |
+
+Every refused login also writes one warning with the reason to the game's log, and a wrong clock
+writes how many seconds it is off.
 
 The game's own licence page is passed by: the player accepts a server's rules on the way into it.
 The microphone notice has no bank line either: "Microphone access denied. Please allow microphone access in your system settings to talk."
