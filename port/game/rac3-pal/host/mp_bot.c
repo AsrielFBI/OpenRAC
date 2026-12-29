@@ -15,6 +15,7 @@
 #include <string.h>
 
 #include "exec.h"
+#include "mp_bot_link.h"
 #include "mp_front.h"
 #include "mp_log.h"
 #include "mp_menus.h"
@@ -105,7 +106,13 @@ static void leave(const char* why) {
 static void watch_room(void) {
     const int64_t now = mp_net_host_ms();
 
+    /* The host balances its own copies by pipe identity before the first movement packet. */
     if (room.in) {
+        /* The pipe delivers a complete message once. */
+        if (!bot.been_in) {
+            mp_bot_link_join();
+        }
+
         bot.been_in = 1;
         bot.since = now;
         return;
@@ -151,13 +158,51 @@ static int play_pad(int port, uint16_t* buttons, uint8_t analog[4]) {
 
     if (program >= FIRST_MAP && program <= LAST_MAP) {
         mp_bot_play(program, buttons, analog);
-    } else if (!rac3_front_shown() && !profiles_open() && bot.reads++ % PRESS_EVERY < PRESS_HELD) {
-        /* Every page up to the online menu goes on with Cross, and the list of profiles by itself
-         * (mp_standins.c). */
-        *buttons = (uint16_t)~PAD_CROSS;
+    } else {
+        mp_bot_rest();
+
+        /* Cross advances to the online menu. The profile list moves by itself (mp_standins.c). */
+        if (!rac3_front_shown() && !profiles_open() && bot.reads++ % PRESS_EVERY < PRESS_HELD) {
+            *buttons = (uint16_t)~PAD_CROSS;
+        }
     }
 
     return 1;
+}
+
+/* Plays only the host's match. Menus, login and the room still belong to the host. */
+static int host_pad(int port, uint16_t* buttons, uint8_t analog[4]) {
+    const int program = openrac_game_loaded_overlay();
+
+    /* Never press through a menu or take a split-screen pad. */
+    if (port != 0 || program < FIRST_MAP || program > LAST_MAP) {
+        return 0;
+    }
+
+    *buttons = UINT16_MAX;
+    memset(analog, STICK_REST, 4);
+    mp_bot_play(program, buttons, analog);
+
+    return 1;
+}
+
+int mp_bot_driving(void) {
+    return mp_bot() || openrac_game_driven_pad == host_pad;
+}
+
+void mp_bot_drive_host(int enabled, enum mp_bot_skill skill) {
+    const int program = openrac_game_loaded_overlay();
+
+    /* START and the results are still interactive. */
+    if (enabled && program >= FIRST_MAP && program <= LAST_MAP) {
+        bot.skill = skill;
+        bot.number = MP_BOTS_MOST;
+        openrac_game_driven_pad = host_pad;
+    } else if (openrac_game_driven_pad == host_pad) {
+        /* Leave the copy's own pad alone. */
+        openrac_game_driven_pad = NULL;
+        mp_bot_rest();
+    }
 }
 
 void mp_bot_install(void) {

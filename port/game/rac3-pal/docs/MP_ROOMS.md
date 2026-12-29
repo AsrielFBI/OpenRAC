@@ -682,14 +682,17 @@ load, store or call and its delay instruction against the PAL image.
 
 ## 6. Bots
 
-A host can fill its room with bots: up to 7, on easy, normal or hard. CREATE GAME has a row for
-each when the server allows bots (`MAX_BOTS`) and the system can run a second game (not Android).
+CREATE GAME offers Easy, Normal and Hard bots when the server allows them and the system
+can run game copies. One local player can add 23 in a 24-player room. Two local players can
+add 22. With one local pad and a full offer, selecting 24 lets the computer play the host's
+seat during the match. The owner still signs in, starts the match and handles the menus.
+This uses 23 tickets. Android has no copies. See [bot admission](MP_PROTOCOL.md#bot-admission).
 
 Bots come only when the host asks for them. The number starts at 0 for each new game. Quick Match
 and a room that a player takes over get none. A bot that gave its place to a player does not come
 back.
 
-A bot is a copy of the game without a picture or sound that the host's game starts. It logs in with
+A guest bot is a copy of the game without a picture or sound that the host's game starts. It logs in with
 a ticket from the server and joins like a player, so the rules of the match are the same for it.
 The server's side is in its `docs/protocol.md`, "Bots".
 
@@ -697,6 +700,8 @@ The server's side is in its `docs/protocol.md`, "Bots".
 |---|---|
 | `host/mp_bot_host.c` | in the host's game: tickets, starting and ending the copies |
 | `host/mp_bot.c` | in the copy: the way into the room |
+| `host/mp_bot_teams.h` and `host/mp_room.c` | player counts, team assignments and roles in staging |
+| `host/mp_bot_vehicle.c` | choosing a driver or gunner seat and operating the vehicle |
 | `host/mp_bot_sense.c` | what the bot sees, hears and remembers |
 | `host/mp_bot_goal.c` | where it goes: nodes, flags, weapons, health |
 | `host/mp_bot_fight.c` | what it does in a fight |
@@ -704,6 +709,21 @@ The server's side is in its `docs/protocol.md`, "Bots".
 | `host/mp_bot_brain.c` | puts these together into one pad |
 | `host/mp_bot_nav.c` | where it can walk |
 | `host/mp_bot_link.c` | its movement on the way to the server |
+
+### Staging
+
+A process can spend many seconds between its start and its first roster entry. Counting only
+READY votes used to let START through in this interval. START now waits for the requested
+copies or a full roster, then checks the usual admissions and votes. A copy that exits before
+JOIN gets one fresh ticket. No progress for 150 seconds releases the wait and logs the shortfall.
+The host stops asking for new tickets once the match starts. A player can displace an existing bot.
+
+The host counts human seats first, including both local players. On each staging update it
+assigns each confirmed bot in slot order to a smallest team, keeping its colour on ties.
+This covers changes of team and departures as well as new players. Humans stay where they chose,
+even if no even split is possible. Siege and CTF use two teams. Team Deathmatch has eight.
+Individual Deathmatch keeps one team number per player slot. The server admits players and
+relays the settings. The host owns these team choices.
 
 ### What a bot may do
 
@@ -713,6 +733,73 @@ is in front of it and not behind a wall, reacts late, and its hand shakes. The s
 limits and how often it uses a trick (`struct mind_traits`). At each life it draws a new character:
 how bold it is, its favorite weapon and its taste in ways. So no two matches are the same.
 
+### Match rules and jobs
+
+The menu is level 39. The map programs share the code in
+`games/rac3/decomp/src/levels/shared`. See `structs/mp_match.h`, `mp_create_submit` and
+the port's `mp_front_create.c` for the options. The menu limits Siege and nodes to maps with
+nodes and offers vehicles only on maps with them. It sets all four vehicle switches together.
+Weapon selection, starting armed, unlimited ammunition and Charge Boots are match options.
+The game checks ownership on equip and applies earned upgrades to the weapon in use
+(`hero_weapon_upgraded_mp`, `ammo_pad_update`, `bomb_launcher_update_mp`).
+Bots choose among loaded weapons by range and target. They have no separate preference for
+upgraded weapons. Charge Boots use the usual double tap.
+
+`mp_match_controller_update` sets the clock in five-minute steps or leaves it unlimited.
+`mp_match_update` in `mp_status_messages_draw.c` checks time and the following end conditions.
+
+- **Siege**. Capture a node by turning its crank. Ownership changes its defenders and spawn
+  choice. Attrition forces nodes and base defences on. `node_net_event_capture` updates node
+  shares and `gatling_turret_think` reduces incoming damage to a gun by half its team's share.
+  The base bar includes the generator and enabled structures. The light (0x0CBE) links to the
+  generator (0x1C57). In `mp_node_send_events` the structure group must all be down (state 5)
+  to open the base. The open latch also allows the enemy team's base teleporter route.
+  Destroying the generator (state 2) then triggers the win event. The separate turret group
+  can rebuild automatically after all reach state 7, after (30 + 10 per earlier rebuild) times
+  50 frames. See `mp_node_handle_event`, `mp_node_update` and `base_core_net_event`.
+  These checks establish a gate. They do not establish a separate shootable shield or a
+  manual repair action. The bot used to look for generator health on the light. Now raiders
+  approach the light, circle for visible guns and shoot the linked generator when open.
+  They spread their first choices over cranks and skip occupied ones. Guards hold nodes and
+  fall back when the home bar falls. A lone bot can interrupt its attack to defend.
+- **Capture the Flag**. A flag can be home, loose or carried. Touching a loose friendly flag
+  returns it. A dropped flag also times out after 40 seconds. The carrier scores at the
+  friendly stand with its own flag home. Chaos permits scoring while it is away.
+  See `ctf_flag_update`, `flag_is_at_home` and `flag_event_pending_pickup`. A positive
+  capture limit ends play when reached. The bot now waits even in Chaos, returns a loose flag
+  itself when carrying and resumes the scoring run when its flag returns. Other raiders
+  escort a friendly carrier. Guards defend, retrieve or intercept the thief.
+- **Deathmatch**. The frag limit counts kills less penalties by player, summed by team in
+  team play. Zero disables that limit. Bots roam, hunt and collect weapons, ammunition and
+  health. A retreat now passes up weapons for health or a pack. In combat they favour rockets
+  at safe ranges against occupied vehicles and turrets.
+
+In Siege the second bot on a side guards, then one more in each group of four.
+In CTF at most a third defend. With twelve bots, three guard and the other nine raid in
+three groups of three. The first group keeps right even with only two or three raiders.
+The next group prefers the left and the third takes the middle. Recent losses raise the
+cost of nearby paths. Groups can still meet on the same bridge.
+
+Raiders and carriers run past opponents. A raider can fire straight ahead for half a
+second every six seconds. A carrier keeps looking along the route. They can jump past
+a blocker and use Charge Boots on short straight stretches without gaps or steep steps.
+Other roles still fight, including the scout when close to a wheel.
+
+The scout looks for a forward spawn first. After a loss, if a pair can keep attacking,
+the scout can try a side node near a known hovership pad. Normal seat and team checks
+still apply. Raiders request the captured spawn closest to the enemy flag. They can
+wait up to five seconds there for company, leaving sooner for a threat or a loose flag.
+On the opening run they wait at most two seconds for a nearby straggler.
+
+One guard patrols a captured post on the friendly side, meets a returning carrier or
+chases a thief. During a double theft the scout helps recover the flag. The carrier can
+wait at a captured post away from the stand until the scoring run can resume.
+
+`rac3_mp_bot_goal_test.c` exercises teams of one through twelve. `rac3_mp_bots_test.c`
+checks placement across one through 24 seats and two through eight sides.
+`test_crossing` in `rac3_mp_bot_gunner_test.c` replays eight seconds of a map 40 encounter
+on a flat road. It checks the movement and firing decisions without simulating damage.
+
 ### Ways
 
 There are no paths made by hand. A bot looks at the map's own collision with rays and builds a graph
@@ -721,13 +808,96 @@ that graph. It grows while the bot plays and is kept on disk for the next match.
 fall or get stuck costs more from then on, and so does ground that a node's turret of the other team
 watches, as long as that turret stands.
 
+The graph also has magneboot climbs. A pad that does nothing for five seconds costs more on
+the next search. There are no planned grind routes. `vehicle_update_seats` handles Triangle,
+team locks, seat availability and dismounts. The vehicle probe prints the moby's state
+at 0x20. The separate class byte at 0xBC makes `vehicle_update_all` skip seat updates
+for values 7, 8 and 10. An idle slider with state 1 can still offer a seat.
+
+On a long trip a bot estimates how much walking a ride saves after reaching the seat.
+It knows idle vehicles on their pads and needs a clear view of a moved one. The nearest
+teammate on foot gets first choice, including a human. A bot can join a friendly driver
+as gunner or take a manned turret in a fight. Sliders follow ground waypoints without
+jumps, climbs or teleporters. Hoverships climb when the flight path ahead is blocked.
+A stuck driver backs up once before giving up. Damage, a quiet gun or arrival also
+end a ride.
+
 ### Cost
 
-- A copy draws nothing, makes no sound, and has a low priority.
-- The host's game does not run the bots' minds. It hands their movement on.
+- A copy draws nothing, makes no sound and runs at low priority. It reads the same data files
+  but opens no session log. Its diagnostics still go to inherited stderr.
+- Each process runs a game and loads the menu and match itself. `load_level_program` reads
+  the selected overlay. Reading every level is a separate `--check-levels` operation.
+  `mp_ray_map_mark` hashes up to 256 KiB of collision data for the navigation cache.
+  Bot zero writes the graph. The others stagger their reads, use fewer rays for up to
+  ten seconds and continue independently if the file never arrives.
+- The host spaces successful starts by 3.5 seconds for the party request budget and allows
+  two copies still loading or joining. Allow at least 77 seconds for 23 starts. Match loading
+  after START still happens on all clients. The menu warns at the logical processor count.
+  Each launch checks available memory if known. The allowance is 2 GiB spare, 512 MiB for
+  the next copy and 128 MiB per joined copy for the map. These are estimates. Measure peak
+  memory, frame time and CPU during the level change on the target host.
+- The host runs the optional watch pad and hands the copies' movement on.
 - The bots of one machine tell each other their movement through pipes. To the server goes one stream
   for all of them: a [bundle](MP_PROTOCOL.md#repeated-movement) whose number of acks is 255, then for
   each sample its length (u16), its bot's session (u32) and the sample. The server's acks name the
   bot as the source.
 - Each sample goes three times, and again after 120 ms without an ack. After 250 ms it also goes
   over TCP.
+
+### Scripted checks with 23 guests
+
+Use a private test server and a single client machine in the local machines file described
+by `netmany.py`. Use a build with SDL process support and enough free memory. From the port
+repository root, run the matches separately. The script starts its own server.
+
+```sh
+for mode in siege ctf deathmatch
+do
+  python3 port/tools/game_checks/rac3/netmany.py run --machines .astra-tmp/machines.json \
+    --players 1 --bots 23 --room 24 --mode "$mode" --scenario random --seed 1 --line lan \
+    --seconds 300 --start-timeout 300 --procs 1 --tag "$mode" --out .astra-tmp/matches --keep-logs
+done
+```
+
+In p00's captured stderr check for 23 distinct `bot N joined session=` messages before
+`24 ready of 24 players: START enabled`, and 24 slots in the first probe. Investigate
+`failed before JOIN`, `bot fill timed out`, low memory, early exits or a late snapshot.
+No copy should try a hub or rotate the owner's log. The harness raises the server's address
+limit for load tests. Check the installed limit separately. For a manual watch run choose
+24 in CREATE GAME and verify the host plays only on the map.
+
+| Mode | Look for in the bot lines and on the map |
+|---|---|
+| Siege | 12 per side, different crank goals (task 1), guards (3) returning on damage, a base approach (2) then shots at the exposed generator. |
+| CTF | 12 per side, fetch (4), guard or escort (3), carry (5) interrupted while the friendly flag is away, then a capture. |
+| Deathmatch | Individual slots, changing held weapons, pickup goals (4), low HP retreats and no team reassignment. |
+
+`riding 1` marks a vehicle or turret. Match each `vehicle enter` to a `vehicle exit` by
+bot, index, type and seat. Check the exit reason and distance travelled. In CTF compare
+`flag taken`, `flag dropped` and `flag captured` against the flag probes and team score.
+A capture needs a score increase by the time the bot loses the flag or within one second
+afterwards. Repeated unchanged positions with no target, progress or change of job need
+investigation. The random script exercises the room and records play. It cannot guarantee
+a theft, ride or base breach.
+
+### Four-minute CTF check on map 40
+
+Run the smaller room first, then repeat with 23 bots to check the crowded crossing.
+
+```sh
+for bots in 8 23
+do
+  python3 port/tools/game_checks/rac3/netmany.py run --machines .astra-tmp/machines.json \
+    --players 1 --bots "$bots" --room 24 --mode ctf --scenario random --seed 1 --line lan \
+    --seconds 240 --start-timeout 300 --procs 1 --tag "ctf$bots" --out .astra-tmp/matches --keep-logs
+done
+```
+
+Count `flag taken` by team and confirm `flag captured` against the score. The eight-bot
+target is several pickups on each side and at least one capture. Check whether runners
+pass each other around x=380 to 420, how many arrive together after respawning and
+whether a scout reaches a side pad and boards a ship (type 1). Compare each `bot N down`
+position and flank with the preceding hero, turret and vehicle samples. `attacker` and
+`source` are the game's last recorded attacker ID and source kind. They can be stale or
+cleared, so a single line cannot establish who dealt the final hit.

@@ -77,7 +77,7 @@ static void tilt(const float from[3], const float to[3], float v[3]) {
 
 int mp_bot_steer(gaddr body) {
     /* A player turns their own view. */
-    if (!mp_bot()) {
+    if (!mp_bot_driving() || mind.ride.current) {
         return 0;
     }
 

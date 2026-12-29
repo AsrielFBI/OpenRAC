@@ -10,6 +10,7 @@
 #include "../../common/lib/mp_rules.h"
 #include "../../common/lib/mp_text.h"
 #include "mp_admin.h"
+#include "mp_bot.h"
 #include "mp_card.h"
 #include "mp_connection.h"
 #include "mp_custom_map.h"
@@ -1337,7 +1338,7 @@ static void fill_room(openrac_front_state* state) {
     match->most = rac3_room_width();
     match->countdown = rac3_room_countdown();
     match->can_start = match->host && match->ready >= match->players && match->countdown < 0
-                       && mp_custom_all_ready();
+                       && mp_custom_all_ready() && !mp_bots_waiting();
     /* The host is always ready: starting is up to them. */
     match->can_ready =
         match->can_ready && !match->host && match->countdown < 0 && mp_custom_ready();

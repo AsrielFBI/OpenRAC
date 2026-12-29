@@ -30,7 +30,8 @@
 /* The modes (seen in game code: mp_match_update). */
 enum {
     MODE_SIEGE = 0,
-    MODE_CTF = 1
+    MODE_CTF = 1,
+    MODE_DEATHMATCH = 2
 };
 
 /* The most turrets of a map that are kept. */
@@ -38,12 +39,19 @@ enum {
 /* The height of a hero's chest and eyes over its place, in units (measured). */
 #define MIND_CHEST 0.9f
 #define MIND_EYES 1.5f
+/* The farthest a foe or a vehicle away from its pad is noticed (assumed). */
+#define MIND_SIGHT 110.0f
 
 /* Who is bolder than this goes for the other team's flag, whoever is on the way. */
 #define MIND_RAID 0.35f
 
+/* Last attacker and source kind (seen in game code: hero_record_attacker_mp). */
+#define HERO_ATTACKER 0x24CCu
+#define HERO_SOURCE 0x24D0u
 /* The flag a hero carries, 0 for none (seen in game code: hero_attack_input_mp). */
 #define HERO_FLAG 0x251Cu
+/* The seat record shared by driver and gunner (seen in game code: vehicle_update_seats). */
+#define HERO_VEHICLE 0x2528u
 
 /* The game's numbers of the weapons (seen in game code: hero_ammo_use_mp). */
 enum mind_weapon {
@@ -83,7 +91,7 @@ struct mind_traits {
 
 /* One other player, as this bot knows it. */
 struct mind_foe {
-    gaddr hero;    /* Null for an empty slot or a friend. */
+    gaddr hero;    /* Null for an empty slot or the bot itself. */
     gaddr seat;    /* The moby of the vehicle or manned turret it sits in, 0 on foot. */
     int friend_of; /* 1 for a player of the bot's own team. */
     int alive;
@@ -125,6 +133,9 @@ struct mind {
     /* The bot itself. */
     gaddr hero;
     int slot, team, mode, teams_play;
+    int rank, team_size; /* This team's bots in staging order, from zero. */
+    int nodes;           /* This match allows captures. */
+    int variant;         /* Attrition or Chaos. */
     float at[3];
     float health, health_before;
     int held;
@@ -134,6 +145,13 @@ struct mind {
     uint32_t whims; /* What it likes in this life (mind_whim). */
 
     struct mind_foe foes[MIND_SLOTS];
+
+    /* Remember losses across respawns, while the rest of the radar is cleared. */
+    struct {
+        float place[3];
+        unsigned tick;
+    } fallen[MIND_SLOTS];
+
     int foe;       /* The slot it fights, -1 for none. */
     unsigned hurt; /* The last tick it lost health. */
     int hurt_by;   /* The slot of the player who hit it last, -1 for none. */
@@ -155,6 +173,9 @@ struct mind {
     float goal[3];
     gaddr object; /* The task's moby, 0 for none. */
     unsigned task_until;
+    struct mp_nav_route route; /* The group's approach to the enemy flag. */
+    int carrying, captures;    /* Last flag and scoreboard readings. */
+    unsigned dropped;          /* Wait briefly for a score after losing the flag. */
 
     enum mind_hunt hunt;
     unsigned hunt_until;
@@ -166,6 +187,22 @@ struct mind {
     float look[3];    /* The place it looks at. */
     int look_tense;   /* 1 while it aims, 0 while it looks around. */
     float off_target; /* The angle from the view to the place. */
+
+    /* What happened on the way to a vehicle and since getting in. */
+    struct {
+        gaddr seat, current;              /* Approaching, then seated. */
+        unsigned try_until, again;        /* Deadline to board and next attempt. */
+        unsigned since, progress, action; /* Entry, last headway and last target. */
+        float health, last[3], distance;  /* Health on entry and travel since. */
+        int index, type, driver;
+        const char* reason;
+        unsigned reverse_until; /* Zero until the first stall. */
+        float passed[3];        /* Last place the ride made headway. */
+        struct mp_nav_point way[MP_NAV_POINTS];
+        int at, length;
+        unsigned searched;
+        float rx, ry; /* Right stick for turning and aiming. */
+    } ride;
 
     /* What the pad does this tick. */
     float move[2]; /* The way on the ground, its length 0 to 1. */
@@ -236,6 +273,17 @@ void mind_goal(void);
 void mind_flee(const float from[3]);
 /* Goes to `place` by the known floors. Returns 1 when it is there. */
 int mind_walk(const float place[3], float near_enough);
+
+/* Returns 1 for a node within a short walk of a known hovership pad. */
+int mind_near_ship_pad(const float place[3]);
+/* Returns 1 while taking a route to a seat or pressing Triangle to board. */
+int mind_board(void);
+/* Records a dismount even when death or the end of the match interrupts the ride. */
+void mind_dismount(const char* reason);
+/* Logs changes of possession, including a drop on death. */
+void mind_flag_events(void);
+/* Drives through the pad. Returns 1 while the game owns the seat. */
+int mind_drive(void);
 
 /* Forgets the fight. */
 void mind_fight_reset(void);

@@ -30,7 +30,7 @@
 uint8_t* openrac_guest_base;
 struct mind mind;
 
-int mp_bot(void) {
+int mp_bot_driving(void) {
     return 1;
 }
 

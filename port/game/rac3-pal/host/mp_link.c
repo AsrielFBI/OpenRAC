@@ -575,6 +575,12 @@ int mp_net_hub_open(const char* name) {
         }
     }
 
+    /* A ticket already names a game server. Ask for its GAME challenge on the first link. */
+    if (mp_bot()) {
+        net_login.direct = 1;
+        return mp_net_srv_open(name);
+    }
+
     if (mp_net_link_open(&hub, net_login.host, net_login.port, name)) {
         return 1;
     }

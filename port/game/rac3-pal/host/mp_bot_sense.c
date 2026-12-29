@@ -15,11 +15,9 @@
 /* A hero's fields (seen in game code: hero_update_state and hero_shape_knockback_mp). */
 #define HERO_UID 0x0u
 #define HERO_POSITION 0xA0u
-#define HERO_ATTACKER 0x24CCu
 #define HERO_TEAM 0x2548u
 /* The vehicle or the manned turret a hero sits in, and that one's moby (seen in game code:
  * vehicle_update_seats, vehicle_get_moby). */
-#define HERO_VEHICLE 0x2528u
 #define VEHICLE_MOBY 0x2D0u
 #define HERO_NET 0x2558u
 /* What a net player says of itself (mp_fairplay.c). */
@@ -28,8 +26,6 @@
 
 /* A foe is looked at every fourth tick; the rays of a full room are spread over them. */
 #define LOOK_EVERY 4
-/* The farthest a foe is noticed (assumed). */
-#define SIGHT 110.0f
 /* A foe slower than this makes no noise, in units a tick. */
 #define NOISY 0.04f
 /* Being hit tells the side the shot came from, this much off for each unit of distance. */
@@ -63,6 +59,8 @@
 #define GATLING_CLASS 0x1AD6
 #define MOBY_VARIABLES 0x68u
 #define TURRET_DOWN 7
+/* gatling_turret_think destroys a base gun in state five. */
+#define GATLING_DOWN 5
 #define TURRET_HEALTH 0x30u
 #define TURRET_TEAM 0x22Cu
 #define GATLING_TEAM 0x27Cu
@@ -137,7 +135,7 @@ static void look_for(struct mind_foe* f, const float now[3]) {
     const float chest[3] = {now[0], now[1], now[2] + MIND_CHEST};
     const float away = mind_distance(mind.at, now);
     /* What the foe sits in is around it, and does not hide it. */
-    const int seen = away < SIGHT && in_view(now) && mp_nav_clear_past(eyes, chest, f->seat);
+    const int seen = away < MIND_SIGHT && in_view(now) && mp_nav_clear_past(eyes, chest, f->seat);
 
     /* The reaction time starts when the foe comes into view. */
     if (seen && !f->visible) {
@@ -206,7 +204,15 @@ static void notice(int slot) {
 
     f->seat = vehicle != 0 ? GREF(gaddr, vehicle + VEHICLE_MOBY) : 0;
     f->friend_of = mind.teams_play && GREF(int32_t, hero + HERO_TEAM) == mind.team;
-    f->alive = GREF(float, data + DATA_HEALTH) > 0.0f;
+    const int alive = GREF(float, data + DATA_HEALTH) > 0.0f;
+
+    /* Remember a teammate's last radar position before the respawn moves it. */
+    if (mind.mode == MODE_CTF && f->friend_of && f->alive && !alive) {
+        memcpy(mind.fallen[slot].place, trail_at(f, 1), sizeof mind.fallen[slot].place);
+        mind.fallen[slot].tick = mind.tick;
+    }
+
+    f->alive = alive;
     follow(f, now);
 
     /* The dead are no foes, and nobody remembers where they were. */
@@ -344,7 +350,8 @@ int mind_turret_hostile(gaddr turret) {
     const gaddr vars = GREF(gaddr, turret + MOBY_VARIABLES);
 
     /* This turret does not shoot. */
-    if (vars == 0 || state == TURRET_DOWN || state >= STATE_GONE) {
+    if (vars == 0 || state == (kind == GATLING_CLASS ? GATLING_DOWN : TURRET_DOWN)
+        || state >= STATE_GONE) {
         return 0;
     }
 

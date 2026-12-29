@@ -9,7 +9,7 @@ and memory. The computer that runs `run` then fetches the logs and compares ever
 player (nettrace.py).
 
     netmany.py run --machines M.json --players N --out DIR [--line lan] [--scenario random] [--seed 1]
-                    [--bots N] [--late SECONDS] [--again] [--host-leaves SECONDS] [--start-timeout SECONDS]
+                    [--bots N] [--mode siege|ctf|deathmatch] [--late SECONDS] [--again] [--host-leaves SECONDS] [--start-timeout SECONDS]
     netmany.py table DIR... (one column per folder of runs: median and spread of each number)
 
 --players counts real clients. The host adds --bots to them. --late delays the last client's JOIN
@@ -69,6 +69,8 @@ LINES = {"lan": "", "l40": "delay=15 jitter=10 loss=1", "l100": "delay=35 jitter
          "slow": "delay=30 rate=96",
          "noudp": "noudp=1", "onebad": ""}
 VERY_BAD = "delay=150 jitter=60 loss=10 burst=3"
+# Mode order in mp_front_create.c.
+MODES = ("siege", "ctf", "deathmatch")
 ROOM_ENV = {"MAX_CONNECTIONS_PER_ADDRESS": "400", "MAX_GAMES_PER_IP": "400", "STATS_LOG_SECONDS": "5"}
 FAMILIES = ("rac3-60-1", "rac3-pal-1", "rac3-ntsc-1")
 SLOWEST = 58.0                 # ticks a second on every client
@@ -139,8 +141,12 @@ def player_script(a: argparse.Namespace, number: int, delay: float) -> dict:
             env.append(f"OPENRAC_RAC3_MP_PROBE_FLAGS=home@{a.seconds + 3}+back@{a.seconds + 20}")
         elif a.bots or a.late or a.host_leaves:
             options = ["game_new_kills = 0"]
-        if a.bots:
-            options.append(f"game_new_bots = {a.bots}")
+        if a.mode and not a.again:
+            options.extend(["game_new_map = 0", f"game_new_mode = {MODES.index(a.mode)}",
+                            "game_new_vehicles = 1", "game_new_nodes = 1", "game_new_bases = 1",
+                            "game_new_boots = 1", "game_new_teams = 0"])
+            if a.room:
+                options.append(f"game_new_room = {a.room}")
 
     length = a.seconds - late
     if a.again or a.scenario == "walk":
@@ -357,8 +363,7 @@ class Console:
         self.error = ""
 
     def observe(self, text: str) -> None:
-        """Consume the lines from one tick. Bots share the host's log, including presence
-        messages. Only the host reports 'room: ... START' (mp_ui.c)."""
+        """Consume one tick of stderr. Only the host reports the START vote (mp_ui.c)."""
         if "mp screens:" in text:
             for page in screens(text):
                 self.screen = page
@@ -755,7 +760,7 @@ def run(a: argparse.Namespace) -> int:
     sh(server, f"rm -r {sdir}")
     meta = {"name": name, "tag": a.tag, "players": a.players, "split": shares, "line": a.line, "scenario": a.scenario,
             "seed": a.seed, "seconds": a.seconds, "room": room, "server": server["ip"], "clocks": clocks, "server_clock": server_clock,
-            "bots": a.bots, "late": a.late, "again": a.again, "host_leaves": a.host_leaves, "start_timeout": a.start_timeout,
+            "bots": a.bots, "mode": a.mode, "late": a.late, "again": a.again, "host_leaves": a.host_leaves, "start_timeout": a.start_timeout,
             "require_extensions": a.require_extensions, "env": a.env, "server_env": server_env, "jar": server["jar"],
             "exes": {m["name"]: m["exe"] for m, _, _ in plans}, "started": began, "wall": round(time.time() - began),
             "time": time.strftime("%F %T")}
@@ -908,7 +913,7 @@ def check_matches(meta, traces, start, end, problems):
     bots = meta.get("bots", 0)
     if bots:
         stats["bots_started"] = len(host.get("bots", []))
-        if sorted(host.get("bots", [])) != list(range(1, bots + 1)):
+        if sorted(set(host.get("bots", []))) != list(range(1, bots + 1)):
             problems.append(f"host bot starts {host.get('bots', [])}, expected {bots}")
     if meta.get("late"):
         name = f"p{meta['players'] - 1:02}"
@@ -1189,7 +1194,8 @@ def main(argv: list[str]) -> int:
     p.add_argument("--tail", type=int, default=30, help="seconds the clients keep playing after the window")
     p.add_argument("--start-timeout", type=int, default=210, help="seconds to boot, join and ready the room")
     p.add_argument("--stagger", type=float, default=0.3, help="seconds between two clients' starts on a computer")
-    p.add_argument("--bots", type=int, choices=range(8), default=0, help="game bots in addition to --players")
+    p.add_argument("--mode", choices=MODES, help="match on map 40 (default uses CREATE GAME)")
+    p.add_argument("--bots", type=int, choices=range(24), default=0, help="game bots in addition to --players")
     p.add_argument("--late", type=int, default=0, help="seconds into the first match for the last client's JOIN")
     p.add_argument("--again", action="store_true", help="score, play again and start a second match")
     p.add_argument("--host-leaves", type=int, default=0, help="end the host this many seconds into the last match")
@@ -1216,8 +1222,12 @@ def main(argv: list[str]) -> int:
         return 0 if result["ok"] else 1
     if a.command == "run":
         total = a.players + a.bots
-        if a.players < 2 or total > 24 or a.room and not total <= a.room <= 24:
-            top.error("need at least two real clients and room for all players and bots (24 at most)")
+        if a.players < 1 or not 2 <= total <= 24 or a.room and not total <= a.room <= 24:
+            top.error("need a host and room for 2 to 24 players including bots")
+        if a.players == 1 and (a.late or a.host_leaves or a.again):
+            top.error("late join, host departure and rematch need another client")
+        if a.again and a.mode not in (None, "ctf"):
+            top.error("the rematch script needs Capture the Flag")
         if a.start_timeout <= 0:
             top.error("--start-timeout must be positive")
         if a.seconds <= 0 or a.late < 0 or a.host_leaves < 0:

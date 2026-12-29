@@ -12,6 +12,7 @@
 
 #include "mp_bot.h"
 #include "mp_bot_link.h"
+#include "mp_bot_teams.h"
 #include "mp_net_internal.h"
 #include "openrac/game_host.h"
 
@@ -42,12 +43,31 @@ static uint8_t sent_body[OPENRAC_NET_STATE_BODY];
 static int32_t taken_from;
 static char order[128];
 
+/* Fixed resources keep the test independent of its machine. */
+unsigned openrac_game_copy_threads(void) {
+    return ROOM_MAX;
+}
+
+/* Unknown by default, small during the pressure test. */
+static uint64_t available;
+
+uint64_t openrac_game_copy_available(void) {
+    return available;
+}
+
+/* This test never loads a map. */
+void mp_bot_drive_host(int enabled, enum mp_bot_skill skill) {
+    (void)enabled;
+    (void)skill;
+}
+
 int openrac_game_copy_possible(void) {
     return 1;
 }
 
 openrac_game_copy* openrac_game_copy_start(const char* const* variables) {
     snprintf(order, sizeof order, "%s", variables[0]);
+    assert(started < MP_BOTS_MOST);
     copies[started].runs = 1;
 
     return &copies[started++];
@@ -154,6 +174,16 @@ static void starts_one(void) {
 }
 
 static void moves_one(void) {
+    /* The pipe identifies a bot before it moves. */
+    assert(mp_bots_waiting());
+    room.m[0] = (member){.id = BOT};
+    room.count = 1;
+    srv.session = BOT;
+    mp_bot_link_join();
+    srv.session = HOST;
+    mp_bot_link_frame(take);
+    assert(mp_bot_link_owns(BOT) && !mp_bots_waiting());
+
     openrac_online.state_send = send_state;
     move_bot();
     update();
@@ -229,6 +259,143 @@ static void ends_with_room(void) {
     assert(mp_bots_offered() == 0);
 }
 
+/* Checks a full room without waiting for a real server's ticket budget. */
+static void test_full_room(void) {
+    started = 0;
+    room = (struct net_room_state){.host = HOST, .in = 1, .world = WORLD, .capacity = ROOM_MAX};
+    room.m[room.count++].id = HOST;
+    mp_bots_want(ROOM_MAX, MP_BOT_NORMAL);
+
+    /* The host's seat is the last bot. Only the others need tickets. */
+    for (int i = 0; i < ROOM_MAX - 1; i++) {
+        mp_bots_limit(ROOM_MAX);
+        assert(mp_bots_offered() == ROOM_MAX - 1);
+        assert(mp_bots_waiting());
+        mp_bots_frame();
+        mp_bots_ticket(TICKET);
+        assert(started == i + 1);
+        const int session = BOT + i;
+
+        room.m[room.count++].id = session;
+        state_word(copies[i].told, session);
+        copies[i].told_size = sizeof(int32_t);
+        mp_bot_link_frame(take);
+        assert(mp_bot_link_owns(session));
+    }
+
+    assert(!mp_bots_waiting());
+    mp_bots_frame();
+    mp_bots_ticket(TICKET);
+    assert(started == ROOM_MAX - 1);
+    room.in = 0;
+    mp_bots_frame();
+    assert(!mp_bots_run());
+}
+
+/* A failed start gets one new ticket. Two loads can overlap, a third has to wait. */
+static void test_slow_starts(void) {
+    started = 0;
+    room = (struct net_room_state){.host = HOST, .in = 1, .world = WORLD};
+    mp_bots_want(3, MP_BOT_NORMAL);
+
+    /* Each renewed offer clears the wait between ticket requests. */
+    for (int i = 0; i < 3; i++) {
+        mp_bots_limit(3);
+        mp_bots_frame();
+        mp_bots_ticket(TICKET);
+    }
+
+    assert(started == 2);
+    copies[0].runs = 0;
+    mp_bots_limit(3);
+    mp_bots_frame();
+    mp_bots_ticket(TICKET);
+    assert(started == 3 && mp_bots_copy(0) == &copies[2]);
+    assert(mp_bots_waiting());
+    room.in = 0;
+    mp_bots_frame();
+}
+
+/* Checks that memory pressure cuts off new launches while a copy finishes joining. */
+static void test_pressure(void) {
+    started = 0;
+    room = (struct net_room_state){.host = HOST, .in = 1, .world = WORLD};
+    mp_bots_want(3, MP_BOT_NORMAL);
+    mp_bots_limit(3);
+    mp_bots_frame();
+    mp_bots_ticket(TICKET);
+    assert(started == 1);
+
+    available = 1;
+    mp_bots_limit(3);
+    mp_bots_frame();
+    mp_bots_ticket(TICKET);
+    assert(started == 1 && mp_bots_waiting());
+    room.m[room.count++].id = BOT;
+    state_word(copies[0].told, BOT);
+    copies[0].told_size = sizeof(int32_t);
+    mp_bot_link_frame(take);
+    assert(!mp_bots_waiting());
+    room.in = 0;
+    mp_bots_frame();
+    available = 0;
+}
+
+/* For each human count, no movable player can be more than one above the smallest side. */
+static void test_team_sizes(void) {
+    struct mp_bot_seat seats[ROOM_MAX];
+
+    /* Each width includes all-bot and all-human games, and both limits of team play. */
+    for (int teams = 2; teams <= kBotTeams; teams++) {
+        for (int width = 1; width <= ROOM_MAX; width++) {
+            for (int people = 0; people <= width; people++) {
+                int totals[kBotTeams] = {0};
+
+                /* All humans choose the same colour, even when that makes equality impossible. */
+                for (int i = 0; i < width; i++) {
+                    seats[i] = (struct mp_bot_seat){teams - 1, i >= people};
+                }
+
+                mp_bot_balance(seats, width, teams);
+
+                /* The opposite colours must absorb every excess bot. */
+                for (int i = 0; i < width; i++) {
+                    assert(seats[i].team >= 0 && seats[i].team < teams);
+                    assert(i >= people || seats[i].team == teams - 1);
+                    totals[seats[i].team]++;
+                }
+
+                /* A movable seat on a larger side would contradict the smallest-team rule. */
+                for (int i = people; i < width; i++) {
+                    for (int team = 0; team < teams; team++) {
+                        assert(totals[seats[i].team] <= totals[team] + 1);
+                    }
+                }
+            }
+        }
+    }
+}
+
+/* Reuses a hole, changes one human vote, and checks that free for all leaves every slot alone. */
+static void test_roster_edits(void) {
+    struct mp_bot_seat seats[] = {{0, 0}, {0, 1}, {-1, 0}, {0, 1}, {0, 0}};
+    const int width = sizeof seats / sizeof *seats;
+
+    mp_bot_balance(seats, width, 2);
+    assert(seats[1].team == 1 && seats[3].team == 1);
+    seats[2].team = 1;
+    seats[0].team = 1;
+    mp_bot_balance(seats, width, 2);
+    assert(seats[0].team == 1 && seats[2].team == 1 && seats[4].team == 0);
+    assert(seats[1].team == 0);
+    seats[4].team = -1;
+    mp_bot_balance(seats, width, 2);
+    assert(seats[1].team == 0 && seats[3].team == 0);
+    seats[1].team = 1;
+    mp_bot_balance(seats, width, 0);
+    assert(seats[1].team == 1 && seats[3].team == 0);
+}
+
 int test_bots(void) {
     starts_one();
     moves_one();
@@ -236,6 +403,11 @@ int test_bots(void) {
     stays_away();
     none_in_a_room_taken_over();
     ends_with_room();
+    test_full_room();
+    test_slow_starts();
+    test_pressure();
+    test_team_sizes();
+    test_roster_edits();
     puts("rac3 bots: PASS");
 
     return 0;

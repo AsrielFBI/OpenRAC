@@ -481,8 +481,8 @@ void open_session(int argc, char** argv) {
         static_cast<long long>(std::time(nullptr)), offset, started, sizeof(started)
     );
 
-    // Five earlier runs' logs are kept; without a log file, messages still go to stderr.
-    if (!log::open_session(g_options.data, program_name(), 5)) {
+    // Copies inherit stderr and share this folder. Only the parent may rotate its logs.
+    if (!g_options.game_copy && !log::open_session(g_options.data, program_name(), 5)) {
         log::warn("the log cannot be written in {}", g_options.data.string());
     }
 

@@ -9,6 +9,7 @@
 #include <string.h>
 
 #include "mouse_cameras.h"
+#include "mp_bot_link.h"
 #include "mp_bot_mind.h"
 #include "mp_log.h"
 #include "mp_net_internal.h"
@@ -44,6 +45,9 @@
 
 /* The match's settings (mp_late.c). */
 #define SETTINGS_MODE 0x180u
+/* Capturable nodes and the mode variant (seen in game code: MpMatchSettings.options). */
+#define SETTINGS_NODES 0x18Fu
+#define SETTINGS_VARIANT 0x196u
 #define SETTINGS_TEAM_PLAY 0x19Du
 
 /* The match's time in the network block, in milliseconds (mp_late.c). */
@@ -266,7 +270,10 @@ static int read_self(void) {
     mind_read_place(mind.hero + HERO_POSITION, mind.at);
     mind.team = GREF(int32_t, mind.hero + HERO_TEAM);
     mind.mode = GREF(int32_t, settings + SETTINGS_MODE);
-    mind.teams_play = mind.mode != 2 || GREF(uint8_t, settings + SETTINGS_TEAM_PLAY) != 0;
+    mind.teams_play = mind.mode != MODE_DEATHMATCH || GREF(uint8_t, settings + SETTINGS_TEAM_PLAY);
+    mind.nodes = GREF(uint8_t, settings + SETTINGS_NODES);
+    mind.variant = GREF(uint8_t, settings + SETTINGS_VARIANT);
+    mind.rank = mp_bot_link_role(&mind.team_size);
     mind.health_before = mind.health;
     mind.health = GREF(float, data + DATA_HEALTH);
     mind.ammo = GREF(uint16_t, data + DATA_AMMO);
@@ -289,9 +296,34 @@ static void stay_dead(uint16_t* buttons) {
             mp_nav_avoid(fell ? brain.stood : mind.at, fell ? FELL_RADIUS : SHOT_RADIUS);
         }
 
+        /* Let the next raid route around this fight too. */
+        if (mind.mode == MODE_CTF) {
+            memcpy(mind.fallen[mind.slot].place, mind.at, sizeof mind.at);
+            mind.fallen[mind.slot].tick = mind.tick;
+
+            /* The periodic position samples can miss both the last hit and a fall. */
+            if (mp_net_log()) {
+                rac3_mp_log(
+                    "[info] rac3: bot %d down slot=%d team=%d at %.1f %.1f %.1f"
+                    " attacker=0x%08" PRIX32 " source=%" PRId32 " task=%d flank=%d\n",
+                    mp_bot_number() + 1,
+                    mind.slot,
+                    mind.team,
+                    (double)mind.at[0],
+                    (double)mind.at[1],
+                    (double)mind.at[2],
+                    GREF(uint32_t, mind.hero + HERO_ATTACKER),
+                    GREF(int32_t, mind.hero + HERO_SOURCE),
+                    (int)mind.task,
+                    mind.route.raid ? mind.route.flank : 0
+                );
+            }
+        }
+
         /* It remembers who did it, as people do. */
         mind.grudge = mind.hurt_by;
         mind.hurt_by = -1;
+        mind_dismount("death");
         mind_sense_reset();
         mind_goal_reset();
         mind_fight_reset();
@@ -417,12 +449,19 @@ static uint8_t stick(float value) {
 static void press(uint16_t* buttons, uint8_t analog[4]) {
     const float ahead = cosf(mind.yaw), side = sinf(mind.yaw);
 
-    /* The left stick is seen from the camera: up is ahead. */
-    analog[2] = stick(mind.move[0] * side - mind.move[1] * ahead);
-    analog[3] = stick(-(mind.move[0] * ahead + mind.move[1] * side));
+    /* The vehicle reads both sticks directly. A walking hero moves relative to the view. */
+    if (mind.ride.current) {
+        analog[0] = stick(mind.ride.rx);
+        analog[1] = stick(mind.ride.ry);
+        analog[2] = stick(mind.move[0]);
+        analog[3] = stick(mind.move[1]);
+    } else {
+        analog[2] = stick(mind.move[0] * side - mind.move[1] * ahead);
+        analog[3] = stick(-(mind.move[0] * ahead + mind.move[1] * side));
+    }
 
-    /* Cross jumps. */
-    if (jump_button()) {
+    /* Cross accelerates or climbs in a vehicle and jumps on foot. */
+    if (mind.ride.current ? mind.jump : jump_button()) {
         *buttons &= (uint16_t)~PAD_CROSS;
     }
 
@@ -439,6 +478,12 @@ static void press(uint16_t* buttons, uint8_t analog[4]) {
     /* Triangle uses what the hero stands at. */
     if (mind.use) {
         *buttons &= (uint16_t)~PAD_TRIANGLE;
+    }
+
+    /* A tap begun before entry must not switch a rider's seat. */
+    if (mind.ride.current) {
+        brain.charge_from = 0;
+        return;
     }
 
     /* Two taps within half a second start the boots. */
@@ -469,7 +514,7 @@ static void tell(void) {
 
     rac3_mp_log(
         "[info] rac3: bot %d at %.1f %.1f %.1f hp %.0f task %d goal %.0f %.0f %.0f foe %d seen %d"
-        " away %.0f held %d ammo %x hunt %d off %.2f yaw %.2f\n",
+        " away %.0f held %d ammo %x hunt %d off %.2f yaw %.2f riding %d\n",
         mp_bot_number() + 1,
         (double)mind.at[0],
         (double)mind.at[1],
@@ -486,7 +531,8 @@ static void tell(void) {
         mind.ammo,
         (int)mind.hunt,
         (double)mind.off_target,
-        (double)mind.yaw
+        (double)mind.yaw,
+        mind.ride.current != 0
     );
 }
 
@@ -503,6 +549,8 @@ static void play_tick(int map, uint16_t* buttons, uint8_t analog[4]) {
     if (!read_self()) {
         return;
     }
+
+    mind_flag_events();
 
     /* A dead hero has other buttons to press. */
     if (openrac_rac3_mp_dead()) {
@@ -524,8 +572,19 @@ static void play_tick(int map, uint16_t* buttons, uint8_t analog[4]) {
     mind.charge = 0;
     mind.look_tense = 0;
 
-    mp_nav_grow(mind.at);
+    /* Grow the road ahead of a slider. Never seed a walking route from a ship. */
+    if (!GREF(gaddr, mind.hero + HERO_VEHICLE) || (mind.ride.current && mind.ride.type == 0)) {
+        mp_nav_grow(mind.at);
+    }
+
     mind_sense();
+
+    /* Keep walking, jumping and edge avoidance off a rider's pad. */
+    if (mind_drive()) {
+        press(buttons, analog);
+        tell();
+        return;
+    }
 
     /* The task walks while the fight does not need the feet. */
     if (!mind_fight()) {
@@ -538,6 +597,14 @@ static void play_tick(int map, uint16_t* buttons, uint8_t analog[4]) {
     brain.last_z = mind.at[2];
     press(buttons, analog);
     tell();
+}
+
+void mp_bot_rest(void) {
+    /* Even a rematch on the same map has new heroes, vehicles and flags. */
+    if (mind.ride.current) {
+        mind_dismount("end");
+    }
+    brain.map = 0;
 }
 
 void mp_bot_play(int map, uint16_t* buttons, uint8_t analog[4]) {

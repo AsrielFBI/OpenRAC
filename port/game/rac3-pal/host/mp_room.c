@@ -39,6 +39,9 @@
 #include <rac3_version.h>
 
 #include "../../common/lib/mp_text.h"
+#include "mp_bot.h"
+#include "mp_bot_link.h"
+#include "mp_bot_teams.h"
 #include "mp_custom_map.h"
 #include "mp_net_internal.h"
 #include "openrac/game_host.h"
@@ -354,6 +357,63 @@ static void admit(int slot, player* p, int balance) {
     }
 }
 
+/* Recounts the host's seats after admissions, departures and edits, before publishing READY. */
+static void balance_bots(void) {
+    struct mp_bot_seat seats[RAC3_ROOM_MAX];
+
+    /* Free for all keeps the game's individual teams. */
+    if (!mp_bots_run() || !rac3_room_team_play()) {
+        return;
+    }
+
+    /* A split screen has two settings slots. A departing client can leave a hole. */
+    for (int slot = 0; slot < stage.width; slot++) {
+        const player* p = player_at(slot);
+
+        seats[slot].team = p ? team_for(slot, p->p.team) : -1;
+        seats[slot].bot =
+            p
+            && (mp_bot_link_owns(p->p.session) || (p->p.session == srv.session && mp_bots_watch()));
+    }
+
+    /* Only Deathmatch has more than two sides (seen in game code: func_00199C48). */
+    const int teams = GREF(int32_t, gs() + 0x180) == 2 ? kBotTeams : 2;
+
+    mp_bot_balance(seats, stage.width, teams);
+
+    int totals[kBotTeams] = {0}, assigned[kBotTeams] = {0};
+
+    /* Each side needs its own attackers and defenders, even with humans on only one side. */
+    for (int slot = 0; slot < stage.width; slot++) {
+        /* Only copies and the optional host pad take orders. */
+        if (seats[slot].bot) {
+            totals[seats[slot].team]++;
+        }
+    }
+
+    /* The regular slot writer publishes these changes with the rest of the roster. */
+    for (int slot = 0; slot < stage.width; slot++) {
+        player* p = player_at(slot);
+
+        /* Never touch an unconfirmed seat. */
+        if (!p || !seats[slot].bot) {
+            continue;
+        }
+
+        const int team = seats[slot].team;
+
+        mp_bot_link_assign(p->p.session, assigned[team]++, totals[team]);
+
+        /* Moving a bot does not invalidate a person's vote. */
+        if (p->p.team != team) {
+            p->p.team = (int16_t)seats[slot].team;
+            rac3_mp_log(
+                "[info] rac3: bot session=%d slot=%d team=%d\n", p->p.session, slot, p->p.team
+            );
+        }
+    }
+}
+
 /* Update votes only in staging. Counts and the start deadline belong to the map after START. */
 static void host_frame(void) {
     int fresh = 0;
@@ -371,6 +431,8 @@ static void host_frame(void) {
             }
         }
     }
+
+    balance_bots();
 
     for (int s = 0; s < stage.width; s++) {
         player* p = player_at(s);
@@ -903,6 +965,11 @@ int rac3_room_ready_count(void) {
  * deadline. */
 int rac3_room_start(void) {
     if (!rac3_room_is_host() || !staging() || !mp_net_party_ready() || !mp_custom_all_ready()) {
+        return 0;
+    }
+
+    /* A ticket or a copy still loading has no READY slot yet. */
+    if (mp_bots_waiting()) {
         return 0;
     }
 

@@ -385,15 +385,21 @@ int mp_func_L39_006C30A0(gaddr screen_object) {
     static int last = -1;
     const int ready = rac3_room_ready_count(), count = rac3_room_count();
 
-    GREF(uint8_t, (gaddr)screen_object + STAGING_START_ENABLED) = ready == count;
+    /* The game only knows about seats already filled. */
+    const int enabled = ready == count && !mp_bots_waiting();
 
-    if (ready != last) {
-        last = ready;
+    GREF(uint8_t, (gaddr)screen_object + STAGING_START_ENABLED) = enabled;
+
+    /* A stalled fill can end without changing the number ready. */
+    const int change = ready * 2 + enabled;
+
+    if (change != last) {
+        last = change;
         rac3_mp_log(
             "[info] rac3: room: %d ready of %d players: START %s\n",
             ready,
             count,
-            ready == count ? "enabled" : "greyed"
+            enabled ? "enabled" : "greyed"
         );
     }
 

@@ -31,7 +31,6 @@
 #define TURRET_MOBY 0xA000u
 /* The heroes' fields (seen in game code: hero_record_attacker_mp, vehicle_update_seats). */
 #define HERO_POSITION 0xA0u
-#define HERO_ATTACKER 0x24CCu
 #define HERO_VEHICLE 0x2528u
 #define HERO_TEAM 0x2548u
 #define HERO_NET 0x2558u
@@ -119,6 +118,10 @@ float mind_wrap(float angle) {
 
 int mind_commits(void) {
     return 1;
+}
+
+int mind_board(void) {
+    return 0;
 }
 
 int mind_dashes(void) {
@@ -242,12 +245,153 @@ static void test_runs_on(void) {
     assert(!tick_hit() && !mind.look_tense);
 }
 
+/* A fallen teammate leaves a temporary warning on the last live radar position. */
+static void test_loss(void) {
+    begin(TASK_FETCH, 0, 0);
+    GREF(int32_t, hero_of(FOE) + HERO_TEAM) = mind.team;
+    tick();
+    GREF(float, hero_of(FOE) + HERO_POSITION) = 0;
+    GREF(float, DATAS + DATA_HEALTH) = 0;
+    tick();
+    assert(mind.fallen[FOE].tick == mind.tick);
+    assert(mind.fallen[FOE].place[0] == 100 + AWAY);
+    tick();
+    assert(mind.fallen[FOE].tick < mind.tick);
+}
+
+/* Replays the meeting of slots 3 and 2 from seconds 40 to 48 of the eight-bot map 40 log.
+ * Interpolates the missing sample at 44 and tests the controls on a flat road without hits. */
+static void test_crossing(void) {
+    static const float path[][3] =
+        {{431.6f, 369.7f, 201.5f},
+         {426, 370.2f, 200.9f},
+         {421.9f, 370.9f, 200.6f},
+         {418.4f, 371, 202.2f},
+         {417.85f, 374.1f, 201.4f},
+         {417.3f, 377.2f, 200.6f},
+         {418.1f, 379.6f, 200.5f},
+         {420.6f, 380.8f, 202},
+         {421.9f, 381.4f, 200.5f}};
+    const float start[3] = {396.9f, 371.7f, 200.5f};
+    int aimed = 0, fired = 0, jumped = 0;
+
+    begin(TASK_FETCH, 0, 0);
+    memcpy(mind.at, start, sizeof start);
+    mind.route.raid = 1;
+    mind.daring = 0;
+    mind.goal[0] = 580;
+    mind.goal[1] = 275;
+    mind.goal[2] = 200;
+
+    /* One second between probes. */
+    for (unsigned i = 1; i < sizeof path / sizeof path[0]; i++) {
+        /* Interpolate to one position per tick. */
+        for (unsigned j = 0; j < MIND_SECOND; j++) {
+            const float fraction = (float)j / MIND_SECOND;
+
+            /* The other player comes towards the runner and passes. */
+            for (unsigned k = 0; k < 3; k++) {
+                GREF(float, hero_of(FOE) + HERO_POSITION + k * sizeof(float)) =
+                    path[i - 1][k] + fraction * (path[i][k] - path[i - 1][k]);
+            }
+
+            mind.jump = 0;
+            mind.move[0] = mind.move[1] = 0;
+
+            /* A free runner heads east. Combat can still turn the stick after the route. */
+            if (!tick()) {
+                mind.move[0] = 1;
+                mind_weave();
+            }
+
+            aimed += mind.look_tense;
+            fired += mind.fire;
+            jumped += mind.jump;
+
+            /* Six units per second at full stick on the test road. */
+            mind.at[0] += mind.move[0] * 6.0f / MIND_SECOND;
+            mind.at[1] += mind.move[1] * 6.0f / MIND_SECOND;
+        }
+    }
+
+    /* Keep moving past the death site at x=420.5, with a short burst on approach. */
+    assert(mind.at[0] > 440 && fabsf(mind.at[1] - start[1]) < 1 && fired && jumped);
+    assert(aimed <= MIND_SECOND / 2 && !mind.look_tense);
+}
+
+/* Checks the jump past a close opponent and the carrier's uninterrupted run. */
+static void test_raid(void) {
+    begin(TASK_FETCH, 0, 1);
+    mind.route.raid = 1;
+    mind.daring = 0;
+    mind.goal[0] = 250;
+    mind.goal[1] = mind.at[1];
+    GREF(float, hero_of(FOE) + HERO_POSITION) = mind.at[0] + 4;
+    int jumped = 0, aimed = 0;
+
+    /* The runner can fire while moving. Being hit does not extend the burst. */
+    for (int i = 0; i < MIND_SECOND; i++) {
+        mind.jump = 0;
+        assert(!tick());
+        jumped |= mind.jump;
+        aimed += mind.look_tense;
+    }
+
+    assert(jumped && aimed > 0 && aimed <= MIND_SECOND / 2);
+    assert(!tick_hit() && !mind.look_tense);
+
+    begin(TASK_CARRY, 0, 0);
+    mind.carrying = 1;
+
+    /* The flag goes home even with a clear shot. */
+    for (int i = 0; i < MIND_SECOND; i++) {
+        assert(!tick() && !mind.look_tense);
+    }
+
+    /* Every mode still fights a gunner when roaming. */
+    for (int mode = MODE_SIEGE; mode <= MODE_DEATHMATCH; mode++) {
+        begin(TASK_ROAM, 0, 1);
+        mind.mode = mode;
+
+        /* Allow a second to notice the gunner. */
+        for (int i = 0; i < MIND_SECOND; i++) {
+            tick();
+        }
+
+        assert(tick() && mind.look_tense);
+    }
+}
+
+/* Checks the range and target tiebreaker. A distant rider is beyond rocket range. */
+static void test_armour(void) {
+    begin(TASK_ROAM, 0, 1);
+    mind.foe = FOE;
+    mind.foes[FOE].visible = 1;
+    mind.foes[FOE].seat = hero_of(FOE);
+    mind.ammo |= (1u << WEAPON_FLUX) | (1u << WEAPON_ROCKET);
+    mind.favourite = WEAPON_FLUX;
+
+    /* At medium range both guns reach. */
+    mind.tick = 120;
+    mind_take_weapon(22);
+    assert(mind.held == WEAPON_ROCKET);
+
+    /* Wait for the switch delay and move beyond the rocket's reach. */
+    mind.tick += 120;
+    mind_take_weapon(60);
+    assert(mind.held == WEAPON_FLUX);
+}
+
 int main(void) {
     openrac_guest_base = calloc(1, MEMORY);
     assert(openrac_guest_base != NULL);
+    test_armour();
     test_sees_gunner();
     test_turns_to_gunner();
     test_runs_on();
+    test_raid();
+    test_crossing();
+    test_loss();
     free(openrac_guest_base);
 
     return 0;

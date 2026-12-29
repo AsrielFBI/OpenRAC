@@ -315,7 +315,7 @@ static int most_wanted(void) {
     return most < g_new.seats ? g_new.seats : most;
 }
 
-/* Returns the most bots that fit into the game beside this console's players, 0 for none here. */
+/* Returns the bot choices. At full width a single host can also give up their own pad. */
 static int most_bots(void) {
     /* The server has to know them, and the system has to start other copies of the game. */
     if (rac3_front_local() || mp_bots_offered() == 0 || !mp_bots_possible()) {
@@ -323,6 +323,11 @@ static int most_bots(void) {
     }
 
     const int fit = most_wanted() - g_new.seats;
+
+    /* A game of computers needs the same tickets as one with a single human. */
+    if (fit == MP_BOTS_MOST && mp_bots_offered() >= fit) {
+        return ROOM_MAX;
+    }
 
     return fit < mp_bots_offered() ? fit : mp_bots_offered();
 }
@@ -400,7 +405,27 @@ static void list_bots(void) {
             openrac_say("Bots"),
             openrac_say("Players the computer plays. They leave when a player needs the place."));
 
-    snprintf(option->value, sizeof option->value, "%d", bots_coming());
+    const int count = bots_coming();
+
+    /* Tell the player when the last choice hands over their own controller. */
+    if (count == ROOM_MAX) {
+        rac3_front_copy(
+            option->help,
+            sizeof option->help,
+            openrac_say("Watch the match. The computer plays your seat too.")
+        );
+    }
+
+    /* Show the warning on the row even when its help describes the host seat. */
+    if (mp_bots_heavy(count)) {
+        rac3_front_copy(
+            option->help,
+            sizeof option->help,
+            openrac_say("This many bots may slow the game. At 24 you watch.")
+        );
+    }
+
+    snprintf(option->value, sizeof option->value, "%d", count);
 
     /* Without bots there is no skill to choose. */
     if (bots_coming() == 0) {

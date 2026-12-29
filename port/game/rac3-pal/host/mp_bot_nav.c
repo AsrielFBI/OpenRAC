@@ -738,15 +738,19 @@ void mp_nav_grow(const float place[3]) {
         return;
     }
 
+    const unsigned number = (unsigned)mp_bot_number();
+    /* Spread the readers out. After ten seconds the first copy may be gone. */
+    const int follows = number > 0 && nav.ticks < FIRST_TICKS;
+
     /* What somebody learned before is learned. */
     if (nav.mark == 0) {
         nav.mark = mp_ray_map_mark();
         read_kept();
-    } else if (nav.kept == 0 && mp_bot_number() > 0 && nav.ticks % KEPT_EVERY == 0) {
+    } else if (nav.kept == 0 && follows && (nav.ticks + number * 5) % KEPT_EVERY == 0) {
         read_kept();
     }
 
-    const int waits = nav.kept == 0 && mp_bot_number() > 0;
+    const int waits = nav.kept == 0 && follows;
 
     nav.rays = waits ? RAYS_WAITING : nav.ticks < FIRST_TICKS ? RAYS_AT_FIRST : RAYS_LATER;
     nav.ticks++;
@@ -768,7 +772,8 @@ void mp_nav_grow(const float place[3]) {
     }
 
     /* The whole map, or a good part more of it than the kept graph has. */
-    if (nav.next == nav.count && nav.count >= KEPT_LEAST
+    /* One writer per host avoids competing writes to the same kept file. */
+    if (number == 0 && nav.next == nav.count && nav.count >= KEPT_LEAST
         && (float)(nav.count - nav.kept) > KEPT_GROWTH * (float)nav.count) {
         keep();
         rac3_mp_log("[info] rac3: the bots' map has %d places\n", nav.count);
@@ -913,11 +918,11 @@ static int closed_sides(int n) {
 }
 
 /* Returns what the way from node `n` to its side `side` costs. */
-static float side_cost(int n, int side) {
+static float side_cost(int n, int side, float preference) {
     const int to = nav.nodes[n].to[side];
     const float watch = WATCH_COST * (float)nav.nodes[to].watched;
-    float cost = between(n, to) * (liking(to) + watch) + BAD_COST * (float)nav.nodes[to].bad
-                 + RIM_COST * (float)closed_sides(to);
+    float cost = between(n, to) * ((preference ? preference : liking(to)) + watch)
+                 + BAD_COST * (float)nav.nodes[to].bad + RIM_COST * (float)closed_sides(to);
 
     /* A jump is slower than the ground, and shows the bot to everybody. */
     if (nav.nodes[n].jump & (1u << side)) {
@@ -944,8 +949,36 @@ static void reach(int n, int next, float length, int to) {
     heap_push(next);
 }
 
+/* Project the floor onto the line between the two stands. A flank spreads to
+ * about a third of the crossing at midfield, then rejoins the flag. The cost is soft so
+ * groups can still use the same bridge when there is only one. */
+struct crossing {
+    float x, y, length;
+    const struct mp_nav_route* route;
+};
+
+/* Group members share a preference even when their personal tastes differ. */
+static float preference(int n, const struct crossing* cross) {
+    /* Everyone outside a raid keeps their usual choice of roads. */
+    if (!cross->route || !cross->route->raid || cross->length < CELL_SIDE) {
+        return 0;
+    }
+
+    float place[3];
+
+    node_place(n, place);
+    const float x = place[0] - cross->route->home[0], y = place[1] - cross->route->home[1];
+    const float along = x * cross->x + y * cross->y;
+    const float across = y * cross->x - x * cross->y;
+    const float width = fmaxf(0, fminf(along, cross->length - along)) * 0.7f;
+    const float miss = fabsf(across - (float)cross->route->flank * width);
+
+    /* A middle road can cost four times the walk for a flanking group. */
+    return 1 + fminf(3, 10 * miss / cross->length);
+}
+
 /* Searches from node `from` to node `to`. Returns the node it reached that is nearest to `to`. */
-static int search_way(int from, int to) {
+static int search_way(int from, int to, const struct crossing* cross, int slider) {
     int best = from;
     float least = between(from, to);
 
@@ -974,6 +1007,8 @@ static int search_way(int from, int to) {
             break;
         }
 
+        const float cost = preference(n, cross);
+
         /* Each way out of the node. */
         for (int side = 0; side < NEIGHBOURS; side++) {
             const int next = nav.nodes[n].to[side];
@@ -983,7 +1018,12 @@ static int search_way(int from, int to) {
                 continue;
             }
 
-            const float length = nav.length[n] + side_cost(n, side);
+            /* A slider cannot jump gaps or walk up magnetic walls. */
+            if (slider && ((nav.nodes[n].jump | nav.nodes[n].climb) & (1u << side))) {
+                continue;
+            }
+
+            const float length = nav.length[n] + side_cost(n, side, cost);
 
             reach(n, next, length, to);
         }
@@ -991,7 +1031,7 @@ static int search_way(int from, int to) {
         const int link = nav.nodes[n].link;
 
         /* The pad that stands here. */
-        if (link != 0 && nav.heap_count < NODES_MOST) {
+        if (!slider && link != 0 && nav.heap_count < NODES_MOST) {
             reach(n, nav.link_to[link - 1], nav.length[n] + LINK_COST, to);
         }
     }
@@ -1023,7 +1063,13 @@ static void step_to(const struct node* before, int n, struct mp_nav_point* out) 
     }
 }
 
-int mp_nav_way(const float from[3], const float to[3], struct mp_nav_point* out) {
+int mp_nav_way(
+    const float from[3],
+    const float to[3],
+    struct mp_nav_point* out,
+    const struct mp_nav_route* route,
+    int slider
+) {
     /* No graph yet. */
     if (nav.count == 0 || nav.map != openrac_game_loaded_overlay()) {
         return 0;
@@ -1057,7 +1103,18 @@ int mp_nav_way(const float from[3], const float to[3], struct mp_nav_point* out)
         }
     }
 
-    const int end = search_way(start, goal);
+    struct crossing cross = {.route = route};
+
+    /* Use the same line on every segment, even after rounding a corner. */
+    if (route && route->raid) {
+        const float x = to[0] - route->home[0], y = to[1] - route->home[1];
+
+        cross.length = hypotf(x, y);
+        cross.x = x / fmaxf(1, cross.length);
+        cross.y = y / fmaxf(1, cross.length);
+    }
+
+    const int end = search_way(start, goal, &cross, slider);
     int length = 0;
 
     /* The way is known backwards: count it, then write its first part in order. */

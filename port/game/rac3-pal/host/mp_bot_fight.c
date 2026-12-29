@@ -22,8 +22,15 @@
 #define TURRET_HEALTH 0x30u
 /* A turret that lost no health for this long is not reached from here. */
 #define NO_HARM_TICKS 240
-/* Who runs for a flag passes the foes that are farther away than this. */
+/* A blocker this close is worth jumping over. */
 #define RAID_ROOM 7.0f
+/* Switch from travelling to fighting within sight of the wheel. */
+#define WHEEL_ROOM 25.0f
+/* A runner can afford one short burst every six seconds. Turning to track
+ * someone who has already passed costs the runner the crossing. */
+#define PASS_BURST (MIND_SECOND / 2)
+#define PASS_AGAIN (6 * MIND_SECOND)
+#define PASS_ANGLE 0.5f
 /* How far out of a turret's reach to stand: it stays awake, and its shots fall short after one step. */
 #define TURRET_EDGE 0.7f
 /* A runner minds the vehicle or manned turret that hit it for this long. */
@@ -81,6 +88,7 @@ static struct {
     int side; /* Which way the strafe goes: 1 or -1. */
     unsigned side_until;
     unsigned hop_at;
+    unsigned pass_shot; /* First tick of a running burst, shared across targets. */
     unsigned flip_at; /* The tick of a flip's jump, 0 for none. */
     float cover[3];
     unsigned cover_until; /* 0 while it is not hiding. */
@@ -125,6 +133,20 @@ static float weapon_worth(int id, float away) {
     /* Too close, the blast would hurt the bot too. */
     if (away < h->near) {
         worth *= 0.3f;
+    }
+
+    /* Prefer direct damage against armour, without spending a rocket inside its blast radius. */
+    const int sees = mind.foe >= 0 && mind.foes[mind.foe].visible;
+    const int armour = sees ? mind.foes[mind.foe].seat != 0 : mind.turret || mind.task == TASK_CORE;
+
+    /* A Morph shot or a mine is a poor answer to a turret. */
+    if (armour && (id == WEAPON_MORPH || id == WEAPON_MINES)) {
+        return 0;
+    }
+
+    /* Two otherwise equal shots favour the rocket at a safe distance. */
+    if (armour && id == WEAPON_ROCKET && away >= h->near) {
+        worth *= 1.5f;
     }
 
     return worth * (id == mind.held ? HELD_BONUS : 1.0f)
@@ -588,7 +610,9 @@ static int fight_turret(void) {
     const float reach = mind_turret_reach(mind.turret);
 
     /* At the edge of its reach a step back is enough to get away. */
-    strafe(place, away, reach > 0 ? reach + TURRET_EDGE : right_distance());
+    if (!mind_board()) {
+        strafe(place, away, reach > 0 ? reach + TURRET_EDGE : right_distance());
+    }
 
     return 1;
 }
@@ -623,8 +647,90 @@ static int fight_unseen(const struct mind_foe* f) {
     return hidden || hunt(f) || dodge();
 }
 
+/* Returns 1 during a short burst straight ahead on a flag run. */
+static int passing_shot(float turn, float away) {
+    /* A carrier needs to turn for the road. Only shoot what is straight ahead
+     * on the way in, and leave the long shots to the escort. */
+    if (mind.carrying || mind_dashes() || turn > PASS_ANGLE || (unsigned)mind.held >= WEAPONS) {
+        return 0;
+    }
+
+    mind_take_weapon(away);
+
+    /* Don't spend the burst before the weapon can reach. */
+    if (away >= habits[mind.held].far) {
+        return 0;
+    }
+
+    /* Losing sight or acquiring another opponent must not restart the burst. */
+    if (!fight.pass_shot || mind.tick - fight.pass_shot >= PASS_AGAIN) {
+        fight.pass_shot = mind.tick;
+    }
+
+    return mind.tick - fight.pass_shot < PASS_BURST;
+}
+
+/* Lets the route guide a flag runner past opponents. Only a dodge takes over the feet. */
+static int run_flag(void) {
+    mind.hunt = HUNT_NONE;
+
+    /* Dodge a live shot, but never stop to hunt a radar contact. */
+    if (dodge()) {
+        return 1;
+    }
+
+    const int visible = mind.foe >= 0 && mind.foes[mind.foe].visible;
+    float place[3];
+
+    /* On a wall keep the stick on the climb. On foot only react to visible threats. */
+    if (mind.held_fast || (!visible && !mind.turret)) {
+        return 0;
+    }
+
+    /* A turret in the path gets the same short burst as a player. */
+    if (visible) {
+        memcpy(place, mind.foes[mind.foe].place, sizeof place);
+    } else {
+        mind_turret_place(mind.turret, place);
+    }
+
+    const float away = mind_distance(mind.at, place);
+    const float angle = atan2f(place[1] - mind.at[1], place[0] - mind.at[0]);
+    const float turn = fabsf(mind_wrap(angle - mind.yaw));
+
+    /* A leap clears a close opponent. Leave room to land before jumping again. */
+    if (visible && away < RAID_ROOM && turn < PASS_ANGLE && mind.tick >= fight.hop_at) {
+        mind.jump = 1;
+        fight.hop_at = mind.tick + MIND_SECOND;
+    } else if (away < habits[WEAPON_N60].far) {
+        /* Vary the jump timing under fire at rifle range. */
+        hop(0);
+    }
+
+    /* Let the route turn the view once the burst ends. */
+    if (!passing_shot(turn, away)) {
+        return 0;
+    }
+
+    /* Only a moving player needs a lead on the shot. */
+    if (visible) {
+        shoot(away);
+    } else {
+        mind_shoot_at(place);
+    }
+
+    return 0;
+}
+
 int mind_fight(void) {
     fight.weaves = 0;
+
+    /* Cross midfield in both directions. A scout still fights at the wheel. */
+    if (mind.mode == MODE_CTF
+        && (mind.route.raid || mind.carrying
+            || (mind.task == TASK_CRANK && mind_distance(mind.at, mind.goal) > WHEEL_ROOM))) {
+        return run_flag();
+    }
 
     /* The boots need the eyes on the way, so nothing is shot. */
     if (mind_dashes()) {
@@ -665,7 +771,7 @@ int mind_fight(void) {
 
     /* One who has a flag or turns a crank does not stay to fight a far foe. */
     if (mind.task == TASK_CARRY || mind.tick < fight.flee_until
-        || (mind.task == TASK_CRANK && f->distance > 25)) {
+        || (mind.task == TASK_CRANK && f->distance > WHEEL_ROOM)) {
         return 0;
     }
 
@@ -676,8 +782,11 @@ int mind_fight(void) {
         return 0;
     }
 
-    strafe(f->place, f->distance, right_distance());
-    flip();
+    /* Keep firing while walking to a gunner seat or a manned turret. */
+    if (!mind_board()) {
+        strafe(f->place, f->distance, right_distance());
+        flip();
+    }
 
     return 1;
 }

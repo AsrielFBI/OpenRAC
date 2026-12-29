@@ -17,7 +17,7 @@ import netmany
 
 def plan(number, **options):
     args = dict(players=17, scenario="random", seed=1, seconds=300, tail=30, bots=7, late=60,
-                again=False, host_leaves=0)
+                again=False, host_leaves=0, mode=None, room=0)
     return netmany.player_script(argparse.Namespace(**(args | options)), number, 0)
 
 
@@ -30,6 +30,13 @@ class ScriptTest(unittest.TestCase):
         self.assertEqual((host["late"], guest["late"], late["late"]), (0, 0, 60))
         self.assertEqual(late["frames"], host["frames"] - 60 * netmany.TICKS)
         self.assertTrue(all(p["matches"][0].startswith("0:") for p in (host, guest, late)))
+
+    def test_full_bot_room_in_each_mode(self):
+        for mode, index in (("siege", 0), ("ctf", 1), ("deathmatch", 2)):
+            host = plan(0, players=1, bots=23, late=0, mode=mode, room=24)
+            self.assertIn("OPENRAC_RAC3_BOTS=23", host["env"])
+            self.assertIn("game_new_room = 24", host["options"])
+            self.assertIn(f"game_new_mode = {index}", host["options"])
 
     def test_play_again_uses_one_capture_and_two_local_scripts(self):
         host, guest = [plan(i, again=True, bots=0, late=0, seconds=40, host_leaves=20) for i in (0, 1)]

@@ -241,6 +241,9 @@ bool read_switch(Options& o, const std::string& a) {
         o.window = true;
     } else if (a == "--map") {
         o.expect_map = true;
+    } else if (a == "--game-copy") {
+        // A child never opens the player's log.
+        o.game_copy = true;
     } else if (a == "--no-mods") {
         o.no_mods = true;
     } else if (a == "--control") {

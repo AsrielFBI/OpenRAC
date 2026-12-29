@@ -722,6 +722,27 @@ messages; INFO is sized by its text. A notice with an action asks with the box's
 own YES and NO buttons. YES sends UI ACTION with the key alone and value 0; NO,
 or the notice arriving, sends nothing.
 
+### Bot admission
+
+The host advertises EXT_BOTS in HELLO. A server that allows bots sends INVITE reply 5
+(BOT_LIMIT, one unsigned byte) at login and again to the room host. With no offer CREATE GAME
+has no bot controls. Use the smallest of the offer, the client's copy limit and the free player
+seats. The room still negotiates width independently. A build limited to 15 copies still takes
+at most 15 from an offer of 23. A server offering seven still gets at most seven.
+
+The host requests each ticket with INVITE request 5. Reply 6 carries a string, empty for no
+place. A copy connects directly to the host's game server, answers its GAME challenge with
+ACCOUNT 10 (BOT) and the ticket, then asks to follow its owner with INVITE request 6. The
+usual reservation, JOIN, settings and READY follow. Each copy needs a connection from the
+host's address. The server counts outstanding tickets, copies between login and JOIN, and
+joined bots against the limit.
+
+Only the private process pipes carry the staging notices. A copy reports its session as one
+big-endian 32-bit word after admission. The parent matches it against the room and sends two
+bytes back, the zero-based position among that team's bots and their count. The normal movement
+messages in either direction are longer. Neither short message goes to another console or the
+server. The [watch option](MP_ROOMS.md#6-bots) uses the host's existing player and connection.
+
 ### Game data check
 
 Only members advertising client bit 4 (16) in family `rac3-60-1` receive packet 15 challenges.

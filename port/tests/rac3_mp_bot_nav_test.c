@@ -37,7 +37,7 @@
 /* More ticks than the small map needs. */
 #define TICKS 2000
 /* The way ends this near to its goal. */
-#define NEAR 3.0f
+#define GOAL_REACH 3.0f
 
 uint8_t* openrac_guest_base;
 
@@ -148,8 +148,12 @@ int openrac_game_loaded_overlay(void) {
     return MAP;
 }
 
+/* A follower reads the first bot's graph, when there is one. */
+static int copy_number;
+static int reads;
+
 int mp_bot_number(void) {
-    return 0;
+    return copy_number;
 }
 
 void rac3_mp_log(const char* format, ...) {
@@ -158,6 +162,7 @@ void rac3_mp_log(const char* format, ...) {
 
 size_t openrac_kept_data_read(const char* name, void* out, size_t most) {
     (void)name;
+    reads++;
     assert(kept_size <= most);
 
     /* Nothing is kept before the first write. */
@@ -206,7 +211,7 @@ static void check_way(const struct mp_nav_point* way, int length) {
 
         assert(last_material == MATERIAL_ROCK);
         assert(fabsf(height - way[i].at[2]) < 0.5f);
-        assert(way[i].step != MP_NAV_WALK || distance(before, way[i].at) < 2 * NEAR);
+        assert(way[i].step != MP_NAV_WALK || distance(before, way[i].at) < 2 * GOAL_REACH);
         before = way[i].at;
     }
 }
@@ -217,13 +222,13 @@ static void test_around(void) {
 
     grow();
 
-    const int length = mp_nav_way(left_of_wall, past_the_pit, way);
+    const int length = mp_nav_way(left_of_wall, past_the_pit, way, NULL, 0);
 
     assert(length > 0);
     check_way(way, length);
 
     /* A way as long as the list may be cut, and this one goes 50 units up and down again. */
-    assert(length == MP_NAV_POINTS || distance(way[length - 1].at, past_the_pit) < NEAR);
+    assert(length == MP_NAV_POINTS || distance(way[length - 1].at, past_the_pit) < GOAL_REACH);
 
     float most = 0;
 
@@ -235,10 +240,34 @@ static void test_around(void) {
     assert(most > 550);
 }
 
+/* A slider follows the long bend too. Two groups of raiders on open ground
+ * take opposite sides and still end at the same flag. */
+static void test_routes(void) {
+    struct mp_nav_point way[MP_NAV_POINTS];
+    const float flag[3] = {514, 555, FLOOR};
+    struct mp_nav_route route = {.raid = 1, .home = {514, 505, FLOOR}};
+    const int length = mp_nav_way(left_of_wall, past_the_pit, way, NULL, 1);
+
+    assert(length > 0);
+    check_way(way, length);
+    assert(way[length / 2].at[1] > 535);
+
+    /* Opposite flanks must be separated by at least twelve units at midfield. */
+    for (int flank = -1; flank <= 1; flank++) {
+        route.flank = flank;
+        const int points = mp_nav_way(route.home, flag, way, &route, 0);
+
+        assert(points > 0 && distance(way[points - 1].at, flag) < GOAL_REACH);
+        const float across = route.home[0] - way[points / 2].at[0];
+
+        assert(flank ? flank * across > 6 : fabsf(across) < 2);
+    }
+}
+
 /* Without the pad no way ends on the plateau, and with it the way has the leap. */
 static void test_pad(void) {
     struct mp_nav_point way[MP_NAV_POINTS];
-    int length = mp_nav_way(left_of_wall, on_plateau, way);
+    int length = mp_nav_way(left_of_wall, on_plateau, way, NULL, 0);
 
     assert(length == 0 || way[length - 1].at[2] < PLATEAU - 1);
 
@@ -250,8 +279,8 @@ static void test_pad(void) {
     link.step = MP_NAV_LEAP;
     mp_nav_links(&link, 1);
     grow();
-    length = mp_nav_way(left_of_wall, on_plateau, way);
-    assert(length > 0 && distance(way[length - 1].at, on_plateau) < NEAR);
+    length = mp_nav_way(left_of_wall, on_plateau, way, NULL, 0);
+    assert(length > 0 && distance(way[length - 1].at, on_plateau) < GOAL_REACH);
     check_way(way, length);
 
     int leaps = 0;
@@ -260,12 +289,15 @@ static void test_pad(void) {
     for (int i = 0; i < length; i++) {
         /* A leap starts at the pad. */
         if (way[i].step == MP_NAV_LEAP) {
-            assert(distance(way[i].pad, pad_place) < NEAR);
+            assert(distance(way[i].pad, pad_place) < GOAL_REACH);
             leaps++;
         }
     }
 
     assert(leaps == 1);
+    /* A slider cannot use the same pad to reach the plateau. */
+    length = mp_nav_way(left_of_wall, on_plateau, way, NULL, 1);
+    assert(length == 0 || way[length - 1].at[2] < PLATEAU - 1);
     mp_nav_links(NULL, 0);
 }
 
@@ -298,12 +330,12 @@ static void test_taste(void) {
     grow();
     mp_nav_taste(1);
 
-    const int length = mp_nav_way(near_corner, far_corner, first);
+    const int length = mp_nav_way(near_corner, far_corner, first, NULL, 0);
 
     /* A few seeds, as two of them can like the same way. */
     for (uint32_t seed = 2; seed < 10; seed++) {
         mp_nav_taste(seed);
-        differ |= mp_nav_way(near_corner, far_corner, other) != length
+        differ |= mp_nav_way(near_corner, far_corner, other, NULL, 0) != length
                   || memcmp(first[length / 2].at, other[length / 2].at, sizeof first[0].at) != 0;
     }
 
@@ -315,7 +347,7 @@ static float nearest_to(const float place[3]) {
     static const float low[3] = {505, 505, FLOOR}, high[3] = {505, 555, FLOOR};
 
     struct mp_nav_point way[MP_NAV_POINTS];
-    const int length = mp_nav_way(low, high, way);
+    const int length = mp_nav_way(low, high, way, NULL, 0);
     float least = INFINITY;
 
     assert(length > 0);
@@ -354,7 +386,7 @@ static float way_up(const float to[3], int* climbs, int* jumps) {
     mp_nav_grow(foot);
     grow();
 
-    const int length = mp_nav_way(foot, to, way);
+    const int length = mp_nav_way(foot, to, way, NULL, 0);
 
     assert(length > 0 && length < MP_NAV_POINTS);
     *climbs = 0;
@@ -384,16 +416,41 @@ static void test_climb(void) {
     assert(climbs == 1 && jumps == 0);
 }
 
+/* Checks that losing bot zero leaves a usable graph without endless retries or competing writes. */
+static void test_missing_writer(void) {
+    mp_nav_reset();
+    copy_number = 1;
+    kept_size = 0;
+    reads = 0;
+
+    /* Ten seconds allow the leading copy to finish. */
+    for (int i = 0; i < 600; i++) {
+        mp_nav_grow(left_of_wall);
+    }
+
+    const int attempts = reads;
+
+    /* Another ten seconds give this bot time to finish on its own. */
+    for (int i = 0; i < 600; i++) {
+        mp_nav_grow(left_of_wall);
+    }
+
+    assert(attempts > 1 && attempts == reads);
+    assert(mp_nav_grown() && kept_size == 0);
+}
+
 int main(void) {
     openrac_guest_base = calloc(1, MEMORY);
     assert(openrac_guest_base != NULL);
 
     test_around();
+    test_routes();
     test_pad();
     test_kept();
     test_taste();
     test_watch();
     test_climb();
+    test_missing_writer();
 
     mp_nav_reset();
     free(kept);

@@ -1385,7 +1385,8 @@ static void srv_pump(void) {
     if (srv.stream != NULL) {
         link_pump(&srv, on_frame);
 
-        if (srv.stream && srv.state_relay) {
+        /* The local pipes also carry JOIN on servers without a movement stream. */
+        if (srv.stream && (srv.state_relay || mp_bots_run() || mp_bot())) {
             mp_net_drain_state();
         }
 

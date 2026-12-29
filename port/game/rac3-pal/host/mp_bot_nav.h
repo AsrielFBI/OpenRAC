@@ -59,9 +59,22 @@ struct mp_nav_link {
 /* Tells the graph which pads the bot can use now, MP_NAV_LINKS at most. */
 void mp_nav_links(const struct mp_nav_link* links, int count);
 
+/* Raiders in the same group prefer the same side of the line between the flags. */
+struct mp_nav_route {
+    int raid, flank; /* Left, centre or right when raiding. */
+    float home[3];
+};
+
 /* Finds the way from `from` to `to`, or to the known place nearest to it. Returns how many points
- * it wrote to `out` (MP_NAV_POINTS at most), 0 when `from` is not on the graph. */
-int mp_nav_way(const float from[3], const float to[3], struct mp_nav_point* out);
+ * it wrote to `out` (MP_NAV_POINTS at most), 0 when `from` is not on the graph.
+ * Pass NULL for an ordinary route. A slider uses only ground links. */
+int mp_nav_way(
+    const float from[3],
+    const float to[3],
+    struct mp_nav_point* out,
+    const struct mp_nav_route* route,
+    int slider
+);
 
 /* Gives the ways a new taste: places cost a little more or less by `seed`, so another way of about
  * the same length is taken. */
@@ -70,14 +83,13 @@ void mp_nav_taste(uint32_t seed);
 /* Makes the ground around `place` dearer to cross: a bot died or got stuck there. */
 void mp_nav_avoid(const float place[3], float radius);
 
-/* A turret that watches the ground around it. */
+/* Ground exposed to a turret or near a recent loss. */
 struct mp_nav_watcher {
     float at[3];
     float reach;
 };
 
-/* Makes the ground in reach of the `count` turrets dearer to cross, and all other ground as
- * before. */
+/* Replaces the previous list of places that are dangerous to cross. */
 void mp_nav_watch(const struct mp_nav_watcher* watchers, int count);
 
 /* Writes a random place of the graph to `out`. Returns 0 while there is none. */
