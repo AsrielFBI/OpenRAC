@@ -11,6 +11,7 @@ One workflow per system builds the launcher's installer:
 | Workflow | System | Agent |
 |---|---|---|
 | `dev-build-linux` | Linux x86_64: .deb, .rpm, AppImage | docker or podman, `platform=linux/amd64` |
+| `dev-build-linux-arm64` | Linux arm64: .deb, .rpm, AppImage | docker or podman, `platform=linux/amd64` (cross-built) |
 | `dev-build-windows` | Windows: NSIS and MSI | `backend=hyperv` (a fresh VM per run), `platform=windows/amd64` |
 | `dev-build-macos` | macOS: .dmg for Apple silicon and Intel | tart (a fresh VM per run), `platform=darwin/arm64` |
 | `dev-build-android` | Android: APK for arm64-v8a | docker or podman, `platform=linux/amd64` |
@@ -71,8 +72,8 @@ still names.
 1. Run a pipeline on `develop` (`DEV_RELEASE` is `true` by default; only `dev-release` runs). It merges
    develop into master's history on `release/dev` (develop's files as they are) and opens or
    updates the pull request to master. It stops when develop has nothing new.
-2. The push to `release/dev` runs every check and the signed dev build of Linux, Android,
-   Windows and macOS. Each uploads to the draft release `launcher-staging`, in place of
+2. The push to `release/dev` runs every check and the signed dev build of Linux (x86_64 and
+   arm64), Android, Windows and macOS. Each uploads to the draft release `launcher-staging`, in place of
    its own files from an earlier run.
 3. When all of them pass, `dev-publish` checks the draft, adds `latest.json`, tags the commit
    `launcher-dev-X.Y.Z-dev.N`, publishes the draft under that tag, points `launcher-dev-develop`
@@ -93,7 +94,7 @@ only a file the same system put there (`remove` in `tools/forge_release.py`).
 
 Run a pipeline with `STABLE_VERSION=X.Y.Z` (any branch). Nothing to commit or tag first.
 
-1. `dev-build-*` for Linux, Android, Windows and macOS each check out the commit of the dev build
+1. `dev-build-*` for Linux (both), Android, Windows and macOS each check out the commit of the dev build
    `launcher-dev-develop` names, take that build's games (`openrac-games-<system>.tar.zst` on its
    release, every file checked) and build only the launcher, with version X.Y.Z in this checkout
    only. The installers go to the draft `launcher-vX.Y.Z`.
@@ -187,6 +188,10 @@ only in the job's process. One environment per `pixi.lock`; others unused for a 
 Deleting the cache folder removes everything.
 
 To change a version, edit `pixi.toml` and run `pixi lock`; commit both files.
+
+Linux arm64 is cross-built: Ubuntu's arm64 packages and cross compiler come from the same fixed
+snapshot as WebKitGTK, libc++ from LLVM's source, once per environment (`arm64_libcxx` in
+`scripts/lib.sh`), and what was built is started in QEMU.
 
 What no package may carry is installed when missing, the smallest set only:
 

@@ -168,6 +168,10 @@ build_warnings() {
     return "$status"
 }
 
+# A download by git that stands still for a minute fails, and is tried again (retry below, CMake's own
+# clones), where it kept the machine until the run's time was up.
+export GIT_HTTP_LOW_SPEED_LIMIT=1000 GIT_HTTP_LOW_SPEED_TIME=60
+
 # A network command, tried three times, 10 and 30 seconds apart.
 retry() {
     local wait
@@ -549,6 +553,38 @@ setup_pixi() {
             [ -e "$prefix/python3.exe" ] || cp "$prefix/python.exe" "$prefix/python3.exe"
             ;;
     esac
+}
+
+# LLVM's libc++ for arm64 Linux (conda-forge has none), for port/cmake/toolchains/linux-arm64.cmake:
+# built once per environment from LLVM's source with pixi's Clang, at the version pixi has for
+# x86_64. Static only: it goes into the games.
+libcxx_version=19.1.7
+libcxx_sha256=82401fea7b79d0078043f7598b835284d6650a75b93e64b6f761ea7b63097501
+arm64_libcxx() {
+    local dest=$OPENRAC_PIXI_ENVS/libcxx-arm64-$libcxx_version work=$out/libcxx log=$out/libcxx.log
+    lock_cache
+    if [ ! -f "$dest/lib/libc++abi.a" ]; then
+        say "building libc++ $libcxx_version for arm64"
+        rm -rf "$work" "$dest" "$dest.new"
+        mkdir -p "$work"
+        fetch "https://github.com/llvm/llvm-project/releases/download/llvmorg-$libcxx_version/llvm-project-$libcxx_version.src.tar.xz" \
+            "$work/llvm.tar.xz" "$libcxx_sha256"
+        (cd "$work" && tar -xJf llvm.tar.xz --strip-components=1 \
+            "llvm-project-$libcxx_version.src/"{libcxx,libcxxabi,runtimes,cmake,libc,llvm/cmake,llvm/utils/llvm-lit})
+        # libgcc unwinds, as for x86_64 (-static-libgcc).
+        if ! { cmake -S "$work/runtimes" -B "$work/build" -G Ninja -DCMAKE_BUILD_TYPE=Release \
+                -DCMAKE_TOOLCHAIN_FILE="$root/port/cmake/toolchains/linux-arm64.cmake" -DCMAKE_INSTALL_PREFIX="$dest.new" \
+                -DLLVM_ENABLE_RUNTIMES="libcxx;libcxxabi" -DLLVM_INCLUDE_TESTS=OFF -DLIBCXX_INCLUDE_BENCHMARKS=OFF \
+                -DLIBCXX_ENABLE_SHARED=OFF -DLIBCXXABI_ENABLE_SHARED=OFF -DLIBCXXABI_USE_LLVM_UNWINDER=OFF \
+            && cmake --build "$work/build" --target install-cxx install-cxxabi; } > "$log" 2>&1; then
+            tail -n 60 "$log" >&2
+            exit 1
+        fi
+        mv "$dest.new" "$dest"
+        rm -rf "$work"
+    fi
+    unlock_cache
+    remember OPENRAC_ARM64_LIBCXX "$dest"
 }
 
 # The module lists GTK, GdkPixbuf and GLib read (the launcher's window, its AppImage), which

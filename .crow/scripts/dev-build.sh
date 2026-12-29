@@ -8,8 +8,8 @@
 #
 #   .crow/scripts/dev-build.sh COMMAND SYSTEM
 #
-# SYSTEM is linux, windows, macos or android. COMMAND, in the order a workflow runs
-# them:
+# SYSTEM is linux, linux-arm64 (built on x86_64), windows, macos or android. COMMAND, in the
+# order a workflow runs them:
 #   setup      every tool and library, from pixi.toml at pixi.lock's versions (lib.sh, setup_pixi),
 #              into an environment of this checkout that the other steps use (.crow-out/env.sh)
 #   version    the build's version and number (see "The build number" below)
@@ -46,6 +46,13 @@ dev_channel=launcher-dev-develop
 forge_url=${CI_FORGE_URL:-https://git.openrac.dev}
 forge_repo=${CI_REPO:-OpenRAC/OpenRAC}
 releases_url=https://git.openrac.dev/OpenRAC/OpenRAC/releases
+# The system without its processor, as the games' manifests name it.
+os=${system%-arm64}
+# Linux: the processor the launcher is for, Tauri's output folder, and what starts its programs
+# here (an emulator for arm64; a plain command, so the container needs no binfmt).
+machine=$(uname -m)
+bundle=launcher/target/release/bundle
+runner=()
 
 case $system in
     windows)
@@ -57,6 +64,15 @@ case $system in
         python_target=x86_64-unknown-linux-gnu
         python_sha256=ffa8f85f1b56e88b687f08d743d817015524b86a9365fd921243132b80f1a36d
         tauri_args=(build --bundles "deb,rpm,appimage")
+        ;;
+    linux-arm64)
+        [ "$machine" = x86_64 ] || { echo "linux-arm64 is built on x86_64 Linux" >&2; exit 1; }
+        machine=aarch64
+        python_target=aarch64-unknown-linux-gnu
+        python_sha256=2e1ba0e7f22e01c534caebf7f09e7820322bc0d055271d3434af671e8400f96f
+        tauri_args=(build --target aarch64-unknown-linux-gnu --bundles "deb,rpm,appimage")
+        bundle=launcher/target/aarch64-unknown-linux-gnu/release/bundle
+        runner=(qemu-aarch64-static)
         ;;
     macos)
         python_target=aarch64-apple-darwin
@@ -81,7 +97,7 @@ esac
 do_setup() {
     setup_system_compiler
     # Install curl with WebKit before pixi can pull a newer libnghttp2 from live mirrors.
-    if [ "$system" = linux ]; then system_webkit; fi
+    if [ "$os" = linux ]; then system_webkit; fi
     setup_pixi
     setup_corepack
     case $system in
@@ -91,6 +107,12 @@ do_setup() {
             remember CXXFLAGS "$CXXFLAGS -stdlib=libc++"
             remember LDFLAGS "$LDFLAGS -stdlib=libc++ -static-libstdc++ -static-libgcc -l:libc++abi.a"
             # The AppImage tools run without FUSE inside a container.
+            remember APPIMAGE_EXTRACT_AND_RUN 1
+            ;;
+        linux-arm64)
+            # The host's flags stay as they are, for the tools a build runs; the games' own are in
+            # port/cmake/toolchains/linux-arm64.cmake.
+            arm64_libcxx
             remember APPIMAGE_EXTRACT_AND_RUN 1
             ;;
         android)
@@ -103,7 +125,7 @@ do_setup() {
 # helper programs only from the system's folders, and pixi's WebKit names its helpers at the CI
 # path, so the AppImage aborted on start everywhere. A fixed snapshot of the image's release.
 system_webkit() {
-    local log=$out/system-webkit.log list=$out/system-webkit.list codename apt
+    local log=$out/system-webkit.log list=$out/system-webkit.list codename apt packages
     codename=$(. /etc/os-release && echo "$VERSION_CODENAME")
     if [ "$(id -u)" != 0 ] || ! command -v apt-get > /dev/null; then
         echo "the launcher's WebKitGTK needs the job's Ubuntu container (root and apt-get)" >&2
@@ -116,18 +138,30 @@ system_webkit() {
         retry apt-get update -qq
         retry apt-get install -y -qq --no-install-recommends ca-certificates > /dev/null
     fi
+    packages=(curl pkg-config gcc libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libsoup-3.0-dev libc6-dev)
+    if [ "$system" = linux-arm64 ]; then
+        # Ubuntu's arm64 libraries beside its own, their cross compiler, what the games' window,
+        # input and sound need (pixi's are x86_64's), and the emulator that tries the results.
+        dpkg --add-architecture arm64
+        packages=(curl pkg-config gcc libc6-dev gcc-aarch64-linux-gnu g++-aarch64-linux-gnu qemu-user-static wayland-protocols)
+        local library
+        for library in libwebkit2gtk-4.1 libgtk-3 librsvg2 libsoup-3.0 libc6 libgl libegl libx11 libxext \
+            libxrandr libxcursor libxi libxtst libxss libxfixes libwayland libxkbcommon libdecor-0 \
+            libasound2 libpulse libpipewire-0.3 libdbus-1 libudev libusb-1.0-0 libdrm libgbm; do
+            packages+=("$library-dev:arm64")
+        done
+    fi
     # Only this list, given to apt here: the machine's own apt sources stay as they are.
     printf 'deb https://snapshot.ubuntu.com/ubuntu/%s %s main universe\n' \
         "$ubuntu_snapshot" "$codename" "$ubuntu_snapshot" "$codename-updates" \
         "$ubuntu_snapshot" "$codename-security" > "$list"
     apt=(apt-get -q -o "Dir::Etc::SourceList=$list" -o Dir::Etc::SourceParts=-)
     if ! { retry "${apt[@]}" -o APT::Update::Error-Mode=any update \
-        && retry "${apt[@]}" install -y --no-install-recommends curl pkg-config libwebkit2gtk-4.1-dev libgtk-3-dev \
-            librsvg2-dev libsoup-3.0-dev gcc libc6-dev; } > "$log" 2>&1; then
+        && retry "${apt[@]}" install -y --no-install-recommends "${packages[@]}"; } > "$log" 2>&1; then
         tail -n 100 "$log" >&2
         exit 1
     fi
-    echo "launcher window: Ubuntu's WebKitGTK $(dpkg-query -W -f '${Version}' libwebkit2gtk-4.1-0)"
+    echo "launcher window: Ubuntu's WebKitGTK $(dpkg-query -W -f '${Version}' 'libwebkit2gtk-4.1-0*')"
 }
 
 # The build number: minutes from 2025-01-01 00:00 UTC to the commit time of HEAD. The same commit
@@ -241,7 +275,7 @@ program() {
 # only when it did not start (a missing library, say).
 starts() {
     local said
-    said=$("$1" --help 2>&1) || true
+    said=$(${runner[@]+"${runner[@]}"} "$1" --help 2>&1) || true
     grep -q "usage:" <<< "$said" || { printf '%s\n' "$said" >&2; echo "$1 does not start" >&2; exit 1; }
 }
 
@@ -265,9 +299,9 @@ check_copy() {
     done
     baker=$release/openrac-enhanced-baker; [ -f "$baker" ] || baker=$baker.exe
     [ -f "$baker" ] || { echo "the copy carries no openrac-enhanced-baker" >&2; exit 1; }
-    "$baker" --help > /dev/null || { echo "openrac-enhanced-baker does not start" >&2; exit 1; }
-    "$baker" --print-interior-profile > /dev/null || { echo "interior inference does not start" >&2; exit 1; }
-    "$baker" --print-water-profile > /dev/null || { echo "water baking does not start" >&2; exit 1; }
+    ${runner[@]+"${runner[@]}"} "$baker" --help > /dev/null || { echo "openrac-enhanced-baker does not start" >&2; exit 1; }
+    ${runner[@]+"${runner[@]}"} "$baker" --print-interior-profile > /dev/null || { echo "interior inference does not start" >&2; exit 1; }
+    ${runner[@]+"${runner[@]}"} "$baker" --print-water-profile > /dev/null || { echo "water baking does not start" >&2; exit 1; }
     shaders=$(ls "$release"/*openrac-shaders.* 2> /dev/null | head -1)
     [ -n "$shaders" ] || { echo "the copy carries no openrac-shaders library" >&2; exit 1; }
     # A new Windows has no Microsoft C++ runtime, so each program carries one.
@@ -289,8 +323,8 @@ check_copy() {
             done
         done
     fi
-    # On Linux the game asks the system for libc and libm only, and on x86_64 for glibc 2.35 at most.
-    case $system in linux)
+    # On Linux the game asks the system for libc and libm only, and for glibc 2.35 at most.
+    case $os in linux)
         readelf -d "$game" | grep NEEDED
         # A RUNPATH is read after LD_LIBRARY_PATH, where another OpenRAC's shaders can be.
         for id in $games; do
@@ -300,19 +334,19 @@ check_copy() {
                 exit 1
             fi
         done
-        need=$(objdump -T "$game" | grep -oE 'GLIBC_2\.[0-9]+' | sort -t. -k2 -n | tail -1)
+        local objdump=objdump
+        [ "$system" = linux ] || objdump=aarch64-linux-gnu-objdump
+        need=$("$objdump" -T "$game" | grep -oE 'GLIBC_2\.[0-9]+' | sort -t. -k2 -n | tail -1)
         echo "needs $need"
         if readelf -d "$game" "$shaders" | grep -q 'libstdc++'; then
             echo "the game needs the system's libstdc++" >&2
             exit 1
         fi
-        if [ "$system" = linux ]; then
-            case $need in GLIBC_2.3[6-9] | GLIBC_2.[4-9]*)
-                echo "the game needs a newer glibc than 2.35" >&2
-                exit 1
-                ;;
-            esac
-        fi
+        case $need in GLIBC_2.3[6-9] | GLIBC_2.[4-9]*)
+            echo "the game needs a newer glibc than 2.35" >&2
+            exit 1
+            ;;
+        esac
         ;;
     esac
 }
@@ -496,7 +530,7 @@ do_game() {
         standalone_python "$out/python"
         tools_python=$(python_tools)
         # BUILD_GAMES: only these (a trial of windows-games.yaml).
-        games=${BUILD_GAMES:-$("$tools_python" tools/openrac.py shipped "$system")}
+        games=${BUILD_GAMES:-$("$tools_python" tools/openrac.py shipped "$os")}
         # A VM keeps no build tree: the sources, CMake's configure results and hostgen's output
         # come from its runner's cache server instead, when it keeps them (tools/tar_cache.py).
         local tars=""
@@ -508,6 +542,12 @@ do_game() {
         fi
         local build_args=(--preset standalone --require-baker --no-install-deps)
         if official_build; then build_args+=(--official); fi
+        if [ "$system" = linux-arm64 ]; then
+            build_args+=(--arm64)
+            # A release may build this beside the x86_64 launcher on one machine, and each build
+            # plans as if the free memory were its own (tools/openrac_common/resources.py).
+            export OPENRAC_BUILD_MEMORY_MB=${OPENRAC_BUILD_MEMORY_MB:-24576}
+        fi
         # A configuration the cache brought that CMake cannot use is made afresh, once.
         # $games is a word list on purpose.
         # shellcheck disable=SC2086
@@ -527,8 +567,8 @@ do_game() {
         [ -x "$bundled" ] || bundled=$out/python/python/python.exe
         "$tools_python" tools/bundle_standalone.py "$copy" --game-build port/build/standalone \
             --python "$out/python/python"
-        "$bundled" "$copy/tools/extractor.py" --help > /dev/null
-        "$bundled" "$copy/extractor/extract.py" --help > /dev/null
+        ${runner[@]+"${runner[@]}"} "$bundled" "$copy/tools/extractor.py" --help > /dev/null
+        ${runner[@]+"${runner[@]}"} "$bundled" "$copy/extractor/extract.py" --help > /dev/null
         check_copy
         if [ -n "$tars" ] && [ "${CI_PIPELINE_EVENT:-}" != pull_request ]; then
             "$tools_python" tools/tar_cache.py save || true
@@ -550,7 +590,7 @@ do_installer() {
     rm -rf "$keydir"
     on_exit_remove "$keydir"
     (umask 077 && mkdir "$keydir")
-    rm -rf launcher/target/release/bundle launcher/target/universal-apple-darwin/release/bundle
+    rm -rf "$bundle" launcher/target/universal-apple-darwin/release/bundle
     if [ -n "${TAURI_SIGNING_PRIVATE_KEY_RAW:-}" ]; then
         printf '%s' "$TAURI_SIGNING_PRIVATE_KEY_RAW" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' \
             > "$keydir/updater.key"
@@ -593,7 +633,7 @@ do_installer() {
     # The AppImage packs Ubuntu's libfontconfig too: linuxdeploy leaves it to the player's system, and
     # the packed Pango stops at start (undefined symbol) where that one is older than it needs.
     config=$(VERSION="$version" ENDPOINT="$endpoint" CREATE="$create_updater" RPM_RELEASE="$number" \
-        FONTCONFIG="/usr/lib/$(uname -m)-linux-gnu/libfontconfig.so.1" node -e '
+        FONTCONFIG="/usr/lib/$machine-linux-gnu/libfontconfig.so.1" node -e '
 const c = { version: process.env.VERSION,
             bundle: { createUpdaterArtifacts: process.env.CREATE === "true",
                       linux: { appimage: { files: { "/usr/lib/libfontconfig.so.1": process.env.FONTCONFIG } },
@@ -612,10 +652,10 @@ process.stdout.write(JSON.stringify(c));')
         # linker and glibc, found through the system's pkg-config files only, never pixi's.
         # linuxdeploy's GTK plugin stops on Ubuntu without dpkg-architecture (dpkg-dev, not in
         # pixi): give it a small stand-in.
-        if [ "$system" = linux ]; then
+        if [ "$os" = linux ]; then
             shim=$(mktemp -d)
-            if ! command -v dpkg-architecture > /dev/null; then
-                printf '#!/bin/sh\necho %s-linux-gnu\n' "$(uname -m)" > "$shim/dpkg-architecture"
+            if [ "$system" = linux-arm64 ] || ! command -v dpkg-architecture > /dev/null; then
+                printf '#!/bin/sh\necho %s-linux-gnu\n' "$machine" > "$shim/dpkg-architecture"
                 chmod +x "$shim/dpkg-architecture"
             fi
             # pixi's relocatable pkg-config infers /usr/lib as the prefix of Ubuntu's
@@ -625,19 +665,23 @@ process.stdout.write(JSON.stringify(c));')
             # The plugin writes the AppImage's GTK caches with the first of these on PATH. pixi's
             # list pixi's modules (its SVG loader has another name), and GTK aborts on the first
             # SVG icon, as in the folder dialog: use Ubuntu's, which match what it packs.
-            for tool in /usr/lib/"$(uname -m)"-linux-gnu/gdk-pixbuf-2.0/gdk-pixbuf-query-loaders \
-                /usr/lib/"$(uname -m)"-linux-gnu/libgtk-3-0*/gtk-query-immodules-3.0 \
-                /usr/bin/glib-compile-schemas; do
+            local libs=/usr/lib/$machine-linux-gnu tools=()
+            tools=("$libs"/gdk-pixbuf-2.0/gdk-pixbuf-query-loaders "$libs"/libgtk-3-0*/gtk-query-immodules-3.0 "$libs"/glib-2.0/glib-compile-schemas)
+            # pixi's reads x86_64 modules only.
+            if [ "$system" = linux-arm64 ]; then tools+=("$libs/glib-2.0/gio-querymodules"); fi
+            for tool in "${tools[@]}"; do
                 [ -x "$tool" ] || { echo "missing for the AppImage: $tool" >&2; exit 1; }
-                ln -s "$tool" "$shim/${tool##*/}"
+                printf '#!/bin/sh\nexec %s "%s" "$@"\n' "${runner[*]-}" "$tool" > "$shim/${tool##*/}"
+                chmod +x "$shim/${tool##*/}"
             done
-            PKG_CONFIG_LIBDIR=/usr/lib/$(uname -m)-linux-gnu/pkgconfig:/usr/share/pkgconfig
+            PKG_CONFIG_LIBDIR=/usr/lib/$machine-linux-gnu/pkgconfig:/usr/share/pkgconfig
             export PATH="$shim:$PATH" PKG_CONFIG=/usr/bin/pkg-config PKG_CONFIG_LIBDIR PKG_CONFIG_PATH="" RUSTFLAGS=""
             test -d "$(pkgconf --variable=schemasdir gio-2.0)" || {
                 echo "missing GLib schemas for the AppImage" >&2
                 exit 1
             }
             export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=/usr/bin/cc
+            if [ "$system" = linux-arm64 ]; then appimage_arm64 "$shim"; fi
         fi
         # The universal macOS app needs pixi's x86_64 Rust library. Tauri takes the targets from
         # `rustup target list` (an empty list when that fails): a stand-in lists pixi's.
@@ -656,7 +700,7 @@ process.stdout.write(JSON.stringify(c));')
         (
             unset SIGN
             # Not on Linux: linuxdeploy would pack pixi's libraries instead of the system's.
-            if [ -n "${CONDA_PREFIX:-}" ] && [ "$system" != linux ]; then
+            if [ -n "${CONDA_PREFIX:-}" ] && [ "$os" != linux ]; then
                 export LD_LIBRARY_PATH="$CONDA_PREFIX/lib"
             fi
             if [ "$create_updater" = true ] && [ -z "${TAURI_SIGNING_PRIVATE_KEY:-}" ]; then
@@ -687,6 +731,36 @@ process.stdout.write(JSON.stringify(c));')
         "$(python_tools)" tools/release_copy.py verify "$out/copy.tar"
     fi
 }
+
+# What the launcher for arm64 needs beside the above: Ubuntu's cross compiler, and an AppImage made
+# with x86_64's linuxdeploy. Tauri would download arm64's, which cannot run here, unless its cache
+# folder has a file of that name. SHIM is a folder first on PATH.
+appimage_arm64() {
+    local shim=$1 downloads=$out/tauri-cache/tauri name url
+    export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc
+    export CC_aarch64_unknown_linux_gnu=aarch64-linux-gnu-gcc CXX_aarch64_unknown_linux_gnu=aarch64-linux-gnu-g++
+    # Not the host's (pixi's x86_64 headers).
+    export CFLAGS_aarch64_unknown_linux_gnu="" CXXFLAGS_aarch64_unknown_linux_gnu="" PKG_CONFIG_ALLOW_CROSS=1
+    # linuxdeploy asks ldd for a program's libraries: arm64's own loader answers, in the emulator.
+    printf '#!/bin/sh\nexec qemu-aarch64-static /lib/ld-linux-aarch64.so.1 --list "$@"\n' > "$shim/ldd"
+    chmod +x "$shim/ldd"
+    # Its strip knows x86_64 only; Ubuntu's libraries are stripped already.
+    export NO_STRIP=1 XDG_CACHE_HOME=$out/tauri-cache
+    # A newer Tauri may take another release, and would then download arm64's.
+    grep -aq "$linuxdeploy_release" node_modules/@tauri-apps/cli-linux-x64-gnu/*.node \
+        || { echo "this Tauri takes another linuxdeploy than $linuxdeploy_release: set linuxdeploy_release and its SHA-256" >&2; exit 1; }
+    name=linuxdeploy-$linuxdeploy_release
+    mkdir -p "$downloads/$name-aarch64" "$downloads/linuxdeploy-plugin-appimage-aarch64"
+    url=https://github.com/tauri-apps/binary-releases/releases/download/$name/linuxdeploy-x86_64.AppImage
+    fetch "$url" "$downloads/$name-aarch64/$name-aarch64.AppImage" "$linuxdeploy_sha256"
+    url=https://github.com/linuxdeploy/linuxdeploy-plugin-appimage/releases/download/continuous/linuxdeploy-plugin-appimage-x86_64.AppImage
+    # No fixed release to check, as when Tauri downloads it.
+    curl -sSfL --retry 5 --retry-delay 5 -o "$downloads/linuxdeploy-plugin-appimage-aarch64/linuxdeploy-plugin-appimage.AppImage" "$url"
+    chmod -R +x "$downloads"
+}
+# The linuxdeploy of @tauri-apps/cli (LINUXDEPLOY_COMMIT_HASH in its source), and its x86_64 AppImage's SHA-256.
+linuxdeploy_release=07333c6
+linuxdeploy_sha256=36a2d7e274d12e1050d0e9ecfe11d339ed54720b2bec464c286d53f8b07f5c62
 
 # The macOS dmg, made without mounting anything: Tauri's bundle_dmg.sh runs hdiutil create, which
 # mounts the image, and macOS refuses that to an agent with no user session ("Operation not
@@ -725,10 +799,8 @@ collect() {
         windows) set -- launcher/target/release/bundle/nsis/*.exe launcher/target/release/bundle/msi/*.msi \
             launcher/target/release/bundle/nsis/*.zip launcher/target/release/bundle/nsis/*.sig \
             launcher/target/release/bundle/msi/*.sig ;;
-        linux) set -- launcher/target/release/bundle/deb/*.deb launcher/target/release/bundle/deb/*.sig \
-            launcher/target/release/bundle/rpm/*.rpm launcher/target/release/bundle/rpm/*.sig \
-            launcher/target/release/bundle/appimage/*.AppImage launcher/target/release/bundle/appimage/*.tar.gz \
-            launcher/target/release/bundle/appimage/*.sig ;;
+        linux | linux-arm64) set -- "$bundle"/deb/*.deb "$bundle"/deb/*.sig "$bundle"/rpm/*.rpm "$bundle"/rpm/*.sig \
+            "$bundle"/appimage/*.AppImage "$bundle"/appimage/*.tar.gz "$bundle"/appimage/*.sig ;;
         macos) set -- launcher/target/universal-apple-darwin/release/bundle/dmg/*.dmg \
             launcher/target/universal-apple-darwin/release/bundle/macos/*.tar.gz \
             launcher/target/universal-apple-darwin/release/bundle/macos/*.sig ;;
@@ -809,7 +881,7 @@ do_upload() {
 # The built games' own tests (label game-<id>), in the build folder they were built in.
 do_tests() {
     local id labels=""
-    games=${BUILD_GAMES:-$("$(python_tools)" tools/openrac.py shipped "$system")}
+    games=${BUILD_GAMES:-$("$(python_tools)" tools/openrac.py shipped "$os")}
     for id in $games; do labels+="${labels:+|}game-$id"; done
     # Checks of one process each, which only read what was built: one after another they took 17 min.
     SDL_VIDEO_DRIVER=offscreen ctest --test-dir port/build/standalone --output-on-failure \

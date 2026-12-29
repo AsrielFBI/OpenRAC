@@ -137,6 +137,8 @@ EMBREE_WINDOWS = {
     "CMAKE_MSVC_RUNTIME_LIBRARY": "MultiThreadedDLL",
 }
 EMBREE_DIR = PORT / "build" / "embree"
+# --arm64: the port for arm64 Linux, built on x86_64 Linux.
+ARM64_TOOLCHAIN = PORT / "cmake" / "toolchains" / "linux-arm64.cmake"
 # Tries at Embree's download, and the wait before the second (doubled each time): GitHub's archives
 # sometimes answer a request with a 5xx.
 EMBREE_TRIES = 4
@@ -218,10 +220,19 @@ def ships_baker(system: str | None = None, machine: str | None = None) -> bool:
     return not ((system or platform.system()) == "Darwin" and is_x86(machine))
 
 
-def embree_stamp(env: dict[str, str]) -> dict:
-    """What an Embree build in EMBREE_DIR is of, built with ENV: a different one is built again.
-    ENV's CXXFLAGS count, since Embree is compiled with them (EMBREE_OPTIONS)."""
-    return {"version": EMBREE_VERSION, "sha256": EMBREE_SHA256, "options": embree_options(),
+def target_options(cache: dict[str, str]) -> dict[str, str]:
+    """embree_options for the machine CACHE builds for: arm64 with --arm64's toolchain file, else
+    this computer."""
+    if same_path(cache.get("CMAKE_TOOLCHAIN_FILE", ""), ARM64_TOOLCHAIN):
+        return {"CMAKE_TOOLCHAIN_FILE": ARM64_TOOLCHAIN.as_posix(), **embree_options("aarch64")}
+    return embree_options()
+
+
+def embree_stamp(env: dict[str, str], options: dict[str, str] | None = None) -> dict:
+    """What an Embree build in EMBREE_DIR is of, built with ENV and OPTIONS (embree_options()
+    unless given): a different one is built again. ENV's CXXFLAGS count, since Embree is compiled
+    with them (EMBREE_OPTIONS)."""
+    return {"version": EMBREE_VERSION, "sha256": EMBREE_SHA256, "options": options or embree_options(),
             "cxxflags": env.get("CXXFLAGS", "")}
 
 
@@ -279,8 +290,9 @@ def build_embree(cmake: str, env: dict[str, str], compilers: tuple[str, str, str
     embree_DIR. With the port's own compilers and Ninja, so it links with the baker."""
     install = EMBREE_DIR / "install"
     stamp = EMBREE_DIR / "openrac-embree.json"
+    options = target_options(cache)
     try:
-        if json.loads(stamp.read_text(encoding="utf-8")) == embree_stamp(env):
+        if json.loads(stamp.read_text(encoding="utf-8")) == embree_stamp(env, options):
             return embree_config(install)
     except (OSError, ValueError, BuildError):
         pass
@@ -301,7 +313,7 @@ def build_embree(cmake: str, env: dict[str, str], compilers: tuple[str, str, str
     configure = [cmake, "-S", str(source), "-B", str(work), "-G", "Ninja",
                  f"-DCMAKE_INSTALL_PREFIX={install.as_posix()}",
                  *(f"-D{key}={value}" for key, value in tools.items() if value),
-                 *(f"-D{key}={value}" for key, value in embree_options().items())]
+                 *(f"-D{key}={value}" for key, value in options.items())]
     build = [cmake, "--build", str(work), "--parallel", str(build_jobs())]
     for command in (configure, build, [cmake, "--install", str(work)]):
         say("> " + " ".join(f'"{part}"' if " " in part else part for part in command))
@@ -313,7 +325,7 @@ def build_embree(cmake: str, env: dict[str, str], compilers: tuple[str, str, str
     notices.mkdir(parents=True, exist_ok=True)
     for name in ("LICENSE.txt", "third-party-programs.txt"):
         shutil.copy2(source / name, notices / name)
-    stamp.write_text(json.dumps(embree_stamp(env), indent=2) + "\n", encoding="utf-8")
+    stamp.write_text(json.dumps(embree_stamp(env, options), indent=2) + "\n", encoding="utf-8")
     return embree_config(install)
 
 
@@ -650,6 +662,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--tracy", action="store_true", help="build optional Tracy CPU and Vulkan GPU profiling")
     parser.add_argument("--tracy-system", action="store_true", help="enable Tracy system tracing (implies --tracy)")
     parser.add_argument("--tracy-sampling", action="store_true", help="enable Tracy sampling (implies system tracing)")
+    parser.add_argument("--arm64", action="store_true",
+                        help="on x86_64 Linux: build for arm64 Linux "
+                             "(port/cmake/toolchains/linux-arm64.cmake says what it needs)")
     parser.add_argument("--official", action="store_true",
                         help="mark the games as an official build on the player's card (release packaging only)")
     parser.add_argument("--clean", action="store_true",
@@ -702,15 +717,24 @@ def main(argv: list[str] | None = None) -> int:
     python = plain_path(sys.executable).as_posix()
     more = list(args.target)
     defines: dict[str, str] = {}
+    toolchain: dict[str, str] = {}
+    if args.arm64 != same_path(cache.get("CMAKE_TOOLCHAIN_FILE", ""), ARM64_TOOLCHAIN):
+        if cache:
+            print(f"error: {build.relative_to(ROOT).as_posix()} was made for another processor: "
+                  "build again with --clean", file=sys.stderr, flush=True)
+            return 1
+        toolchain = {"CMAKE_TOOLCHAIN_FILE": ARM64_TOOLCHAIN.as_posix()}
     if (args.probe_baker or args.require_baker or cache.get("OPENRAC_PROBE_BAKER") == "ON"
             or kept.get("OPENRAC_PROBE_BAKER") == "ON"):
         try:
-            defines, baker = probe_baker(str(cmake), env, compilers, cache, required=args.require_baker)
+            defines, baker = probe_baker(str(cmake), env, compilers, {**cache, **toolchain},
+                                         required=args.require_baker)
         except BuildError as e:
             print(f"error: {e}", file=sys.stderr, flush=True)
             return 1
         more += baker
         kept.pop("OPENRAC_PROBE_BAKER", None)
+    defines.update(toolchain)
     defines.update({
         "OPENRAC_TRACY": "ON" if args.tracy or args.tracy_system or args.tracy_sampling else "OFF",
         "OPENRAC_TRACY_SYSTEM": "ON" if args.tracy_system or args.tracy_sampling else "OFF",

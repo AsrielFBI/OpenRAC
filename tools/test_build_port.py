@@ -398,6 +398,13 @@ class Commands(unittest.TestCase):
             self.assertFalse([key for key in options if key.startswith("EMBREE_ISA_")], machine)
             self.assertEqual(options["EMBREE_STATIC_LIB"], "ON")
 
+    def test_embree_follows_the_arm64_toolchain(self):
+        arm = build_port.target_options({"CMAKE_TOOLCHAIN_FILE": build_port.ARM64_TOOLCHAIN.as_posix()})
+        self.assertEqual(arm["CMAKE_TOOLCHAIN_FILE"], build_port.ARM64_TOOLCHAIN.as_posix())
+        self.assertNotIn("EMBREE_ISA_AVX", arm)
+        self.assertEqual(build_port.target_options({}), build_port.embree_options())
+        self.assertNotEqual(build_port.embree_stamp({}, arm), build_port.embree_stamp({}))
+
     def test_embree_uses_the_dll_runtime_on_windows_only(self):
         # The baker links the DLL runtime (/MD): a static Embree (/MT) does not link with it.
         options = build_port.embree_options("AMD64", windows=True)

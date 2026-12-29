@@ -871,7 +871,8 @@ fetch_signatures() {
     rm -rf "$dir" && mkdir -p "$dir"
     # The updater's file of each system, and the .sig it is checked with (the .deb and .dmg are
     # installed by hand and have none).
-    for pattern in '*setup.exe' '*.msi' '*.AppImage' '*.app.tar.gz' '*.apk' '*.deb' '*.dmg'; do
+    for pattern in '*setup.exe' '*.msi' '*_amd64.AppImage' '*_aarch64.AppImage' '*.app.tar.gz' '*.apk' \
+        '*_amd64.deb' '*_arm64.deb' '*.dmg'; do
         # An "if", not "[[ ]] &&": a loop whose last test failed fails, and pipefail stopped the job.
         have=
         while IFS= read -r f; do
@@ -904,7 +905,7 @@ manifest_version() {
 }
 
 # The systems every dev release has (dev-build-*.yaml); dev-publish wants all of them.
-dev_systems=android,linux,macos,windows
+dev_systems=android,linux,linux-arm64,macos,windows
 
 # Where the launcher's releases are (forge_release.py, updater_manifest.py).
 releases_url=https://git.openrac.dev/OpenRAC/OpenRAC/releases
@@ -981,7 +982,7 @@ stable_checks() {
     python3 tools/stable_release.py check "$STABLE_VERSION" "${skip[@]}"
 }
 
-# A stable release (stable-release.yaml): after the four stable builds (dev-build-* with
+# A stable release (stable-release.yaml): after the stable builds (dev-build-* with
 # STABLE_VERSION) filled the draft launcher-vX.Y.Z, its latest.json and notes, the tag on the dev
 # release's commit, the release published, then the channel launcher-stable names it and its old
 # versions go but the newest two. Nothing is committed and no version is bumped by hand.
