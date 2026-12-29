@@ -1135,6 +1135,33 @@ def without_if0(text: str) -> str:
     return "\n".join(out)
 
 
+_VERSION = re.compile(r"[ \t]*#[ \t]*(ifdef|ifndef)[ \t]+(VERSION_\w+)")
+
+
+def for_its_version(text: str, defined: set[str]) -> str:
+    """TEXT with only what its version of the game compiles of the parts under #ifdef and #ifndef VERSION_NAME, DEFINED
+    being the names the program defines; every line left out stays, empty. rac3-decomp has the Japanese and Korean
+    code beside the other, with a `{` in both at times: what counts a function's braces in the file as it is written
+    took all that follows for one more of its lines."""
+    out: list[str] = []
+    blocks: list[bool | None] = []  # each #if around the line: whether it is read, None for one that stays as it is
+    for line in text.split("\n"):
+        word = re.match(r"[ \t]*#[ \t]*(if|ifdef|ifndef|elif|else|endif)\b", line)
+        kind = word.group(1) if word else ""
+        if kind in ("if", "ifdef", "ifndef"):
+            m = _VERSION.match(line)
+            blocks.append((m.group(2) in defined) == (m.group(1) == "ifdef") if m else None)
+        own = bool(kind and blocks) and blocks[-1] is not None
+        if own and kind == "elif":
+            raise ValueError(f"an #elif after an #ifdef VERSION_: {line.strip()}")
+        if own and kind == "else":
+            blocks[-1] = not blocks[-1]
+        out.append("" if own or False in blocks else line)
+        if kind == "endif" and blocks:
+            blocks.pop()
+    return "\n".join(out)
+
+
 _ASM_BODY = re.compile(r'"\s*\.globl\s+(\w+)\s*\\n"')
 # rac4-decomp's ASM_FUNC has the instructions themselves (include/asm_func.h), nothing under M2CTX.
 _ASM_FUNC_BODY = re.compile(r'^ASM_FUNC\(\s*(\w+)\s*,\s*(?=")', re.M)
@@ -1486,7 +1513,7 @@ def copy_tree(src: Path, dst: Path, patterns=("*.c", "*.h", "*.inc"),
               overrides: dict[str, str] | None = None, overridden: set[str] | None = None,
               release=None, jobs: int = 1, set_aside: dict | None = None, doubles: dict | None = None,
               second_w: dict | None = None, left_out: dict | None = None, shared_vu0: bool = False,
-              kept: dict | None = None) -> int:
+              kept: dict | None = None, versions: set[str] | None = None) -> int:
     """Prepares every C file under src into dst; only rewrites what changed.
     aliases (readable name -> address name) are written as their address names first (unalias).
     candidates (function name -> C) replace their assembly stubs (use_candidates);
@@ -1500,12 +1527,14 @@ def copy_tree(src: Path, dst: Path, patterns=("*.c", "*.h", "*.inc"),
     set_aside has the C a file sets aside for a function matched by an asm body read (read_set_aside), but in the
     files it has under "except". doubles has functions of doubles declared as such (declare_doubles), second_w
     the vector sums that keep the second vector's w (keep_the_seconds_w), left_out
-    the arguments that a call does not write (pass_left_out).
+    the arguments that a call does not write (pass_left_out). versions (the VERSION_ names the program defines)
+    leaves out the C of the other versions of the game (for_its_version).
     jobs > 1 prepares the files in that many processes: each file is prepared on its own.
     kept (what an earlier run left there, reuse.py) spares the files that would come out as they are."""
     options = {"src": src, "dst": dst, "prefix": prefix, "candidates": candidates, "drafts": drafts, "set_aside": set_aside,
                "aliases": aliases, "long_long_128": long_long_128, "overrides": overrides, "release": release,
-               "doubles": doubles, "second_w": second_w, "left_out": left_out, "shared_vu0": shared_vu0}
+               "doubles": doubles, "second_w": second_w, "left_out": left_out, "shared_vu0": shared_vu0,
+               "versions": versions}
     # One file ("sources" may name a file) is itself: dst is then the copy's own path.
     paths = [src] if src.is_file() else [path for pattern in patterns for path in src.rglob(pattern)]
     todo, results = _to_prepare(paths, options, kept)
@@ -1592,6 +1621,8 @@ def _prepare_file(path: Path) -> tuple[set[str], set[str]]:
     out = dst / path.relative_to(src)
     rel = (Path(o["prefix"]) / path.relative_to(src)).as_posix()
     text = path.read_text(encoding="utf-8", errors="surrogateescape")
+    if o["versions"] is not None and path.suffix == ".c":
+        text = for_its_version(text, o["versions"])
     if release is not None and (release.splices.get(rel) or release.gone) and path.suffix == ".c":
         # The release's own definitions where its code differs (release.py), first: they are
         # the release's C, which every later step reads as it reads the shared C.

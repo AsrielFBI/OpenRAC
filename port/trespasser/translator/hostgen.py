@@ -2030,7 +2030,8 @@ def prepare_sources(args: argparse.Namespace, cfg: dict, source: Path, root: Pat
                            overridden=overridden, release=RELEASE,
                            jobs=args.jobs, set_aside=cfg.get("set_aside_c"), doubles=cfg.get("doubles_as_integers"),
                            second_w=cfg.get("second_w"), left_out=cfg.get("arguments_left_out"),
-                           shared_vu0=cfg.get("vu0_state") == "program", kept=kept)
+                           shared_vu0=cfg.get("vu0_state") == "program", kept=kept,
+                           versions={d.split("=")[0] for d in cfg.get("defines", []) if d.startswith("VERSION_")})
     if RELEASE is not None and any(RELEASE.headers.values()):
         # The primary's headers under the names each level's files read them by (release.py read_headers).
         with tempfile.TemporaryDirectory(prefix="hostgen-headers-") as folder:

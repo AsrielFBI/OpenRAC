@@ -6643,6 +6643,19 @@ class Preparation(unittest.TestCase):
         self.assertEqual(out.split("\n")[3], "int after;")
         self.assertIn("int FUN_00100000(void) { return 1; }", out)
 
+    def test_the_c_of_another_version_is_left_out(self):
+        text = ("int f(int a) {\n#ifdef VERSION_KR\n    if (a > 1) {\n#else\n    if (a) {\n#endif\n        a++;\n    }\n"
+                "#ifndef VERSION_JP\n#if A\n    a--;\n#else\n    a = 2;\n#endif\n#endif\n    return a;\n}")
+        out = prep.for_its_version(text, set())
+        self.assertEqual(out.count("\n"), text.count("\n"))
+        self.assertEqual([line for line in out.split("\n") if line],
+                         ["int f(int a) {", "    if (a) {", "        a++;", "    }", "#if A", "    a--;", "#else", "    a = 2;",
+                          "#endif", "    return a;", "}"])
+        korean = prep.for_its_version(text, {"VERSION_KR"})
+        self.assertIn("if (a > 1) {", korean)
+        self.assertNotIn("if (a) {", korean)
+        self.assertNotIn("a--;", prep.for_its_version(text, {"VERSION_JP"}))
+
     def test_a_function_under_if_0_is_not_the_files_own_c(self):
         # rac3-decomp keeps the best C of a function it matches with an asm body under #if 0: the
         # candidate is still used, and keeps its own definition.
