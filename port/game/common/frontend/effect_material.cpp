@@ -165,6 +165,7 @@ void capture_quad(
     out.id = quad.id;
     out.parent = quad.parent;
     out.attachment = quad.attachment;
+    out.attachment_position_only = (quad.flags & OPENRAC_QUAD_ATTACHED_PLACE) != 0;
     out.owners = {quad.owner, 0};
     out.state = *state;
     out.untextured = (quad.material.flags & OPENRAC_MATERIAL_UNTEXTURED) != 0;

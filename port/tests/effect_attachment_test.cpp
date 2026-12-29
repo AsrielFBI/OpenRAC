@@ -154,6 +154,25 @@ void test_attached_mesh_quads_follow_rotation() {
     CHECK(quad.corner[0][1] == 1);
 }
 
+// Moves a shaped quad that asks for it (a shield's ring) by the anchor's place, never its axes.
+void test_position_only_quads_keep_their_offset() {
+    openrac::frontend::EffectParent parent{
+        openrac::renderer::identity(), openrac::renderer::identity(), openrac::renderer::identity()
+    };
+    parent.drawn[0] = 0;
+    parent.drawn[1] = 1;
+    parent.drawn[4] = -1;
+    parent.drawn[5] = 0;
+    parent.drawn[12] = 2;
+    openrac::renderer::EffectQuad quad{};
+
+    quad.attachment_position_only = true;
+    quad.corner[0][0] = 1;
+    openrac::frontend::follow_effect_parent(quad, parent);
+    CHECK(quad.corner[0][0] == 1 + 2);
+    CHECK(quad.corner[0][1] == 0);
+}
+
 // Pins the existing history blend without shrinking sprites that change angle between ticks.
 void test_quad_history_preserves_rigid_sprite_shape() {
     const std::array<std::array<float, 4>, 4> previous{
@@ -312,6 +331,7 @@ int main() {
     test_newborn_sprites_follow_the_anchor_position();
     test_attached_sprites_do_not_rotate_with_the_anchor();
     test_attached_mesh_quads_follow_rotation();
+    test_position_only_quads_keep_their_offset();
     test_quad_history_preserves_rigid_sprite_shape();
     test_quad_history_blends_shaped_effects();
     test_quad_history_rejects_another_quads_corners();

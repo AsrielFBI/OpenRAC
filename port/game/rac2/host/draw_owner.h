@@ -66,19 +66,24 @@ static inline gaddr rac2_effect_attachment(gaddr owner) {
 #define RAC2_SHIELD_CHARGER_CLASS 2652
 #define RAC2_TESLA_BARRIER_CLASS 4498
 
-/* What a draw callback's strips follow between ticks: a moby, and whether only its position (its
- * world offset kept, not turned with it). */
+/* What a draw callback's strips and world quads follow between ticks: a moby, and whether
+ * only its position (its world offset kept, not turned with it). */
 typedef struct rac2_strip_anchor {
     gaddr moby;        /* The moby followed, 0 for none. */
     int position_only; /* 1 when only its position is followed, not its turn. */
 } rac2_strip_anchor;
+
+/* The running callback's anchor (rac2_strip_anchor_of), none outside the lists' runs. */
+extern rac2_strip_anchor rac2_draw_anchor;
 
 /* The anchor of the strips the callback given `owner` lays out, for the display list sent a tick
  * late (wide_view.c): the nanotech ball's (rac2_effect_attachment, turned with it), and those drawn
  * on the hero (`hero`, his moby), the weapon in his hand (`hand`, its moby) and his shield, which
  * follow their position only. Laid out a tick before the mobys drawn with them, they were left a
  * tick's travel behind the hero: on Siberius's cart the shield dragged behind him and his weapons'
- * beams started off the gun. Others (trails and beams in the world) stay where the tick has them. */
+ * beams started off the gun. The world quads they draw (render.c) are of the mobys' own tick; left
+ * there, a frame between ticks had the shield's ring and lightning ahead of the hero. Others
+ * (trails and beams in the world) stay where the tick has them. */
 static inline rac2_strip_anchor rac2_strip_anchor_of(gaddr owner, gaddr hero, gaddr hand) {
     rac2_strip_anchor anchor = {rac2_effect_attachment(owner), 0};
 

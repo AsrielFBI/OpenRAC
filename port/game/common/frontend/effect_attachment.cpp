@@ -162,7 +162,8 @@ std::optional<EffectParent> captured_effect_parent(
 
 void follow_effect_parent(renderer::EffectQuad& quad, const EffectParent& parent) {
     // Sprite offsets are world-space additions to the anchor's position, not local mesh vertices.
-    if (quad.rigid) {
+    // So are those of quads laid out around the anchor's place alone (a shield's ring).
+    if (quad.rigid || quad.attachment_position_only) {
         // One displacement for every corner preserves sprite size and orientation.
         for (auto& corner : quad.corner) {
             // Only XYZ follows the anchor; the captured homogeneous coordinate remains unchanged.

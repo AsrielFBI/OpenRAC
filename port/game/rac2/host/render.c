@@ -355,6 +355,9 @@ void func_0029FEE0(void) {}
 /* draw_owner.h: the running draw callback's argument (wide_view.c sets it). */
 gaddr rac2_draw_owner;
 
+/* draw_owner.h: what the running callback's drawing follows (wide_view.c sets it). */
+rac2_strip_anchor rac2_draw_anchor;
+
 /* draw_owner.h: the next world quad's id, 0 for none (ship_glass.c sets it). */
 uint32_t rac2_effect_quad_id;
 
@@ -407,7 +410,13 @@ static void world_quad(gaddr a0, gaddr a1) {
     q->id = rac2_effect_quad_id != 0 ? rac2_effect_quad_id++ : 0;
     q->parent = rac2_draw_owner;
     q->owner = rac2_draw_owner;
-    q->attachment = rac2_effect_attachment(rac2_draw_owner);
+    q->attachment = rac2_draw_anchor.moby;
+
+    /* What sits around the hero keeps its place around him and is not turned with him. */
+    if (rac2_draw_anchor.position_only) {
+        q->flags |= OPENRAC_QUAD_ATTACHED_PLACE;
+    }
+
     openrac_world_quad_draw(&quad, rac2_strip_image(quad.settings.texture, &q->image));
 }
 

@@ -112,6 +112,8 @@ struct EffectQuad {
     std::uint32_t parent = 0;
     // Physical attachment for current-tick geometry; callback ownership alone does not imply this.
     std::uint32_t attachment = 0;
+    // Follows the attachment by position alone, as a rigid quad does, whatever its shape.
+    bool attachment_position_only = false;
     // The mobys that made it (a particle can have two), or 0: photo mode hides it with them.
     std::array<std::uint32_t, 2> owners{};
     // The quad samples a snapshot of the target taken before the pass's first such quad or strip,

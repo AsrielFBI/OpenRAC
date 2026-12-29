@@ -1482,6 +1482,8 @@ int openrac_game_mobys_drawn(gaddr first, int count);
 #define OPENRAC_QUAD_FRAME_COPY 2u
 /* `fog` and `fog_colour` are filled in, as an openrac_frame_strip's with OPENRAC_STRIP_FOG. */
 #define OPENRAC_QUAD_FOG 4u
+/* The quad follows its `attachment` by position alone: it is not turned with it. */
+#define OPENRAC_QUAD_ATTACHED_PLACE 8u
 
 /* A quad the game draws in the world (lib/world_quad.h): its corners in world space (x, y, z, w),
  * the strip 0 1 2, 1 2 3; RGBA bytes and texture coordinates (parts of the image across and down)

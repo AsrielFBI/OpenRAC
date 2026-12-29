@@ -72,6 +72,7 @@ uint32_t rac2_draw_list;
  * argument. */
 static void run_callbacks(uint32_t list, gaddr count_at, gaddr functions, gaddr arguments) {
     const gaddr outer = rac2_draw_owner;
+    const rac2_strip_anchor outer_anchor = rac2_draw_anchor;
     const uint32_t outer_list = rac2_draw_list;
 
     rac2_draw_list = list;
@@ -84,6 +85,8 @@ static void run_callbacks(uint32_t list, gaddr count_at, gaddr functions, gaddr 
 
         rac2_draw_owner = argument;
         const rac2_strip_anchor anchor = rac2_strip_anchor_of(argument, hero, hand);
+
+        rac2_draw_anchor = anchor;
 
         /* The sent list is one tick behind the native mobys (measured: frontend quad generations). */
         if (anchor.moby != 0) {
@@ -99,6 +102,7 @@ static void run_callbacks(uint32_t list, gaddr count_at, gaddr functions, gaddr 
     }
 
     rac2_draw_owner = outer;
+    rac2_draw_anchor = outer_anchor;
     rac2_draw_list = outer_list;
 }
 

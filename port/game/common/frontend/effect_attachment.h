@@ -38,8 +38,9 @@ struct EffectParent {
     float alpha
 );
 
-// Moves a current-tick quad to its displayed anchor. Rigid sprites follow position alone,
-// preserving their world offset and shape even when the anchor turns; other quads follow its axes.
+// Moves a current-tick quad to its displayed anchor. Rigid sprites and quads that ask for it
+// (EffectQuad::attachment_position_only) follow position alone, preserving their world offset and
+// shape even when the anchor turns; other quads follow its axes.
 void follow_effect_parent(renderer::EffectQuad& quad, const EffectParent& parent);
 
 // Moves a vertex of a strip laid out at the anchor's previous tick to its displayed anchor: with
