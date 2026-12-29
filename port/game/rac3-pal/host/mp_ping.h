@@ -16,7 +16,7 @@ int mp_hud_size(float* w, float* h);
 float mp_hud_side(float width);
 /* The visible element `id` of a GUI page, 0 for none. */
 uint32_t mp_hud_element(uint32_t page, uint32_t id);
-/* Draws team badges beside the other players' visible radar arrows in this view. */
+/* Mark only visible directional widgets in this player's view. */
 void mp_hud_radar(int local, const MpHud* hud);
 
 /* Add a team badge to a name the map has just printed with its current font. */

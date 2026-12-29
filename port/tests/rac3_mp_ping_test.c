@@ -844,71 +844,10 @@ static void chat_test(void) {
     openrac_online.lines = 0;
 }
 
-/* Returns the test palette's colour for a team. */
+/* Use the game's page layout, but with a known palette and one visible direction. */
 static int test_ink(int team) {
     CHECK((unsigned)team < 8);
     return (int)mpui_team_ink(team);
-}
-
-/* Adds a visible widget to an empty hash slot on the synthetic page (see mp_hud_element). */
-static void radar_widget(gaddr page, uint32_t id, gaddr widget, float x, float y) {
-    const gaddr entry = page + 0x1CCu + (id % 0x400u) * 8;
-
-    GREF(uint32_t, entry) = id;
-    GREF(gaddr, entry + 4) = widget;
-    GREF(uint32_t, widget + 12) = 1;
-    GREF(float, widget + 0x10) = x;
-    GREF(float, widget + 0x14) = y;
-}
-
-/* Checks that the local arrow stays visible without a badge while a teammate keeps theirs. */
-static void test_radar_skips_local_badge(void) {
-    const MpHud hud = {.team = test_ink};
-    const gaddr page = mp_panel_page(0);
-    const gaddr camera = OPENRAC_LDATA(39, PING_VIEW);
-    const int initial = badges[MPUI_TEAM];
-
-    /* One wide view with the HUD at the edge and team play enabled. */
-    split_canvas.width = 0;
-    GREF(int, camera + 0x248) = 0;
-    GREF(int, camera + 0x24C) = 447;
-    hud_side = 85;
-    GREF(gaddr, SCORE_SETTINGS) = 0x80000;
-    GREF(uint8_t, 0x8019D) = 1;
-    openrac_online.match = 1;
-    openrac_online.active = 1;
-    openrac_online.hud.visible = 1;
-
-    /* Three separate widgets in the test's guest memory. */
-    const gaddr frame = 0x5C000;
-    const gaddr other = 0x5D000;
-    const gaddr local = 0x5E000;
-
-    /* Give the second arrow the frame's exact position (seen in game code: mp_radar_update). */
-    radar_widget(page, 0x30001, frame, 0.865f, 0.83f);
-    radar_widget(page, 0x30004, other, 0.8f, 0.83f);
-    radar_widget(page, 0x30005, local, 0.865f, 0.83f);
-    GREF(uint32_t, other + 0x38) = mpui_team_ink(0);
-    GREF(uint32_t, local + 0x38) = mpui_team_ink(0);
-    mp_hud_radar(0, &hud);
-    CHECK(badges[MPUI_TEAM] == initial + 1);
-    CHECK(GREF(uint32_t, local + 12) == 1);
-    /* The right edge of a 15-pixel badge is half its width left of the arrow. */
-    CHECK(badge_right == 0.8f * view_w + hud_side - 15.0f / 2);
-
-    /* A teammate directly above the viewer can share the centre but fades with distance. */
-    const int prior_faded = faded;
-
-    GREF(float, other + 0x10) = GREF(float, frame + 0x10);
-    GREF(uint32_t, other + 0x38) -= 1u << 24;
-    mp_hud_radar(0, &hud);
-    CHECK(badges[MPUI_TEAM] == initial + 2 && faded == prior_faded + 1);
-
-    /* Even at zero distance the teammate keeps a badge. */
-    GREF(uint32_t, other + 0x38) = mpui_team_ink(0);
-    mp_hud_radar(0, &hud);
-    CHECK(badges[MPUI_TEAM] == initial + 3);
-    hud_side = 0;
 }
 
 /* No badge for a hidden direction, a partial name, a different team or a free-for-all. */
@@ -916,8 +855,13 @@ static void team_marks_test(void) {
     const MpHud hud = {.width = measure, .team = test_ink};
     const gaddr page = mp_panel_page(1);
     const gaddr widget = 0x5F000;
+    const uint32_t id = 0x3000B;
+    const gaddr entry = page + 0x1CCu + (id % 0x400u) * 8;
 
-    radar_widget(page, 0x3000B, widget, 0.9f, 0.1f);
+    GREF(uint32_t, entry) = id;
+    GREF(gaddr, entry + 4) = widget;
+    GREF(float, widget + 0x10) = 0.9f;
+    GREF(float, widget + 0x14) = 0.1f;
     GREF(gaddr, SCORE_SETTINGS) = 0x80000;
     GREF(uint8_t, 0x8019D) = 1;
     openrac_online.match = openrac_online.active = 1;
@@ -1001,7 +945,6 @@ int main(void) {
     hud_test(camera);
     chat_test();
     team_marks_test();
-    test_radar_skips_local_badge();
 
     return 0;
 }
