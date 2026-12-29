@@ -206,8 +206,18 @@
    "status": "differs",
    "port": "hook"
   },
+  "func_L01_004E20E8": {
+   "is": "func_L01_004DE348",
+   "status": "differs",
+   "port": "hook"
+  },
   "func_L01_004EDE10": {
    "is": "func_L01_004EA040",
+   "status": "differs",
+   "port": "hook"
+  },
+  "func_L01_005003D0": {
+   "is": "func_L01_004FC518",
    "status": "differs",
    "port": "hook"
   },
@@ -215,6 +225,31 @@
    "is": "func_L02_00310500",
    "status": "differs",
    "port": "host"
+  },
+  "func_L02_004B8000": {
+   "is": "func_L02_004B3DE0",
+   "status": "differs",
+   "port": "hook"
+  },
+  "func_L02_004D36C0": {
+   "is": "func_L02_004CF3B8",
+   "status": "differs",
+   "port": "hook"
+  },
+  "func_L04_004F21E8": {
+   "is": "func_L04_004EE108",
+   "status": "differs",
+   "port": "hook"
+  },
+  "func_L04_0050CB28": {
+   "is": "func_L04_00508950",
+   "status": "differs",
+   "port": "hook"
+  },
+  "func_L08_004DD0C0": {
+   "is": "func_L08_004D8D78",
+   "status": "differs",
+   "port": "hook"
   },
   "func_L09_00317D00": {
    "is": "func_L09_003179E0",
@@ -226,6 +261,11 @@
    "status": "differs",
    "port": "host C"
   },
+  "func_L09_005164C0": {
+   "is": "func_L09_00512408",
+   "status": "differs",
+   "port": "hook"
+  },
   "func_L18_00352350": {
    "is": "func_L18_00351750",
    "status": "differs",
@@ -236,6 +276,21 @@
    "status": "differs",
    "port": "host C"
   },
+  "func_L19_004F32A0": {
+   "is": "func_L19_004EECE0",
+   "status": "differs",
+   "port": "hook"
+  },
+  "func_L23_004E3428": {
+   "is": "func_L23_004DF5A8",
+   "status": "differs",
+   "port": "hook"
+  },
+  "func_L27_004D1568": {
+   "is": "func_L27_004CD958",
+   "status": "differs",
+   "port": "hook"
+  },
   "func_L28_00309958": {
    "is": "func_L28_003095F8",
    "status": "differs",
@@ -245,6 +300,11 @@
    "is": "func_L28_003095F8__game",
    "status": "differs",
    "port": "host C"
+  },
+  "func_L30_004CF4B0": {
+   "is": "func_L30_004CB6E0",
+   "status": "differs",
+   "port": "hook"
   }
  },
  "left_out": {

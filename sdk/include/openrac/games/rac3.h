@@ -192,6 +192,30 @@ typedef void (*openrac_rac3_Hero_DeathDone)(void);
 /* Hook points added since this header was last written by hand, from the binding table.
  * As the others: on a port that lacks one, openrac_api.hook returns OPENRAC_HOOK_UNKNOWN. */
 
+/* Hero_Update: The hero's whole update each tick: his animation, the stick and his state
+ * machine (hero_update), his floor, ledges and rails, his state's transitions, his body, camera
+ * and moby (hero_tick, in levels 1, 3, 5 to 7, 10 to 14, 16 to 24, 26 and 28 to 36; Florana's
+ * own copy, hero_tick_florana; and hero_frame_marcadia in levels 4, 8, 9 and 27: one hook
+ * point). Holostar Studios' Giant Clank runs his own update (giant_clank_rider_update) in its
+ * place, which this point does not cover. Going Commando's rac2.player.update. A replacement
+ * that skips the original moves him by itself. */
+#define OPENRAC_RAC3_HOOK_Hero_Update "Hero_Update"
+#define OPENRAC_RAC3_SIG_Hero_Update "void()"
+typedef void (*openrac_rac3_Hero_Update)(void);
+
+/* Hero_EnterMoveState: Puts the hero into a move state (the s32 at hero +0x25C4, 0x001A71A4):
+ * hero_change_state in 20 levels, and the own copies of Florana, Marcadia, Aquatos,
+ * Tyhrranosis, the Thran Asteroid Belt, Holostar Studios' Clank level, the Aquatos Base and the
+ * vid-comics (levels 30 to 36): one hook point for all of them. It refuses the change and
+ * returns 0 when hero_can_change_state says no; else it records the state before, sets up the
+ * new state's motion and, when force is non-zero, its animation, and returns 1, or 0 where it
+ * passes him on to another state. Every change of his state goes through it: his update, his
+ * items, and the mobys and triggers that move him. A replacement can send him to another state
+ * by calling the original with that state. Ratchet & Clank's rac1.player.enter_move_state. */
+#define OPENRAC_RAC3_HOOK_Hero_EnterMoveState "Hero_EnterMoveState"
+#define OPENRAC_RAC3_SIG_Hero_EnterMoveState "i32(i32,i32)"
+typedef int32_t (*openrac_rac3_Hero_EnterMoveState)(int32_t state, int32_t force);
+
 /* ---- end of the generated hook points ---- */
 
 #ifdef __cplusplus
