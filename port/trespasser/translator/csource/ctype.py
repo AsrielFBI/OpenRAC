@@ -68,9 +68,12 @@ Type = Base | Ptr | Arr | Func
 
 REPOSITORY = Path(__file__).resolve().parents[4].as_posix() + "/"
 # "struct (unnamed struct at f.c:3:1)", "union S::(anonymous at f.c:1:25)", and Clang 22's names of
-# the unnamed records around it: "struct S::(anonymous union)::(anonymous at f.c:1:25)".
+# the unnamed records around it: "struct S::(anonymous union)::(anonymous at f.c:1:25)". Clang 23 also
+# names the function of a local one, with its parameters: "union f(Obj *, int (*)(int))::(anonymous ...".
 UNNAMED = re.compile(
-    r"(?:(struct|union|enum)\s+)?(?:(?:\w+|\((?:unnamed|anonymous)[^()]*\))::)*\((?:unnamed|anonymous)(?: (struct|union|enum))? at ([^()]*?)\)")
+    r"(?:(struct|union|enum)\s+)?"
+    r"(?:(?:\w+(?:\((?:[^()]|\([^()]*\))*\))?|\((?:unnamed|anonymous)[^()]*\))::)*"
+    r"\((?:unnamed|anonymous)(?: (struct|union|enum))? at ([^()]*?)\)")
 
 
 def anon_tag(where: str) -> str:

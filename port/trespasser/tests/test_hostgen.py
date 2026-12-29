@@ -32,7 +32,7 @@ HERE = Path(__file__).resolve().parent
 
 sys.path.insert(0, str(next(p for p in Path(__file__).resolve().parents if p.name == "trespasser")))
 from translator.disc import asm  # noqa: E402
-from translator.csource import clangast  # noqa: E402
+from translator.csource import clangast, ctype  # noqa: E402
 from translator.links import data_refs, facts  # noqa: E402
 from translator.csource import ctype  # noqa: E402
 from translator import hostgen  # noqa: E402
@@ -1629,6 +1629,27 @@ class Translate(unittest.TestCase):
         self.assertEqual(self.run_program(files, config={"quad_registers": True}), ["1", "2", "3", "124"])
         self.assertRegex(self.last_generated, r"unsigned __int128 openrac_a2_ = ")
         self.assertIn("openrac_a2_ >> 64", self.last_generated)
+
+    def test_the_names_clang_gives_unnamed_records(self):
+        # Clang 22 names the records around one, Clang 23 the function too (rac4's func_01EBEE20).
+        for name in ("union (unnamed union at f.c:3:7)", "union (anonymous at f.c:3:7)",
+                     "union S::(anonymous struct)::(anonymous at f.c:3:7)",
+                     "union f(Obj *, u16, Msg *)::(anonymous struct)::(anonymous at f.c:3:7)",
+                     "union f(int (*)(int, int), Obj *)::(unnamed at f.c:3:7)"):
+            with self.subTest(name=name):
+                self.assertEqual(ctype.parse(name), ctype.parse("union openrac_anon_f_c_3_7"))
+                self.assertEqual(ctype.parse(name + " *"), ctype.parse("union openrac_anon_f_c_3_7 *"))
+
+    def test_nested_unnamed_records_in_a_function(self):
+        out = self.run_program({"a.c": """
+            int low(int *seed, int word) {
+                struct { union { unsigned short len; struct { unsigned char a; unsigned char b; }; }; } h;
+                h.len = word;
+                return h.a + *seed;
+            }
+            int test_main(void) { int one = 1; test_print(low(&one, 0x1234)); return 0; }
+        """})
+        self.assertEqual(out, ["53"])
 
     def test_a_local_of_an_unnamed_enum(self):
         # newlib's _vfprintf_r: enum { OCT, DEC, HEX } base; an int, its constants usable.
