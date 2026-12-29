@@ -13,6 +13,7 @@ when:
 depends_on:
   - dev-build-linux
   - dev-build-android
+  - windows-games
   - dev-build-windows
   - dev-build-macos
   - name: lint-repo

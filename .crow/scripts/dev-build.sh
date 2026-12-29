@@ -16,9 +16,13 @@
 #   sources    the games' decomps at their pins, with OpenRAC's patches
 #   game       the games and their copy in the launcher's resources (on Android, its project)
 #   tests      the built games' own tests, in the folder they were built in
+#   hand-over  the games to a draft release of their own, for another job's installer (GAMES_FROM_JOB)
 #   installer  the installers around them, signed when the keys are in the environment
 #   upload     the installers (and the games' archive) to a draft release
 #   warnings   the compiler warnings game and installer saw in OpenRAC's own files; fails on one
+#
+# With GAMES_FROM_JOB=true the games are those that another job of this commit handed over (Windows:
+# windows-games.yaml builds them where the build folder stays, dev-build-windows.yaml the installers).
 #
 # With STABLE_VERSION=X.Y.Z it builds a stable release instead (.crow/stable-release.yaml): the
 # launcher of the last dev release's commit, around the very games that dev release built
@@ -37,6 +41,7 @@ system=${2:?usage: dev-build.sh COMMAND SYSTEM}
 games=""
 copy=launcher/src-tauri/resources/openrac
 stable=${STABLE_VERSION:-}
+games_from_job=${GAMES_FROM_JOB:-false}
 dev_channel=launcher-dev-develop
 forge_url=${CI_FORGE_URL:-https://git.openrac.dev}
 forge_repo=${CI_REPO:-OpenRAC/OpenRAC}
@@ -135,6 +140,7 @@ do_version() {
         stable_source
         return
     fi
+    remember GAMES_FROM_JOB "$games_from_job" # the installer and upload steps read it too
     commit_time=$(git log -1 --format=%ct HEAD)
     number=$(( (commit_time - 1735689600) / 60 ))
     base=$(launcher/scripts/dev_version.sh launcher/src-tauri/tauri.conf.json OpenRAC/OpenRAC)
@@ -214,8 +220,8 @@ stable_draft() {
 }
 
 do_sources() {
-    # A stable release takes its games from the dev release: no decomps.
-    if [ -n "$stable" ]; then return; fi
+    # A stable release takes its games from the dev release, GAMES_FROM_JOB from the other job: no decomps.
+    if [ -n "$stable" ] || [ "$games_from_job" = true ]; then return; fi
     if [ "$system" = windows ] && [ "$host_cache" = true ]; then
         echo "the decomps are kept on this agent: the game step brings them up to date"
         return
@@ -418,6 +424,33 @@ stable_games() {
     "$(python_tools)" tools/release_copy.py unpack "$out/copy.tar" --commit "$OPENRAC_DEV_SHA" --system "$system"
 }
 
+# The games that windows-games.yaml built from this commit and handed over, every file checked.
+handed_over_games() {
+    rm -f "$out/copy.tar" "$out/copy.tar.zst"
+    "$(python_tools)" tools/forge_release.py file "$OPENRAC_STAGING_TAG-games" "openrac-games-$system.tar.zst" "$out/copy.tar.zst" \
+        || { echo "$OPENRAC_STAGING_TAG-games has no openrac-games-$system.tar.zst" >&2; exit 1; }
+    zstd -d -q "$out/copy.tar.zst" -o "$out/copy.tar"
+    "$(python_tools)" tools/release_copy.py unpack "$out/copy.tar" --commit "$(git rev-parse HEAD)" --system "$system"
+}
+
+# openrac-games-SYSTEM.tar.zst: the games in one archive with every file's hash.
+pack_games() {
+    # shellcheck disable=SC2046
+    "$(python_tools)" tools/release_copy.py pack "$out/openrac-games-$system.tar" \
+        --commit "$(git rev-parse HEAD)" --system "$system" $(copy_paths)
+    # Compressed, about a third of the size: the upload is most of this step's time.
+    zstd -q -f --rm -T0 -10 "$out/openrac-games-$system.tar" -o "$out/openrac-games-$system.tar.zst"
+}
+
+# The games on a draft of their own: the staging draft may hold only what gets published.
+do_hand_over() {
+    # Part of the games would make an installer that lacks the others.
+    [ -z "${BUILD_GAMES:-}" ] || { echo "BUILD_GAMES is set: only all the games are handed over" >&2; exit 1; }
+    pack_games
+    "$(python_tools)" tools/forge_release.py stage "$OPENRAC_STAGING_TAG-games" "$system" \
+        "$(git rev-parse HEAD)" "$OPENRAC_PACKAGE_VERSION" "$out/openrac-games-$system.tar.zst"
+}
+
 # The files of the games for the archive above (release_copy.py pack).
 copy_paths() {
     if [ "$system" = android ]; then
@@ -432,6 +465,10 @@ do_game() {
     local tools_python
     if [ -n "$stable" ]; then
         stable_games
+        return
+    fi
+    if [ "$games_from_job" = true ]; then
+        handed_over_games
         return
     fi
     # The runners have no disc: games whose code comes from it build with stubs on purpose
@@ -475,6 +512,12 @@ do_game() {
         # $games is a word list on purpose.
         # shellcheck disable=SC2086
         logged game "$tools_python" tools/build_port.py $games "${build_args[@]}" || {
+            # A step of the build failed, not CMake: that would only fail again, and the folder kept
+            # for the next build would lose every object in it.
+            if [ "$system" = windows ] && [ "$host_cache" = true ] &&
+                grep -q '^ninja: build stopped' "$out/build-log/game.log"; then
+                exit 1
+            fi
             echo "building again with a fresh configuration"
             rm -rf port/build/standalone/CMakeCache.txt port/build/standalone/CMakeFiles
             # shellcheck disable=SC2086
@@ -639,8 +682,8 @@ process.stdout.write(JSON.stringify(c));')
         make_dmg "$version"
     fi
     collect "$keydir"
-    if [ -n "$stable" ]; then
-        # The launcher's build changed none of the dev release's games.
+    if [ -n "$stable" ] || [ "$games_from_job" = true ]; then
+        # The launcher's build changed none of the games it was given.
         "$(python_tools)" tools/release_copy.py verify "$out/copy.tar"
     fi
 }
@@ -747,11 +790,11 @@ do_upload() {
     files=("$out"/installers/*)
     if [ -z "$stable" ]; then
         # The games too, for a stable release made from this build (stable_games).
-        # shellcheck disable=SC2046
-        "$(python_tools)" tools/release_copy.py pack "$out/openrac-games-$system.tar" \
-            --commit "$(git rev-parse HEAD)" --system "$system" $(copy_paths)
-        # Compressed, about a third of the size: the upload is most of this step's time.
-        zstd -q -f --rm -T0 -10 "$out/openrac-games-$system.tar" -o "$out/openrac-games-$system.tar.zst"
+        if [ "$games_from_job" = true ]; then
+            mv -f "$out/copy.tar.zst" "$out/openrac-games-$system.tar.zst" # the very archive, already checked
+        else
+            pack_games
+        fi
         files+=("$out/openrac-games-$system.tar.zst")
         "$(python_tools)" tools/forge_release.py stage "$OPENRAC_STAGING_TAG" "$system" \
             "$(git rev-parse HEAD)" "$OPENRAC_PACKAGE_VERSION" "${files[@]}"
@@ -780,6 +823,7 @@ case $command in
     sources) do_sources ;;
     game) do_game ;;
     tests) do_tests ;;
+    hand-over) do_hand_over ;;
     installer) do_installer ;;
     upload) do_upload ;;
     warnings) build_warnings --fail ;;

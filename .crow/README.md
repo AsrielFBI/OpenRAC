@@ -15,9 +15,11 @@ One workflow per system builds the launcher's installer:
 | `dev-build-macos` | macOS: .dmg for Apple silicon and Intel | tart (a fresh VM per run), `platform=darwin/arm64` |
 | `dev-build-android` | Android: APK for arm64-v8a | docker or podman, `platform=linux/amd64` |
 
-`windows-games` is a trial, by hand only (`ONLY=windows-games`): it builds the Windows games in the
-container, where their build folder stays, and runs their tests. It makes no installer and uploads
-nothing. `BUILD_GAMES` names the programs to build, all that ship when it is empty.
+`windows-games` builds a dev release's Windows games in the container, where their build folder
+stays, and runs their tests. It hands them over on the draft `launcher-staging-games`, and
+`dev-build-windows` makes the installers around them. By hand, `ONLY=windows-games,dev-build-windows`
+does the same on the branch's own drafts, `ONLY=dev-build-windows` builds the games in the VM, and
+`ONLY=windows-games` only builds and tests (`BUILD_GAMES` names the programs, all when empty).
 
 Windows' dev build, launcher check and SDK ask for the hyperv backend; the port check
 (`port-windows`) asks for docker (Windows containers, below). A plain host agent runs none. macOS asks for tart:
