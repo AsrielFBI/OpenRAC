@@ -375,6 +375,9 @@ struct RenderTarget {
     // of the screen's whole width) is cut at the target's sides instead, so that the HUD's parts
     // the game moved out past its picture's sides (the player's "HUD: Edges") are seen.
     bool wide_2d = false;
+    // Whether a plain fill of the whole screen that the game draws a pixel short of its last column
+    // and row covers them too (Going Commando's fix_full_fades).
+    bool full_fills = false;
     // Optional single-sample depth texture attached to this framebuffer.
     // Borrowed for read-only compute/offscreen passes; zero keeps copy/resolve paths.
     unsigned depth_texture = 0;

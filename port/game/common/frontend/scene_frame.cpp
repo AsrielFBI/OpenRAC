@@ -23,6 +23,7 @@
 #include "common/stats.h"
 #include "debug_overlay.h"
 #include "frontend.h"
+#include "game/common/fixes.h"
 #include "game/common/frontend/camera_latch.h"
 #include "game/common/frontend/geometry.h"
 #include "game/common/frontend/pacing.h"
@@ -768,6 +769,10 @@ renderer::RenderTarget world_target(const SceneFrame& frame, bool enhanced) {
 
     target.resolve_framebuffer = owner.frame.resolve_target();
     target.wide_2d = picture_scale < 1.0f && graphics.hud == settings::Hud::Edges;
+
+    // Only a game that lists the fix (differences.json) has its fills moved out.
+    static const int full_fades = fixes::find("fix_full_fades");
+    target.full_fills = fixes::on(full_fades);
 
     return target;
 }

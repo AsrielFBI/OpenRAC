@@ -135,6 +135,17 @@
       "refs": ["port/game/rac2/host/gorn_mist.c", "port/game/rac2/host/render.c"]
     },
     {
+      "id": "full-fades",
+      "kind": "fix",
+      "group": "hud",
+      "name": "Fades fill the screen",
+      "discs": ["ntsc", "pal", "ntsc2"],
+      "original": "A fade or a wipe of the whole screen, such as the one that opens Maktar's arena, ends a pixel short of the right and bottom edge. A thin line of the level stays visible there. A television's edge hid most of it.",
+      "port": "A fill of the whole screen reaches every edge of the picture. Original leaves the console's line.",
+      "setting": {"key": "fix_full_fades", "default": true},
+      "refs": ["port/game/common/frontend/scene_frame.cpp", "port/polaris/features/direct/direct.cpp"]
+    },
+    {
       "id": "electrolyzer-text",
       "kind": "fix",
       "group": "hud",

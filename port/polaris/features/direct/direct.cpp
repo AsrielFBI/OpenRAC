@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <bit>
+#include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <format>
@@ -1012,6 +1013,27 @@ void to_edges(DirectVertex* v, bool sides, const RenderTarget& target) {
     }
 }
 
+// How near the picture's edge, in clip space, a plain fill counts as reaching it. The games draw some
+// of their fills of the whole screen up to a pixel short of its last column and row (Going
+// Commando's boxes start a pixel left and up), which the television's edge hid.
+constexpr float kReachesEdge = 0.995f;
+
+// Puts the corners of the plain fill at `v`, the whole target's, that reach the picture's edge on it.
+void fill_to_edges(DirectVertex* v) {
+    // Each corner of the triangle, across and down.
+    for (int j = 0; j < 3; ++j) {
+        // Short of the left or the right edge.
+        if (std::abs(v[j].x) >= kReachesEdge && std::abs(v[j].x) < 1.0f) {
+            v[j].x = std::copysign(1.0f, v[j].x);
+        }
+
+        // Short of the top or the bottom edge.
+        if (std::abs(v[j].y) >= kReachesEdge && std::abs(v[j].y) < 1.0f) {
+            v[j].y = std::copysign(1.0f, v[j].y);
+        }
+    }
+}
+
 // Returns the least and greatest of the triangle at `t`'s X (`y` false) or Y (`y` true).
 std::pair<float, float> triangle_span(const DirectVertex* t, bool y) {
     // Y across the target's height.
@@ -1032,7 +1054,8 @@ bool whole_triangle(const DirectState& s, const DirectVertex* t) {
 
     return s.snapshot || s.whole
            || (!s.textured
-               && ((lo <= -0.995f && hi >= 0.995f) || (lo_y <= -0.995f && hi_y >= 0.995f)));
+               && ((lo <= -kReachesEdge && hi >= kReachesEdge)
+                   || (lo_y <= -kReachesEdge && hi_y >= kReachesEdge)));
 }
 
 // Returns whether the triangle at `t` of a draw of state `s` is a plain fill inside the band along
@@ -1200,8 +1223,13 @@ void DirectRenderer::place_wide_draw(
             runs.push_back({&d, i, 3, whole});
         }
 
-        // A plain fill is moved out to the edges.
+        // A plain fill is moved out to the edges, the whole target's to all four.
         if (!s.textured) {
+            // The whole target's fill leaves no line along the right or the bottom (full_fills).
+            if (whole && target.full_fills) {
+                fill_to_edges(&placed[i]);
+            }
+
             to_edges(&placed[i], whole, target);
         }
 

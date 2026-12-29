@@ -610,6 +610,51 @@ void test_wide_preview(FrameBuffer& frame) {
     renderer.release();
 }
 
+// Checks that a fill of the whole screen a pixel short of its last column and row (Going Commando's
+// arena door) covers a widescreen window, and one of a part of the screen stays short.
+void test_wide_fill(FrameBuffer& frame) {
+    Renderer renderer;
+    std::string error;
+
+    CHECK(add_direct(renderer, error));
+    UiFrame door;
+
+    // Blended a little below full strength: a solid one would be the game's clear of the frame.
+    door.quad(blended(flat_rect({-1, -1}, {kWidth - 1, kHeight - 1}, 0x7F00'00FFu)));
+    RenderTarget target{frame.id(), kWidth, kHeight, 0.75f};
+
+    // Without the fix, the line the console leaves stays.
+    renderer.render(input_of(door), target);
+    const Pixels console{frame.read_rgba()};
+
+    CHECK(close(console.at(256, 224), {0xFF, 0, 0}, 256, 224));
+    CHECK(close(console.at(256, kHeight - 1), {0, 0, 0}, 256, kHeight - 1));
+
+    target.full_fills = true;
+    renderer.render(input_of(door), target);
+    const Pixels pixels{frame.read_rgba()};
+
+    // The middle, the last column, the last row and the corner.
+    for (const auto& [x, y] :
+         {std::pair{256, 224},
+          std::pair{kWidth - 1, 224},
+          std::pair{256, kHeight - 1},
+          std::pair{kWidth - 1, kHeight - 1}}) {
+        CHECK(close(pixels.at(x, y), {0xFF, 0, 0}, x, y));
+    }
+
+    UiFrame bar;
+
+    // A bar across the screen that ends in its middle: only the sides reach the edges.
+    bar.quad(flat_rect({-1, -1}, {kWidth - 1, 200}, 0x8000'00FFu));
+    renderer.render(input_of(bar), target);
+    const Pixels part{frame.read_rgba()};
+
+    CHECK(close(part.at(kWidth - 1, 100), {0xFF, 0, 0}, kWidth - 1, 100));
+    CHECK(close(part.at(kWidth - 1, 300), {0, 0, 0}, kWidth - 1, 300));
+    renderer.release();
+}
+
 // Checks tiles over each picture width, both covering the whole window and not.
 void test_widescreen_tiles() {
     Renderer renderer;
@@ -721,6 +766,7 @@ int main() {
     test_a_views_depth_is_kept(renderer, frame);
     test_a_refused_renderer_is_left_out(frame);
     test_wide_preview(frame);
+    test_wide_fill(frame);
     test_widescreen_tiles();
     test_a_trail_is_mixed_once(renderer, frame);
 
