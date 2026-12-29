@@ -135,6 +135,17 @@
       "refs": ["port/game/rac2/host/gorn_mist.c", "port/game/rac2/host/render.c"]
     },
     {
+      "id": "wide-arena-glow",
+      "kind": "fix",
+      "group": "widescreen",
+      "name": "Arena door glow",
+      "discs": ["ntsc", "pal", "ntsc2"],
+      "original": "The door that opens Maktar's and Joba's arenas has a yellow glow along its edge, as wide as a 4:3 picture. In a wider picture it stops short of the sides, with the HUD in the centre as two hard edges.",
+      "port": "The glow is as wide as the picture. Off draws the console's 4:3 glow.",
+      "setting": {"key": "fix_wide_arena_glow", "default": true},
+      "refs": ["port/game/rac2/host/hud.c"]
+    },
+    {
       "id": "full-fades",
       "kind": "fix",
       "group": "hud",

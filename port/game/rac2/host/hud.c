@@ -160,6 +160,39 @@ void func_L00_003A09F8(gaddr actor) {
     openrac_frame_wide(0);
 }
 
+/* Opens (`on` 1) or ends the part of the list where an arena's opening door is drawn. The game draws
+ * a fill below a black one and, over the edge between them, a glow: one texture across its 4:3
+ * screen (seen in game code: gfx_draw_screen_wipe). The fills already cover a wider picture. With
+ * fix_wide_arena_glow on the glow does too; off, it ends at the 4:3 sides. */
+static void arena_door_wide(int on) {
+    static const unsigned char* wide_fix;
+
+    /* The setting is looked up once and read each tick. */
+    if (!wide_fix) {
+        wide_fix = openrac_game_fix("fix_wide_arena_glow");
+    }
+
+    /* Off, the glow keeps the console's shape. */
+    if (*wide_fix) {
+        rac2_anchor();
+        openrac_frame_wide(on);
+    }
+}
+
+/* gfx_draw_screen_wipe: the door that opens Maktar's arena. */
+void func_L02_004002E0(gaddr actor) {
+    arena_door_wide(1);
+    func_L02_004002E0__game(actor);
+    arena_door_wide(0);
+}
+
+/* The same for Joba's arena. */
+void func_L11_00445B30(gaddr actor) {
+    arena_door_wide(1);
+    func_L11_00445B30__game(actor);
+    arena_door_wide(0);
+}
+
 /* Opens (`on` 1) or ends the part of the list where the sun's lens flare is drawn: 2D discs on the
  * line from the sun through the middle of the game's screen (seen in game code: DrawLensFlare). A
  * disc on the far side can land past the game's 4:3 picture. Unclipped, each keeps its place in the
