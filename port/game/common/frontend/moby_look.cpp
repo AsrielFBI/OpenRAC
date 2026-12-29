@@ -263,9 +263,10 @@ void MobyReader::blend(DrawnMoby& d) const {
         d.instance.tint[3] = static_cast<float>(alpha) / 128.0f;
     }
 
-    // Blended over, and in the mode that lays its own depth first.
+    // In the mode that lays its own depth first, at any alpha: a pane of glass at full alpha hides
+    // the moby's own parts behind it.
     if ((mode & g->render.profile->moby_depth_first_mode()) != 0 && !d.own_camera
-        && (d.instance.blend == 1 || d.instance.blend == 3)) {
+        && d.instance.blend != 2) {
         d.instance.blend = scene::kBlendDepthFirst;
     }
 }
