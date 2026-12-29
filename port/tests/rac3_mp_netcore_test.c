@@ -70,6 +70,15 @@ int rac3_split_wait_left_out(void) {
     return 0;
 }
 
+/* Leaves the pad untouched at the end of the simulated frame. */
+void rac3_mp_dpad_update(void) {}
+
+/* Returns the first field without waiting for a display. */
+int openrac_lib_sceGsSyncV(int mode) {
+    assert(mode == 0);
+    return 0;
+}
+
 /* mp_playback.c has a test of its own. */
 void rac3_mp_playback_own_send(uint8_t* packet, size_t length) {
     (void)packet;
@@ -654,6 +663,9 @@ void rac3_mp_log(const char* format, ...) {
 
 static int dialog;
 static char notice[257];
+/* The menu request and the notice observed by the game thread after a failed start. */
+static int requested_level;
+static int start_notices;
 static int mod_count;
 static int fix_flags = 3;
 
@@ -680,6 +692,16 @@ void rac3_mp_ui_action_result(int accepted) {
 
 void rac3_mp_ui_game_notice(int message) {
     dialog = message;
+}
+
+/* Records the return to the online menu without replacing the server's reason. */
+void rac3_mp_ui_start_failed(const char* text) {
+    start_notices++;
+
+    /* A specific error can precede the party's last frame. */
+    if (text) {
+        rac3_mp_ui_notice(text);
+    }
 }
 
 static int notice_kind = -1;
@@ -856,9 +878,23 @@ static void record_map_event(int object, int event) {
     events[event_count++] = GREF(uint32_t, event) & 0xF; /* Kind in the low nibble. */
 }
 
+/* Models the map's copy of level_request_mp (see MP_PROTOCOL.md, Starting the map). */
+gaddr openrac_relocate_level_code(int from, gaddr address) {
+    assert(from == MENU_PROGRAM && address == kRequestLevel && mp_net_map_players());
+    return address;
+}
+
+/* Records the level change the game applies after its current frame. */
+static void request_level(int level) {
+    assert(!requested_level);
+    requested_level = level;
+}
+
 /* Resolves the callbacks installed by the tests. */
 openrac_host_fn openrac_guest_function(gaddr addr) {
     switch (addr) {
+        case kRequestLevel: /* The map's normal exit. */
+            return (openrac_host_fn)request_level;
         case RAC3_MADDR(0x00152FB8u):
             return (openrac_host_fn)lobby_dispatch;
         case 1:
@@ -3853,6 +3889,252 @@ static void test_loaded_after_start(void) {
     end_load_room();
 }
 
+/* The local start deadlines and frame cap from MP_PROTOCOL.md, Starting the map. */
+enum {
+    kReleasedWait = 30000,
+    kOldServerWait = 120000,
+    kLastResort = 150000,
+    kFrameStep = 250
+};
+
+/* Starts the local map loop without requiring a hero or a successful load report. */
+static void begin_local_wait(void) {
+    load_room(kThreeConsoles);
+    requested_level = start_notices = dialog = 0;
+    notice[0] = 0;
+    GREF(int32_t, kMenuEntry) = 0;
+    GREF(int32_t, kModeFrames) = 1;
+    mp_late_check_start(kCountdownMs);
+}
+
+/* Advances the game loop in bounded steps, independent of the machine's clock. */
+static void run_map_for(int milliseconds) {
+    int64_t now = dme.start.frame_ms;
+
+    /* Keep polling after an exit to catch duplicate leaves and notices. */
+    while (milliseconds > 0) {
+        /* End exactly on the requested boundary. */
+        const int step = milliseconds < kFrameStep ? milliseconds : kFrameStep;
+
+        milliseconds -= step;
+        now += step;
+        mp_late_check_start(now);
+    }
+}
+
+/* Checks a single leave on the same connection and the game's online return mode. */
+static void check_failed_start(void) {
+    assert(!room.in && !dme.joined && !dme.connected && !dme.first && !obj_count);
+    assert(!dme.start.failure && !dme.start.elapsed_ms && !mp_late_waiting());
+    assert(srv.stream && srv.login == LOGIN_READY && srv.session == kFirstSession);
+    assert(!wide_held && requested_level == MENU_PROGRAM && start_notices == 1);
+
+    /* Mode nine selects screen 0x19 (seen in game code: mp_menu_start). */
+    assert(GREF(int32_t, kMenuEntry) == 9);
+    reader sent = {srv.out, srv.out_len};
+
+    /* A four-byte length covers the packet id and opcode. */
+    assert(mp_net_rd_i32(&sent) == 2 && mp_net_rd_u8(&sent) == PACKET_PARTY);
+    assert(mp_net_rd_u8(&sent) == PARTY_LEAVE && !sent.n);
+    GREF(int32_t, kModeFrames) = 0;
+    end_load_room();
+}
+
+/* Leaves a released match when the first world never arrives, then starts a fresh one. */
+static void test_missing_world_timeout(void) {
+    begin_local_wait();
+    room.host = room.m[1].id;
+    bind_seat(0);
+    receive_map_start(kCountdownMs + kMapWaitMs);
+    assert(mp_net_obj_reconcile() && dme.playing && mp_late_waiting());
+    dme.running = 1;
+    srv.out_len = 0;
+    run_map_for(kReleasedWait - 1);
+    assert(room.in && !requested_level && !start_notices);
+    run_map_for(1);
+    assert(!strcmp(notice, "The match could not start on your side. Please try again."));
+    check_failed_start();
+
+    /* The next match uses the same connection, even past both previous deadlines. */
+    begin_local_wait();
+
+    /* All three consoles have a hero and a load report. */
+    for (int slot = 0; slot < room.count; slot++) {
+        bind_seat(slot);
+        report_first(slot);
+    }
+
+    assert(mp_net_obj_reconcile() && dme.playing && !mp_late_waiting());
+    dme.running = 1;
+    run_map_for(1);
+    /* A later respawn with no local hero cannot restart the wait. */
+    dme.heroes_ready = 0;
+    run_map_for(kLastResort);
+    assert(room.in && !start_notices);
+    end_load_room();
+}
+
+/* Counts from the local load even when the running clock arrives only at the deadline. */
+static void test_late_clock_before_play(void) {
+    begin_local_wait();
+    room.host = room.m[1].id;
+    match_state = openrac_guest_static(MATCH_CAPTURES + sizeof(gaddr));
+    GREF(int32_t, NET_TIME) = kCountdownMs;
+    run_map_for(kReleasedWait - 1);
+    assert(room.in && !dme.start.timeout_ms);
+    GREF(int32_t, match_state + MATCH_START) = kCountdownMs;
+    run_map_for(1);
+    check_failed_start();
+}
+
+/* Times a held settings release without counting a suspended process or a reconnect. */
+static void test_stalled_start_clock(void) {
+    begin_local_wait();
+    room.host = room.m[1].id;
+    GREF(int32_t, gs() + GS_MAP_START) = kCountdownMs;
+    GREF(int32_t, NET_TIME) = kCountdownMs;
+    GREF(int16_t, at(GS_STATE, 0)) = kMapInGame;
+    assert(!mp_net_obj_reconcile() && dme.held_start);
+    srv.out_len = 0;
+    mp_late_check_start(kCountdownMs + kLastResort);
+    assert(room.in && dme.start.elapsed_ms == kFrameStep);
+    reconnect.until = INT64_MAX;
+    run_map_for(kLastResort);
+    assert(room.in && dme.start.elapsed_ms == kFrameStep);
+    reconnect.until = 0;
+    run_map_for(kReleasedWait - kFrameStep - 1);
+    assert(room.in && !requested_level);
+    run_map_for(1);
+    check_failed_start();
+}
+
+/* Gives a healthy host the full old server wait and time to enter the released match. */
+static void test_old_server_wait(void) {
+    begin_local_wait();
+    bind_seat(0);
+    bind_seat(1);
+    report_first(1);
+    room.integrity.waiting = 1;
+    assert(!mp_net_obj_reconcile() && room.m[0].loaded);
+    run_map_for(kOldServerWait);
+    assert(room.in && !dme.start.timeout_ms);
+    room.integrity.waiting = 0;
+    assert(mp_net_obj_reconcile() && dme.playing);
+    run_map_for(kMapReleaseLeadMs);
+    assert(room.in);
+    dme.running = 1;
+    run_map_for(kLastResort);
+    assert(room.in && !requested_level);
+    end_load_room();
+}
+
+/* Leaves a host with no release at the hard limit, even without a local hero. */
+static void test_unreleased_start_timeout(void) {
+    begin_local_wait();
+    run_map_for(kLastResort - 1);
+    assert(room.in && room.host == srv.session && !start_notices);
+    run_map_for(1);
+    assert(!strcmp(notice, "The match could not start on your side. Please try again."));
+    check_failed_start();
+}
+
+/* Defers a room end during loading only until the first map frame, past a blocked message. */
+static void test_room_ends_loading(void) {
+    load_room(kThreeConsoles);
+    requested_level = start_notices = 0;
+    notice[0] = 0;
+    GREF(int32_t, kModeFrames) = 0;
+    queue_app(room.m[1].id, CLAIM_FLAGS, CHANNEL_UNIT_MESSAGE, 0);
+    const uint8_t end[] = {PARTY_END};
+
+    assert(mp_net_enqueue(PACKET_PARTY, (reader){end, sizeof end}));
+    mp_net_dme_step();
+    mp_func_00139E08();
+    assert(room.in && dme.first && !requested_level && !start_notices);
+    GREF(int32_t, kModeFrames) = 1;
+    mp_func_00139E08();
+    assert(!strcmp(notice, "The match could not start on your side. Please try again."));
+    check_failed_start();
+}
+
+/* Leaves a lost room immediately even after the local heroes have attached. */
+static void test_lost_room_before_play(void) {
+    begin_local_wait();
+    bind_seat(0);
+    dme.heroes_ready = 1;
+    mp_net_party_gone();
+    run_map_for(1);
+    assert(!strcmp(notice, "The match could not start on your side. Please try again."));
+    check_failed_start();
+}
+
+/* Keeps the integrity reason across KICKED even with attached heroes and a frozen world. */
+static void test_integrity_kick_before_play(void) {
+    begin_local_wait();
+    room.host = room.m[1].id;
+    bind_seat(0);
+    receive_map_start(kCountdownMs + kMapWaitMs);
+    assert(mp_net_obj_reconcile() && dme.heroes_ready && mp_late_waiting());
+    srv.out_len = 0;
+    const uint8_t error[] = {ERROR_GAME_DATA};
+    const uint8_t kick[] = {PARTY_KICKED};
+
+    /* A closing link must not start a reconnect to a seat the server removed. */
+    on_frame(PACKET_ERROR, &(reader){error, sizeof error});
+    assert(mp_net_enqueue(PACKET_PARTY, (reader){kick, sizeof kick}));
+    assert(!mp_resume_drop());
+    run_map_for(1);
+    assert(!dialog && !strcmp(notice, "Your game data does not match this server's."));
+    check_failed_start();
+}
+
+/* Keeps a host's kick notice instead of the generic start error. */
+static void test_host_kick_before_play(void) {
+    begin_local_wait();
+    room.host = room.m[1].id;
+    const uint8_t kick[] = {PARTY_KICKED};
+
+    assert(mp_net_enqueue(PACKET_PARTY, (reader){kick, sizeof kick}));
+    run_map_for(1);
+    assert(dialog == TEXT_KICKED && !notice[0]);
+    check_failed_start();
+}
+
+/* Keeps the server's version requirement even if it ends the room in the same read. */
+static void test_version_refusal_before_play(void) {
+    begin_local_wait();
+    const uint8_t error[] = {ERROR_INCOMPATIBLE};
+    const uint8_t end[] = {PARTY_END};
+    const int state = srv.state;
+
+    /* An admitted server can refuse this game without closing the login. */
+    srv.state = 1;
+    on_frame(PACKET_ERROR, &(reader){error, sizeof error});
+    assert(mp_net_enqueue(PACKET_PARTY, (reader){end, sizeof end}));
+    run_map_for(1);
+    assert(!strcmp(notice, "This server needs another version of the game."));
+    check_failed_start();
+    srv.state = state;
+}
+
+/* Ignores split screens, spectators and local games. */
+static void test_unwatched_starts(void) {
+    begin_local_wait();
+
+    /* Two local seats at net+12 share one DME client (seen in game code: level_main_loop_mp). */
+    GREF(int, NET_BLOCK + 12) = 2;
+    run_map_for(kLastResort);
+    GREF(int, NET_BLOCK + 12) = 1;
+    room.m[0].excluded = 1;
+    run_map_for(kLastResort);
+    room.m[0].excluded = 0;
+    GREF(int32_t, NET_LOCAL_PLAY) = 1;
+    run_map_for(kLastResort);
+    GREF(int32_t, NET_LOCAL_PLAY) = 0;
+    assert(room.in && !start_notices);
+    end_load_room();
+}
+
 /* Six consoles on the first map. The settings id is outside the fixture's player ids. */
 enum {
     kConsoles = 6,
@@ -4841,7 +5123,7 @@ static void start_state(uint32_t generation) {
     on_frame(PACKET_STATE_GENERATION, &r);
 }
 
-/* func_L39_005FBF18 keeps the local player even when movement is still in flight.
+/* Checks that func_L39_005FBF18 keeps a playing console even with movement in flight.
  * The next room must start with an empty transport window. */
 static void offline_player(void) {
     setup();
@@ -4860,7 +5142,8 @@ static void offline_player(void) {
     GREF(int32_t, NET_BLOCK + 8) = 0;
     GREF(int32_t, NET_BLOCK + 0x170) = 0;
     memset(G(data), 0xA5, PLAYER_DATA_BYTES);
-    room.started = dme.heroes_ready = srv.state_relay = 1;
+    /* This player has already entered the simulation. */
+    room.started = dme.heroes_ready = dme.playing = dme.running = srv.state_relay = 1;
     start_state(123);
     const uint8_t bytes[48] =
         {[3] = 123, [7] = 1, [11] = 20, [12] = RELAY_TYPED, [14] = 2, [15] = 9};
@@ -8464,6 +8747,17 @@ int main(int argc, char** argv) {
     test_missing_start_list();
     test_lost_map_start();
     test_loaded_after_start();
+    test_missing_world_timeout();
+    test_late_clock_before_play();
+    test_stalled_start_clock();
+    test_old_server_wait();
+    test_unreleased_start_timeout();
+    test_room_ends_loading();
+    test_lost_room_before_play();
+    test_integrity_kick_before_play();
+    test_host_kick_before_play();
+    test_version_refusal_before_play();
+    test_unwatched_starts();
     test_stalled_guest_recovers();
     test_stalled_host_recovers();
     test_late_turret_rebuild();

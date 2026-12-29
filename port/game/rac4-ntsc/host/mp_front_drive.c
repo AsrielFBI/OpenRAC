@@ -323,6 +323,8 @@ static const char* why_ended(int reason) {
             return "You are already playing on this server.";
         case ERROR_MODS:
             return "Switch off the mods that change the game to play here.";
+        case ERROR_GAME_DATA: /* The server rejected the integrity check. */
+            return "Your game data does not match this server's.";
         case ERROR_HUB_FULL:
         case ERROR_ADDRESS_LIMIT:
             return "The server is full.";
@@ -666,6 +668,7 @@ static const char* why_filtered(void) {
     return "The host's rules do not let you into this game.";
 }
 
+/* Returns the notice for a refused seat or a match this player could not enter. */
 static const char* why_not_in(int trouble) {
     switch (trouble) {
         case TROUBLE_FULL:
@@ -677,6 +680,17 @@ static const char* why_not_in(int trouble) {
             return "The host did not let you in. Try again in a moment.";
         case TROUBLE_KICKED:
             return "The host removed you from the game.";
+        case TROUBLE_START: { /* The room closed or the console never reached play. */
+            const int reason = rac4_mp_match_reason();
+
+            /* A version or integrity error tells the player what to change. */
+            if (reason == ERROR_INCOMPATIBLE || reason == ERROR_OTHER_GAME || reason == ERROR_MODS
+                || reason == ERROR_GAME_DATA) {
+                return why_ended(reason);
+            }
+
+            return "The match could not start on your side. Please try again.";
+        }
         case TROUBLE_REQUEST:
             break;
         default:
@@ -791,7 +805,7 @@ static void look_after_coop(void) {
 }
 
 /* Report the answer under the title of the operation that asked for a seat. */
-static void look_after_room(void) {
+static void look_after_room(int sanctioned) {
     const int trouble = rac4_mp_match_trouble();
     const enum mp_match_phase phase = rac4_mp_match_phase();
 
@@ -799,7 +813,19 @@ static void look_after_room(void) {
         const char* title = g_drive.entering == CREATING_GAME ? "CREATE GAME" : "JOIN GAME";
 
         end_waiting();
-        tell(title, why_not_in(trouble));
+
+        /* Discard the game list under the loading page so the player can choose again from home. */
+        if (trouble == TROUBLE_START
+            || (trouble == TROUBLE_KICKED && openrac_front_screen() == OPENRAC_FRONT_MAP_LOADS)) {
+            openrac_front_open(OPENRAC_FRONT_ONLINE);
+            g_drive.listed = 0;
+        }
+
+        /* A sanction shown this frame explains the removal. */
+        if (!sanctioned) {
+            tell(title, why_not_in(trouble));
+        }
+
         g_drive.entering = 0;
     } else if (g_drive.entering && phase >= MATCH_STAGING) {
         end_waiting();
@@ -808,12 +834,15 @@ static void look_after_room(void) {
 }
 
 /* The end of a link. One that the staff ended says why. */
-static void tell_end(void) {
+static void tell_end(int trouble) {
     char text[512];
     int closing;
 
     if (openrac_staff_sanctioned(text, sizeof text, &closing) && closing) {
         tell("MODERATION", text);
+    } else if (rac4_mp_ended() <= 0 && (trouble == TROUBLE_START || trouble == TROUBLE_KICKED)) {
+        /* The link ended without a more specific reason. */
+        tell("JOIN GAME", why_not_in(trouble));
     } else {
         tell("SERVERS", why_ended(rac4_mp_ended()));
     }
@@ -874,8 +903,8 @@ static int ask_password(void) {
     }
 }
 
-/* What the staff did to this player, and the answer to this player's own acts. */
-static void follow_staff(void) {
+/* Shows staff actions and replies. Returns whether a sanction explains a lost seat. */
+static int follow_staff(void) {
     const int team = openrac_staff_team();
     const int answer = openrac_staff_answer();
     char text[512];
@@ -894,7 +923,10 @@ static void follow_staff(void) {
     }
     if (g_drive.notice.id == 0 && openrac_staff_sanctioned(text, sizeof text, &closing)) {
         tell("MODERATION", text);
+        return 1;
     }
+
+    return 0;
 }
 
 /* Advance login and room requests once per menu frame. */
@@ -938,14 +970,14 @@ void rac4_front_tick(void) {
 
     if (c == NULL || c->phase == MP_CLOSED) {
         /* The disconnect notice covers the lost room too. */
-        (void)rac4_mp_match_trouble();
+        const int trouble = rac4_mp_match_trouble();
 
         /* The rules on show are why the link ended. */
         if (!g_drive.told && !mp_rules_waiting()) {
             g_drive.told = 1;
             g_drive.follow[0] = 0;
             end_waiting();
-            tell_end();
+            tell_end(trouble);
         } else if (mp_rules_waiting()) {
             end_waiting();
         }
@@ -968,7 +1000,7 @@ void rac4_front_tick(void) {
         return;
     }
 
-    follow_staff();
+    const int sanctioned = follow_staff();
 
     if (g_drive.listed == 0) {
         openrac_social_recent(g_drive.address);
@@ -999,7 +1031,7 @@ void rac4_front_tick(void) {
         look_for_game(now);
     }
 
-    look_after_room();
+    look_after_room(sanctioned);
     look_after_coop();
 }
 

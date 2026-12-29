@@ -66,9 +66,24 @@
 #define START_MS 4000
 #define START_FAR_MS 6000
 
-/* The most a loaded console waits for the other maps, in room milliseconds. */
+/* The room waits for other maps. Local limits count only updates after this map loads. */
 enum {
-    kMapWaitMs = 10000
+    kMapWaitMs = 10000,
+    kStartGraceMs = 30000,
+    kStartLimitMs = 150000,
+    kMaxStepMs = 250
+};
+
+/* The number of bots on this console (seen in game code: level_main_loop). */
+enum {
+    kBotCount = 0x0021DDA8u
+};
+
+/* Fields set before the first broadcast (seen in game code: match_state_init, match_update). */
+enum {
+    kBegan = MATCH_STATE + 4,
+    kState = MATCH_STATE + 8,
+    kTeams = MATCH_STATE + 0xC
 };
 
 /* The creation time belongs to the player object. The other fields belong to its network record
@@ -96,6 +111,8 @@ void func_0015EF00(gaddr record);
 void func_001608D0(int mode);
 void func_0015F0D0(void);
 void func_0045CA60(int level, int warp, int mission);
+/* Restores the pads and requests the multiplayer menu (seen in game code: quit_prompt_callback). */
+void func_004B7A68(int accepted);
 /* Counts and caches the teams present (seen in game code: match_get_team_count). */
 int func_0053FAC8(void);
 /* Sends match state to `client`, or everyone for -1 (seen in game code: match_send_state). */
@@ -115,6 +132,12 @@ struct MapStart {
     uint32_t start_ms;      /* Latest start on the room clock, or the confirmed start. */
     int released;           /* Stays set through the fade even if older settings arrive. */
     int complete;           /* Every occupied slot has had a hero on this host. */
+    int64_t last_ms;        /* Last active update, or -1 during loading and reconnects. */
+    int64_t waited_ms;      /* Time this console has spent trying to start. */
+    int running;            /* The host announced play or the match clock started. */
+    int playing;            /* The local hero entered play at least once. */
+    int refused;            /* A refusal can have reason zero (ERROR_PARTY_NOT_FOUND). */
+    int leaving;            /* The map still needs the settings until it shuts down. */
 };
 
 /* The game thread follows one room from staging through its rematches. */
@@ -153,6 +176,8 @@ static void game_out(void) {
 /* Leave the server room before DME tears down local objects. A settings release would erase
  * the next host's copy. A rematch calls game_out alone and still releases the old settings. */
 static void stop(int trouble, int reason) {
+    const int failed_start = match.phase == MATCH_PLAYING && match.map.leaving;
+
     /* A refused request never acquired a seat. */
     if (rac4_mp_client() && rac4_mp_client()->room.in) {
         mp_client_leave(rac4_mp_client());
@@ -163,7 +188,10 @@ static void stop(int trouble, int reason) {
     match.trouble = trouble;
     match.reason = reason;
 
-    if (trouble) {
+    /* A failed start was logged on the map, and has no results to show. */
+    if (failed_start) {
+        match.played = 0;
+    } else if (trouble) {
         rac4_mp_log("the room was left or refused: trouble %d, reason %d", trouble, reason);
     }
 }
@@ -258,7 +286,7 @@ static void start_map(void) {
     }
 
     match.played = 0;
-    match.map = (struct MapStart){0};
+    match.map = (struct MapStart){.last_ms = -1};
     openrac_net_hits_reset();
     mp_client_loading(rac4_mp_client(), MAP_LOAD_S);
     /* A page's models go while the level that made them is there: the loading picture lets go of what is
@@ -377,9 +405,8 @@ static int all_loaded(struct MapStart* map, uint32_t now) {
     return ready && ready == GREF(uint8_t, settings() + SETTINGS_PLAYERS);
 }
 
-/* Checks for the local spawn because network updates also run during loading (seen in game code:
- * level_main_loop). */
-static int local_loaded(void) {
+/* Returns the first local slot, or -1 during loading (seen in game code: level_main_loop). */
+static int local_slot(void) {
     /* Slots need not follow the order of the consoles in the room. */
     for (int slot = 0; slot < mp_wide_slots(); slot++) {
         const gaddr record = mp_wide_at(WIDE_NET_RECORDS, slot);
@@ -388,18 +415,17 @@ static int local_loaded(void) {
          * prevent the wait from starting (seen in game code: net_create_player). */
         if (GREF(int16_t, record + kLocalPlayer) && GREF(int16_t, record + kPlayerPresent)
             && slot_byte(WIDE_GS_CLIENTS, slot) == GREF(int32_t, NET_CONSOLE)) {
-            return 1;
+            return slot;
         }
     }
 
-    return 0;
+    return -1;
 }
 
 /* Publishes the host's deadline and limits the local wait even with a silent host. */
-static void wait_for_maps(struct MapStart* map) {
+static void wait_for_maps(struct MapStart* map, int64_t local) {
     const gaddr s = settings();
     const uint32_t now = GREF(uint32_t, NET_TIME);
-    const int64_t local = openrac_net_ms();
 
     /* A room clock correction or a stalled reconnect cannot restart the local wait. */
     if (!map->local_limit_ms) {
@@ -451,13 +477,6 @@ static void wait_for_maps(struct MapStart* map) {
 
 /* Seeds the clock once, unless the host's live match message already set it. */
 static void start_clock(const struct MapStart* map) {
-    /* Fields set before the first broadcast (seen in game code: match_state_init, match_update). */
-    enum {
-        kBegan = MATCH_STATE + 4,
-        kState = MATCH_STATE + 8,
-        kTeams = MATCH_STATE + 0xC
-    };
-
     /* The disc's fast path may have started play after the last network update. */
     if (!map->released || RAC4_HERE(int32_t, kBegan) != -1 || map->start_ms == UINT32_MAX) {
         return;
@@ -514,9 +533,9 @@ static void spawn_late_players(void) {
 void rac4_mp_match_before_update(void) {
     /* Older guests cannot spawn a missing player in play. Keep sending the deadline with state 7
      * until all heroes appear, so those guests still have their full wait to spawn them. */
-    if (match.phase != MATCH_PLAYING || !match.map.released || match.map.complete || !is_host()
-        || !settings() || GREF(int32_t, NET_ALONE) || !rac4_in_level()
-        || GREF(int32_t, OPENRAC_DATA(CHANGE_PENDING))) {
+    if (match.phase != MATCH_PLAYING || match.map.leaving || !match.map.released
+        || match.map.complete || !is_host() || !settings() || GREF(int32_t, NET_ALONE)
+        || !rac4_in_level() || GREF(int32_t, OPENRAC_DATA(CHANGE_PENDING))) {
         return;
     }
 
@@ -532,14 +551,159 @@ void rac4_mp_match_before_update(void) {
     match.map.complete = 1;
 }
 
-/* Follows the room's start only on its loaded online map. */
-static void update_map(void) {
-    /* The map's overlay also runs during loading and on the way back to staging. */
-    if (!settings() || GREF(int32_t, NET_ALONE) || GREF(int32_t, OPENRAC_DATA(CHANGE_PENDING))) {
+/* Checks the clock set by match_update or the host's message (seen in game code: match_update). */
+static int clock_started(void) {
+    return RAC4_HERE(int32_t, kState) == 1 && RAC4_HERE(int32_t, kBegan) != -1;
+}
+
+/* Checks the start before wait_for_maps can write this console's own fallback into the settings. */
+static int start_announced(const struct MapStart* map) {
+    const gaddr setup = settings();
+
+    /* The match clock can reach a late player before the settings. */
+    if (clock_started()) {
+        return 1;
+    }
+
+    /* The room's countdown closes the room before anyone has loaded. */
+    if (!setup) {
+        return 0;
+    }
+
+    const uint32_t announced = GREF(uint32_t, setup + SETTINGS_START);
+    const int loaded = GREF(uint8_t, setup + SETTINGS_STATES) == SLOT_LOADED;
+
+    /* A guest can release itself without hearing from the host. A host writes its own deadline. */
+    if (map->local_limit_ms && announced == map->start_ms
+        && ((map->released && loaded) || is_host())) {
+        return 0;
+    }
+
+    return loaded || (announced != UINT32_MAX && on_this_map(announced, GREF(uint32_t, NET_TIME)));
+}
+
+/* Frees the seat before the map releases its objects. Level zero finishes the session teardown. */
+static void abandon_start(struct mp_client* client, const char* reason) {
+    /* A live link can carry a refusal without closing. */
+    const int error = match.map.refused ? match.reason : rac4_mp_ended();
+
+    match.map.leaving = 1;
+    rac4_mp_log(
+        "cannot start match: %s, server reason %d, waited %lld ms",
+        reason,
+        error,
+        (long long)match.map.waited_ms
+    );
+
+    /* A removal already freed the seat. */
+    if (client && client->room.in) {
+        mp_client_leave(client);
+    }
+
+    /* The quit callback reads the local slot to restore controls (seen in game code:
+     * player_options_apply_to_controllers). Without it, request the same level directly. */
+    if (settings() && has_slot()) {
+        func_004B7A68(1);
+    } else {
+        func_0045CA60(0, 0, -1);
+    }
+}
+
+/* Only a single online player can be left behind by the room. */
+static int single_player_online(const struct mp_client* client) {
+    const int level = GREF(int32_t, CURRENT_LEVEL);
+    const gaddr bots = GREF(gaddr, kBotCount);
+
+    return level >= MATCH_OVERLAY && level < FIRST_SPLIT && !GREF(int32_t, NET_LOCAL_MATCH)
+           && (!bots || !GREF(int32_t, bots))
+           && (!client || (client->locals == 1 && !client->room.campaign));
+}
+
+/* Gives a stalled console time to join late, even if the room clock jumped while it was stopped. */
+static void check_start(struct mp_client* client, int slot, int64_t now_ms) {
+    struct MapStart* map = &match.map;
+
+    /* Death, spectating and respawns cannot restart this timer. */
+    if (map->playing || !single_player_online(client)) {
         return;
     }
 
+    /* Network updates also run during loading. The level frame count covers a missing player
+     * record once the loop is drawing frames (seen in game code: level_main_loop). */
+    if ((map->last_ms < 0 && slot < 0 && !GREF(uint32_t, OPENRAC_LDATA(0, 0x0022218Cu)))
+        || (client && (client->resume.until || client->phase == MP_RESUMING))) {
+        map->last_ms = -1;
+        return;
+    }
+
+    /* A lost seat cannot recover on this map, even if the fade finishes on this update. */
+    if (!client || !client->room.in || map->refused) {
+        const char* cause = map->refused ? "server refused" : "room ended";
+
+        /* A host's removal carries its own notice. */
+        abandon_start(client, match.trouble == TROUBLE_KICKED ? "kicked" : cause);
+        return;
+    }
+
+    /* Play mode can arrive without a usable local player or a match clock. */
+    if (GREF(int32_t, GAME_MODE) == MODE_PLAY && slot >= 0 && mp_hero_live(slot)
+        && clock_started()) {
+        map->playing = 1;
+        return;
+    }
+
+    /* Ignore time spent suspended or blocked inside a load. */
+    if (map->last_ms >= 0 && now_ms > map->last_ms) {
+        const int64_t step = now_ms - map->last_ms;
+
+        map->waited_ms += step > kMaxStepMs ? kMaxStepMs : step;
+    }
+
+    map->last_ms = now_ms;
+    map->running |= start_announced(map);
+
+    /* Without a start, allow the full loading allowance of older servers. */
+    if (map->running && map->waited_ms >= kStartGraceMs) {
+        abandon_start(client, "match running without local player");
+    } else if (map->waited_ms >= kStartLimitMs) {
+        abandon_start(client, "no start received");
+    }
+}
+
+/* Follows the room's start only on its loaded online map. */
+static void update_map(struct mp_client* client, int64_t now_ms) {
     const int mode = GREF(int32_t, GAME_MODE);
+
+    /* End the server's loading allowance once per map, even if local play starts later. */
+    if (!match.played) {
+        /* A closed link has no loading allowance left. */
+        if (client && client->room.in) {
+            mp_client_loading(client, 0);
+        }
+
+        match.played = PLAYED;
+    }
+
+    /* The map's overlay also runs during loading and on the way back to staging. */
+    if (match.map.leaving || GREF(int32_t, NET_ALONE) || RAC4_HERE(int32_t, CHANGE_PENDING)
+        || (mode != MODE_ASSEMBLE && mode != MODE_PLAY)) {
+        return;
+    }
+
+    /* The wait can end without a player object or even the room settings. */
+    const int slot = settings() && !match.map.playing ? local_slot() : -1;
+
+    /* A first playable frame at the deadline still counts as a successful start. */
+    if (mode == MODE_PLAY && match.map.local_limit_ms && settings()) {
+        start_clock(&match.map);
+    }
+
+    check_start(client, slot, now_ms);
+
+    /* The game still reads the settings on the way out. */
+    if (match.map.leaving || !settings()) {
+        return;
+    }
 
     /* Restore the host's local state after publishing the deadline for older guests. */
     if (match.map.released && is_host()) {
@@ -547,18 +711,16 @@ static void update_map(void) {
     }
 
     /* Once the wait starts, a missing record cannot suspend it. */
-    if (mode == MODE_ASSEMBLE && (match.map.local_limit_ms || local_loaded())) {
-        wait_for_maps(&match.map);
+    if (mode == MODE_ASSEMBLE && (match.map.local_limit_ms || slot >= 0)) {
+        wait_for_maps(&match.map, now_ms);
     } else if (mode == MODE_PLAY && match.map.local_limit_ms) {
-        /* The first match frame needs the same start even without the host's first broadcast. */
-        start_clock(&match.map);
         spawn_late_players();
     }
 }
 
-void rac4_mp_match_update(void) {
+void rac4_mp_match_update_at(int64_t now_ms) {
     struct mp_client* c = rac4_mp_client();
-    const int late = openrac_net_ms() - match.since > WAIT_MS;
+    const int late = now_ms - match.since > WAIT_MS;
 
     if (match.phase == MATCH_NONE) {
         return;
@@ -566,16 +728,21 @@ void rac4_mp_match_update(void) {
 
     if (GREF(int32_t, CURRENT_LEVEL) != 0) {
         /* The map can still take players after the server counts this console as present. */
-        if (match.phase == MATCH_PLAYING && rac4_in_level() && c) {
-            /* End the server's loading allowance once per map. */
-            if (!match.played) {
-                mp_client_loading(c, 0);
-                match.played = PLAYED;
-            }
-
-            update_map();
+        if (match.phase == MATCH_PLAYING && rac4_in_level()) {
+            update_map(c, now_ms);
         }
 
+        return;
+    }
+
+    /* Level zero still runs during the outgoing transition. The map needs its settings. */
+    if (match.phase == MATCH_PLAYING && !match.played) {
+        return;
+    }
+
+    /* Skip both results and automatic re-entry for a map this player never joined. */
+    if (match.phase == MATCH_PLAYING && match.map.leaving) {
+        stop(match.trouble == TROUBLE_KICKED ? TROUBLE_KICKED : TROUBLE_START, match.reason);
         return;
     }
 
@@ -851,6 +1018,11 @@ enum mp_match_phase rac4_mp_match_phase(void) {
 int rac4_mp_match_trouble(void) {
     const int trouble = match.trouble;
 
+    /* A kick during loading belongs to the next menu, even if the lobby still ticks. */
+    if (match.phase == MATCH_PLAYING) {
+        return TROUBLE_NONE;
+    }
+
     match.trouble = 0;
 
     return trouble;
@@ -871,7 +1043,9 @@ int rac4_mp_match_countdown(void) {
 }
 
 int rac4_mp_match_played(int seen) {
-    const int fresh = match.played == PLAYED && GREF(int32_t, CURRENT_LEVEL) == 0;
+    /* The menu can ask for results before the first network update on level zero. */
+    const int fresh =
+        match.played == PLAYED && !match.map.leaving && GREF(int32_t, CURRENT_LEVEL) == 0;
 
     if (fresh && seen) {
         match.played = PLAYED_AND_SEEN;
@@ -881,14 +1055,24 @@ int rac4_mp_match_played(int seen) {
 }
 
 void rac4_mp_match_refused(int reason) {
+    /* Only errors that invalidate this seat or game end a start. */
+    if (match.phase == MATCH_PLAYING && !match.map.playing
+        && (reason == ERROR_GAME_DATA || reason == ERROR_NOT_IN_PARTY
+            || reason == ERROR_PARTY_NOT_FOUND || reason == ERROR_INCOMPATIBLE
+            || reason == ERROR_OTHER_GAME || reason == ERROR_MODS)) {
+        match.map.refused = 1;
+        match.reason = reason;
+    }
+
+    /* A rejected join never reached the map. */
     if (match.phase == MATCH_ENTERING) {
         stop(TROUBLE_REQUEST, reason);
     }
 }
 
 void rac4_mp_match_out(int kicked) {
+    /* Keep the host's reason until the map can leave. The exit logs it once. */
     if (match.phase != MATCH_NONE && kicked) {
         match.trouble = TROUBLE_KICKED;
-        rac4_mp_log("removed from the room");
     }
 }

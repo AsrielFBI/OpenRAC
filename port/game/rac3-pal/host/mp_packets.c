@@ -14,6 +14,7 @@
 #include "mp_bot.h"
 #include "mp_custom_map.h"
 #include "mp_front_live.h"
+#include "mp_late.h"
 #include "mp_net_internal.h"
 #include "mp_replay.h"
 #include "mp_score_pings.h"
@@ -400,6 +401,11 @@ static void login_failed(net_link* link, int reason, const char* why) {
     );
 
     keep_refusal(link, text, message);
+
+    /* A server can refuse an updated player card after admission. No seat survives it. */
+    if (link == &srv && link->login == LOGIN_READY) {
+        mp_late_abort("server refused player", 1);
+    }
 
     if (link == &hub) {
         rac3_mp_ui_game_notice_detail(text, message);
@@ -949,6 +955,9 @@ static void on_frame(int id, reader* r) {
         case PACKET_SANCTION:
             if (!mp_admin_packet(id, *r)) {
                 mp_net_drop(srv.session, id, -1, "admin-frame");
+            } else if (id == PACKET_SANCTION && srv.refusal_text) {
+                /* A closing sanction can arrive before the room ends. */
+                mp_late_abort("server sanction", 1);
             }
 
             break;
@@ -973,6 +982,9 @@ static void on_frame(int id, reader* r) {
             }
 
             if (reason == ERROR_GAME_DATA) {
+                /* The check can end the match before END or KICKED reaches the queue. */
+                mp_late_abort("game data check failed", 1);
+
                 /* The joint stop and the required check have texts of their own. Never echo another. */
                 static const char stopped[] = "Game data does not match.";
                 static const char required[] = "This server needs the game data check.";
@@ -1003,6 +1015,11 @@ static void on_frame(int id, reader* r) {
 
             if (mp_net_log()) {
                 rac3_mp_log("[warning] rac3: refusal session=%d reason=%d\n", srv.session, reason);
+            }
+
+            /* Keep the version notice through a disconnect in the same poll. */
+            if (reason == ERROR_INCOMPATIBLE) {
+                mp_late_abort("incompatible version", 1);
             }
 
             refusal(&srv, reason, r);

@@ -5,6 +5,7 @@
  * match between host and newcomer. */
 #include "mp_late.h"
 
+#include "mp_bot.h"
 #include "mp_filters.h"
 #include "mp_menus.h"
 #include "mp_wide.h"
@@ -21,8 +22,10 @@
 #define SETTINGS_MODE 0x180u
 #define SETTINGS_TEAM_PLAY 0x19Du
 
-/* The room time for leaving staging (seen in game code: net_handle_join_request). */
+/* The host's release time (seen in game code: level_main_loop_mp). */
 enum {
+    kReleaseOffset = 0x170u,
+    /* The room time for leaving staging (seen in game code: net_handle_join_request). */
     kCountdownOffset = 0x174u
 };
 
@@ -532,6 +535,183 @@ MapRelease mp_late_start(uint32_t attached, int local_ready, int checked, int64_
 
     /* A lost list must be replayed even if all the heroes arrived in the meantime. */
     return dme.start.starters ? kHostStart : kAwaitStart;
+}
+
+/* ---- A start that cannot finish ---- */
+
+/* The long wait covers the server's full loading window and the initial data check. */
+enum {
+    kStartTimeoutMs = 30000,
+    kLoadTimeoutMs = 150000,
+    kMaxFrameMs = 250
+};
+
+/* The mode's frame count, the online menu entry and level_request_mp (seen in game code:
+ * level_main_loop_mp, mp_quit_to_menu and mp_menu_start, NTSC-U mp/release_names.json). */
+enum {
+    kOnlineMenu = 9,
+#ifdef RAC3_PAL
+    kModeFrames = 0x0024BB44u,
+    kMenuEntry = 0x00241440u,
+    kRequestLevel = 0x0059A578u
+#else
+    kModeFrames = 0x0024BC44u,
+    kMenuEntry = 0x002415C0u,
+    kRequestLevel = 0x005992A8u
+#endif
+};
+
+/* Returns whether the local simulation has run with its world at least once this match. */
+static int entered_match(void) {
+    /* Neither a respawn nor a change of host starts another wait. */
+    if (dme.running && dme.playing && !mp_late_waiting()) {
+        dme.start.entered = 1;
+    }
+
+    return dme.start.entered;
+}
+
+/* Returns whether this console is still trying to enter its own online match. */
+static int starting_match(void) {
+    /* A finished map can still have its release time in the settings during teardown. */
+    if (!room.in || !dme.joined || !room.started || entered_match()) {
+        return 0;
+    }
+
+    /* The results can still carry the start of the previous map. */
+    if (openrac_game_loaded_overlay() == MENU_PROGRAM && (room.played || !settings())) {
+        return 0;
+    }
+
+    /* The local count at +12 and offline word at +0x170 distinguish a single online player
+     * (seen in game code: level_main_loop_mp). */
+    const member* self = mp_net_room_member(srv.session);
+
+    return self && !self->excluded && !self->away && GREF(int32_t, NET_BLOCK + 12) == 1
+           && !GREF(int32_t, NET_LOCAL_PLAY) && !GREF(int32_t, NET_BLOCK + 0x170u) && !mp_bot()
+           && !mp_bots_watch();
+}
+
+int mp_late_abort(const char* reason, int explained) {
+    /* A held seat still belongs to the reconnect. */
+    if (mp_resume_active() || (!dme.start.failure && !starting_match())) {
+        return 0;
+    }
+
+    /* A data error can precede both KICKED and a closed link. Keep the first reason. */
+    if (!dme.start.failure) {
+        dme.start.failure = reason;
+    }
+
+    dme.start.explained |= explained;
+
+    return 1;
+}
+
+/* Returns whether a host has released this countdown, including a release held locally. */
+static int match_released(void) {
+    /* A negotiated start survives missing settings and a change of host. */
+    if (dme.start.starters) {
+        return 1;
+    }
+
+    const gaddr gs = settings();
+
+    /* Without the countdown a stale release cannot be ruled out. */
+    if (!gs) {
+        return 0;
+    }
+
+    const gaddr match = rac3_mp_wide_mode();
+    const int32_t now = GREF(int32_t, NET_TIME);
+
+    /* A late join may have the running world's clock before its settings catch up. */
+    if (match) {
+        const int32_t start = GREF(int32_t, match + MATCH_START);
+
+        /* Zeroed memory and the previous map's clock say nothing about this countdown. */
+        if (start > 0 && start >= countdown() && now >= start) {
+            return 1;
+        }
+    }
+
+    /* Slot zero can be held at loading for missing players or the server's vote. */
+    const int32_t release = GREF(int32_t, gs + kReleaseOffset);
+
+    return release >= 0 && release >= countdown() && now >= release
+           && (dme.held_start || GREF(int16_t, gs + SETTINGS_STATE) == kMapInGame);
+}
+
+void mp_late_leave(void) {
+    const int explained = dme.start.explained || srv.refusal_text || srv.failure;
+    const char* text = "The match could not start on your side. Please try again.";
+
+    rac3_mp_log(
+        "[warning] rac3: match could not start: %s, local wait=%d ms\n",
+        dme.start.failure,
+        dme.start.elapsed_ms
+    );
+
+    mp_net_party_leave();
+
+    /* A kick, refusal or sanction already has a notice in the lobby's queue. */
+    rac3_mp_ui_start_failed(explained ? NULL : text);
+}
+
+void mp_late_check_start(int64_t now) {
+    MapStart* start = &dme.start;
+
+    /* The loader also waits for vertical blanks. Only the map loop increments this counter
+     * after loading resources and updating the network (seen in game code: level_main_loop_mp). */
+    if (!dme.joined || start->entered || !mp_net_map_players()
+        || !GREF(int32_t, OPENRAC_LDATA(MENU_PROGRAM, kModeFrames))) {
+        return;
+    }
+
+    const int64_t previous = start->frame_ms;
+
+    start->frame_ms = now;
+
+    /* The reconnect owns its timeout and can restore the same map. */
+    if (mp_resume_active() || (!start->failure && !starting_match())) {
+        return;
+    }
+
+    /* Even two checks in the same millisecond must see a pending removal. */
+    if (previous && now > previous) {
+        const int64_t step = now - previous;
+
+        /* Charge at most one slow frame after a long pause. */
+        start->elapsed_ms += step > kMaxFrameMs ? kMaxFrameMs : (int)step;
+    }
+
+    /* The short deadline runs from this map's first frame, even if the decision came later. */
+    if (!start->failure && !start->timeout_ms && match_released()) {
+        start->timeout_ms = kStartTimeoutMs;
+
+        const int ready_ms = start->elapsed_ms + kMapWaitMs + kMapReleaseLeadMs;
+
+        /* A ready console on an older server still needs its replay and camera interval. */
+        if ((dme.heroes_ready || start->held_ms) && ready_ms > kStartTimeoutMs) {
+            start->timeout_ms = ready_ms;
+        }
+    }
+
+    /* No release at all can strand even a ready host. */
+    if (start->elapsed_ms >= kLoadTimeoutMs) {
+        mp_late_abort("no local play after loading", 0);
+    } else if (start->timeout_ms && start->elapsed_ms >= start->timeout_ms) {
+        /* A missing snapshot can hold a map even after the first unit update. */
+        mp_late_abort("match released but local play did not start", 0);
+    }
+
+    /* Use the online exit of mp_quit_to_menu without touching a missing hero's pad. Mode nine
+     * runs net_reset_room_data and mp_game_leave (seen in game code: mp_menu_start). */
+    if (start->failure) {
+        GREF(int32_t, kMenuEntry) = kOnlineMenu;
+        GFN(void (*)(int), OPENRAC_LCODE(MENU_PROGRAM, kRequestLevel))(MENU_PROGRAM);
+        mp_late_leave();
+    }
 }
 
 /* ---- Late players on every console ---- */

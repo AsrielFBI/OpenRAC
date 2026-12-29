@@ -49,6 +49,16 @@ void mp_late_start_message(member* sender, int kind, const uint8_t* bytes, size_
  * Returns the release to use on this poll. The steady time `now` is in milliseconds. */
 MapRelease mp_late_start(uint32_t attached, int local_ready, int checked, int64_t now);
 
+/* Records a terminal error before play. Returns zero when the normal room handling applies.
+ * `reason` is a string literal for the log. `explained` means a server notice is queued. */
+int mp_late_abort(const char* reason, int explained);
+
+/* Checks the local start at a map frame boundary, using steady time in milliseconds. */
+void mp_late_check_start(int64_t now);
+
+/* Leaves a failed start once the map or staging screen has finished its update. */
+void mp_late_leave(void);
+
 /* Returns whether this console hosts a running match that takes new players now. */
 int mp_late_open(void);
 

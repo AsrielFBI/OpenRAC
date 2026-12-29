@@ -172,6 +172,11 @@ void mp_net_party_cancel_match(void) {
 
 /* An unexpected end is terminal for the game connection, even with a join pending. */
 void mp_net_party_gone(void) {
+    /* Before play, keep the settings until the loader or the current frame has finished. */
+    if (mp_late_abort("room lost", 0)) {
+        return;
+    }
+
     /* A terminal reply can follow INFO before SLOTS or clock sync. Fail
      * the Medius request now. Its failure path also retires the generation. */
     if (!room.in && lobby.join_waiting) {
@@ -1098,8 +1103,37 @@ static void elect_host(int32_t id, int32_t epoch) {
     publish_match();
 }
 
+int mp_net_party_removed(reader frame) {
+    const int op = mp_net_rd_u8(&frame);
+
+    /* An explicit departure of another player can let the match start. */
+    if (op == PARTY_LEFT && mp_net_rd_i32(&frame) == srv.session) {
+        return mp_late_abort("removed from room", 0);
+    }
+
+    /* A data mismatch carries its own notice before KICKED. */
+    if (op == PARTY_KICKED) {
+        const int tell = !dme.start.explained && !srv.refusal_text;
+        const int removed = mp_late_abort("kicked from room", 1);
+
+        /* A host kick alone has the game's own text (seen in game code: mp_staging_input). */
+        if (removed && tell) {
+            rac3_mp_ui_game_notice(TEXT_KICKED);
+        }
+
+        return removed;
+    }
+
+    return op == PARTY_END && mp_late_abort("room closed", 0);
+}
+
 /* Takes a PACKET_PARTY frame and applies its opcode to the room. */
 void mp_net_on_party(reader* r) {
+    /* The room can end while an earlier queued start is being applied. */
+    if (mp_net_party_removed(*r)) {
+        return;
+    }
+
     const int op = mp_net_rd_u8(r);
 
     /* Each party opcode changes the room in its own way. */

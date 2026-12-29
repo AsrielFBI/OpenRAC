@@ -541,8 +541,9 @@ int openrac_front_screen(void) {
     return on_screen;
 }
 
+/* Records where the menu sends the player after a room closes. */
 void openrac_front_open(int screen) {
-    (void)screen;
+    on_screen = screen;
 }
 
 /* No server is asked anything. */
@@ -1675,6 +1676,61 @@ static void test_reconnect(void) {
     CHECK(!state.notice.id && state.stage == OPENRAC_FRONT_STAGE_MENU);
 }
 
+/* Checks that a failed start returns to the online menu with one error and the live link. */
+static void test_start_notice(void) {
+    on_screen = OPENRAC_FRONT_MAP_LOADS;
+    trouble = TROUBLE_START;
+    reason = 0;
+    rac4_front_tick();
+    rac4_front_live(&state);
+    CHECK(online && state.stage == OPENRAC_FRONT_STAGE_MENU && on_screen == OPENRAC_FRONT_ONLINE);
+    CHECK(state.notice.id && state.notice.kind == OPENRAC_FRONT_NOTICE_ERROR);
+    CHECK(!strcmp(state.notice.title, "JOIN GAME"));
+    CHECK(!strcmp(state.notice.text, "The match could not start on your side. Please try again."));
+    give(OPENRAC_FRONT_DO_ANSWER_NOTICE, 0, 1, 0, "");
+    rac4_front_tick();
+    rac4_front_live(&state);
+    CHECK(!state.notice.id);
+}
+
+/* Checks that a kick keeps the host's explanation. */
+static void test_start_kick(void) {
+    on_screen = OPENRAC_FRONT_MAP_LOADS;
+    trouble = TROUBLE_KICKED;
+    rac4_front_tick();
+    rac4_front_live(&state);
+    CHECK(on_screen == OPENRAC_FRONT_ONLINE);
+    CHECK(!strcmp(state.notice.text, "The host removed you from the game."));
+    give(OPENRAC_FRONT_DO_ANSWER_NOTICE, 0, 1, 0, "");
+}
+
+/* Checks that the server's version error takes priority over the retry text. */
+static void test_start_reason(void) {
+    trouble = TROUBLE_START;
+    reason = ERROR_INCOMPATIBLE;
+    rac4_front_tick();
+    rac4_front_live(&state);
+    CHECK(!strcmp(state.notice.text, "This server takes another version of the game."));
+    give(OPENRAC_FRONT_DO_ANSWER_NOTICE, 0, 1, 0, "");
+    reason = 0;
+}
+
+/* Checks that the staff's reason survives the room closing in the same update. */
+static void test_start_sanction(void) {
+    p_u8(OPENRAC_STAFF_KICK);
+    p_u8(1); /* Game only, with the link still open. */
+    p_i32(0);
+    p_text("Staff");
+    p_text("Room rules");
+    p_text("");
+    arrive(PACKET_SANCTION);
+    trouble = TROUBLE_START;
+    rac4_front_tick();
+    rac4_front_live(&state);
+    CHECK(!strcmp(state.notice.title, "MODERATION") && strstr(state.notice.text, "Room rules"));
+    give(OPENRAC_FRONT_DO_ANSWER_NOTICE, 0, 1, 0, "");
+}
+
 /* The marked option stays on the form after the reason is dismissed. */
 static int rejected_option(const char* label) {
     rac4_front_fill_create(&state);
@@ -1940,6 +1996,10 @@ int main(void) {
     test_coop();
     test_cancel_login();
     test_reconnect();
+    test_start_notice();
+    test_start_kick();
+    test_start_reason();
+    test_start_sanction();
     test_host_rules();
     test_leave_reconnect();
     test_coop_demo();

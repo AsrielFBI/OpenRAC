@@ -107,6 +107,10 @@ void rac3_front_tell(const char* title, const char* text) {
     say(OPENRAC_FRONT_NOTICE_INFO, title, text);
 }
 
+void rac3_front_start_error(const char* text) {
+    say(OPENRAC_FRONT_NOTICE_ERROR, "START GAME", text);
+}
+
 /* Copies the text at `text` in UTF-8, its line marks as lines. The game's own texts are in its
  * memory; a server's message is in the port's part (mp_ui_notices.c). */
 static void append_guest(char* out, size_t size, gaddr text) {

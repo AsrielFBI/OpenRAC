@@ -101,6 +101,9 @@ void rac3_mp_ui_hold_second_player(gaddr screen);
 void rac3_mp_ui_game_notice(int text);
 void rac3_mp_ui_game_notice_detail(int text, const char* detail);
 
+/* Opens the online home screen with an error. `text` is a literal, or null for a server notice. */
+void rac3_mp_ui_start_failed(const char* text);
+
 /* Says whether the room took what the player asked for: "Request sent.", or the game's refusal. */
 void rac3_mp_ui_action_result(int accepted);
 
@@ -602,6 +605,13 @@ typedef struct {
     int32_t loaded_ms;   /* This console's first report, on the room clock. */
     int32_t release_ms;  /* Time the host gave the map, on the room clock. */
     uint32_t starters;   /* One bit per DME client, zero before the host decides. */
+
+    int64_t frame_ms;    /* Last steady reading at the end of a map frame. */
+    int elapsed_ms;      /* Time spent running the local map loop before play. */
+    int timeout_ms;      /* Short deadline after proof of play, zero while everyone waits. */
+    int entered;         /* The local simulation ran with its world, even if a hero later dies. */
+    const char* failure; /* Static reason kept until the game can leave the map. */
+    int explained;       /* The server supplied a notice for this departure. */
 } MapStart;
 
 struct net_dme_state {
@@ -734,6 +744,7 @@ int mp_resume_repeating(void);
 void mp_resume_delivered(uint32_t count);
 int mp_resume_temporary(void);
 int mp_resume_offer(reader body, int offered);
+/* Returns whether an unexpected link loss keeps a seat for reconnection. */
 int mp_resume_drop(void);
 int mp_resume_pump(void);
 int mp_resume_allows(int packet, int op);
@@ -849,7 +860,7 @@ int mp_net_room_index_of(int32_t id);
 /* Returns a member's id as the game knows it. */
 int32_t mp_net_member_game_id(const member* m);
 
-/* Leaves the room (the party ended, or its link was lost). */
+/* Ends a lost room, deferring a failed start until the game can release its map. */
 void mp_net_party_gone(void);
 /* Effective wire capacity and the state advertised by the elected host. */
 int mp_net_max_players(void);
@@ -904,6 +915,9 @@ gaddr mp_net_map_player(int slot);
 
 /* Applies a PACKET_PARTY frame to the room. */
 void mp_net_on_party(reader* r);
+
+/* Consumes a terminal party frame during startup, even behind blocked game messages. */
+int mp_net_party_removed(reader frame);
 
 /* mp_cities.c */
 
@@ -1074,7 +1088,7 @@ void mp_net_dme_callback(int32_t fn, int32_t w0, int32_t w4, int32_t w8);
 void mp_net_dme_report_members(void);
 /* A member is gone. What it sent and still waits here is dropped. */
 void mp_net_dme_retire(int32_t id);
-/* Accept a party or relay frame, or return zero to retain the frame for the next pump. */
+/* Accepts a party or relay frame, or returns zero to retain the frame for the next pump. */
 int mp_net_enqueue(int packet, reader r);
 void mp_net_drain_state(void);
 /* Account for a rejected room message at the validation site. */
@@ -1084,7 +1098,7 @@ void mp_net_obj_host(int32_t old_host);
 void mp_net_replace_outgoing(int32_t target, int flags, const uint8_t* data, size_t length);
 /* Process the ordered prefix that does not require a joined guest. */
 void mp_net_admit(void);
-/* Run the guest update after a Medius or DME network pump. */
+/* Runs the guest update after a Medius or DME network pump. */
 int mp_net_dme_step(void);
 
 /* Sends one message of the game's through the room. */

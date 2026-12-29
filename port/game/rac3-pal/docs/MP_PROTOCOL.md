@@ -1896,7 +1896,8 @@ transport at +0x448, both 1 for this world. `OPENRAC_RAC3_NET_LOG=1` records que
 drop reason, dispatch result, unit UID, movement ordinal and sequence, member and object
 lifetime, and per-channel totals on exit.
 
-**Losing the room in a match.** A lost server, its END or a kick during a match (not a
+**Losing the room in a match.** Before local play, see [Starting the map](#starting-the-map).
+Once playing, a lost server, its END or a kick during a match (not a
 planned leave) runs the game's own offline conversion (L39_005FBF18) around the teardown:
 the local PlayerData copies at 0x002357A0, the settings copy at 0x002359E0, the kept-client
 mark (0x00197528 / 0x00197538) so that the hero destructor spares the local heroes, then
@@ -2754,6 +2755,31 @@ of kind 14 was lost in a room with support, it asks the host for the running wor
    players start at zero. Reports repeat through the second world snapshot. The first unit
    update counts the map's hero pointers. After that the count includes reserved seats again.
    Returning to staging discards the decision and load times.
+
+**When this console cannot start.** The first frame after this console loads its own map
+starts a local timer. Each frame adds at most 250 ms of steady time. A stalled process can
+neither leave nor show a notice until its loop runs again. A reconnect keeps its own timeout
+and pauses this one. Only a single online human with a seat is timed. Split screen, local
+play, bots and spectators are outside this check. Campaign co-op has a separate session.
+
+The wait ends for good at the first simulation update with a released map and, for a late
+player, its first world snapshot. Death and respawn do not start another wait.
+
+- At 30 seconds since the local load, leave if kind 14, the running match clock or slot
+  zero's release time has confirmed the start. STARTED and slot state 7 alone prove nothing.
+  Older servers can keep everyone waiting about 120 seconds for the first data check.
+  A ready player who gets a late release still has the normal 10 seconds for replay and
+  550 ms for the camera.
+- A removal, a failed data check or the loss of the room before play ends the wait
+  immediately. Keep the settings through any load in progress and leave at the first
+  completed map frame. An error still in staging takes the staging room's exit.
+- At 150 seconds since the local load, leave even without a release.
+
+The console logs the reason once and leaves the party as on a normal quit. A live connection
+stays open. The server frees the seat and elects a host as for any other departure. Menu
+entry 9 runs the game's room cleanup and returns to the online main menu. The player sees
+the server's reason if there is one, otherwise the translated START GAME error
+"The match could not start on your side. Please try again."
 
 **Server requirements.** Forward kinds 13 and 14 on the room relay, restricting 14 to the elected
 host. A host still polling offers loaded successors and declines once two are ready at the

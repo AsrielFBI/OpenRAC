@@ -122,8 +122,9 @@ there is no network, and a match with no network runs as on the disc.
   joined, each client, the host. On the host 0x0015B498 then makes the settings object.
 - **After a match** the game leaves (0x0015B370) and joins again. The server's room stays, so the
   players do not part. What another console sends in between waits, and objects are asked for again.
-- **A lost link** sets the byte `online_session_state` + 0x1681 once the seat cannot be had back. The
-  game then ends the match with its own message. The settings stay readable until it leaves.
+- **A lost link** sets the byte `online_session_state` + 0x1681 once the seat cannot be had back. In
+  play, the game ends the match with its own message. Before play, the console leaves as described
+  below. The settings stay readable until it leaves.
 - **Callbacks of objects** look their object up with `net_object_get_data` and some leave the id out
   (0x0015F110, 0x0015F1D0, 0x0015F228), so the port gives them the object the callback is about.
 - **The host gives the settings up** when a match starts (0x0015F0D0). The port keeps them the host's
@@ -155,6 +156,30 @@ objects. Even without either message it waits at most 10 s on its own monotonic 
 loading. With a silent host or a broken link, consoles can start on different frames. The host's
 channel 5 message supplies the match clock when it arrives.
 
+### When this console cannot start
+
+On a single-player console in an online match, the local wait starts with the local player record
+or, if it is missing, the first completed level frame. Each network update counts at most 250 ms
+of monotonic time. A reconnect pauses the count while the server holds the seat.
+
+- After 30 s of that wait, leave if the host announced state 8, its start time has passed or the
+  match clock is running. Closing the room at countdown and a guest's own 10 s release do not
+  establish that the match has started.
+- Leave as soon as the room ends, the player loses the seat or the server rejects the game data.
+  During loading, wait for the first safe map update. A stopped loop cannot return to the menu
+  until it runs again.
+- Without a start, leave after 150 s. This allows older servers their full 120 s wait.
+
+Play mode with a local hero on the network and a started match clock ends the check for this map.
+Death, spectating and respawning cannot restart it. Split screens, bots, local matches and campaign
+co-op do not use it.
+
+The console logs the reason and sends the usual leave if it still has a seat, so the server can
+hand the room to another host. The game quits to level 0 before the session releases its settings.
+There are no results or automatic rematch. With a live connection the player returns to the online
+main menu. The error shows the server's reason when available. Otherwise it reads "The match
+could not start on your side. Please try again." No new packet is needed.
+
 ### A room member who loads late
 
 The disc calls `net_player_record_spawn` in the wait. During play the port also calls it for a
@@ -169,8 +194,9 @@ and damage, or pickup availability and respawn times out of date. Older builds h
 pass during play and can miss a late hero. A silent host cannot send current scores or settle
 the match until it returns or another host takes over.
 
-`rac4_mp_net` exercises the wait and deferred messages. `rac4_mp_match` checks the score columns.
-Both use in-memory rooms of 2, 10 and 24 players.
+`rac4_mp_net` exercises the wait, deferred messages, failed starts and joining again.
+`rac4_mp_match` checks the score columns. Both use in-memory rooms of 2, 10 and 24 players.
+`rac4_mp_front` checks the return to the online menu and the error notice.
 
 ## 8. What the server needs (OpenRAC/Server)
 

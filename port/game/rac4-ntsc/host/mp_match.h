@@ -30,7 +30,8 @@ enum mp_match_trouble {
     TROUBLE_REQUEST = 16, /* the server refused it: rac4_mp_match_reason */
     TROUBLE_NO_ANSWER,
     TROUBLE_KICKED,
-    TROUBLE_LINK
+    TROUBLE_LINK,
+    TROUBLE_START /* the local map never became playable */
 };
 
 /* What a player of this console wears and which team is wanted; -1: the game chooses. */
@@ -62,7 +63,7 @@ int rac4_mp_match_can_start(void);
 int rac4_mp_match_start(void);
 
 enum mp_match_phase rac4_mp_match_phase(void);
-/* The last trouble, once; and the server's reason for TROUBLE_REQUEST. */
+/* Returns the last trouble once, and the server's reason for a request or start failure. */
 int rac4_mp_match_trouble(void);
 int rac4_mp_match_reason(void);
 /* Seconds until the map, -1 with no start yet. */
@@ -72,10 +73,17 @@ int rac4_mp_match_played(int seen);
 
 /* Keeps the disc's spawn loop available to older guests while a player is missing. */
 void rac4_mp_match_before_update(void);
-/* Updates the room, the map's start and late players after each network update. */
-void rac4_mp_match_update(void);
-/* The client's events. */
+/* Updates the room and map after each network update, at monotonic time `now_ms`. */
+void rac4_mp_match_update_at(int64_t now_ms);
+
+/* Uses the same clock as the network client. */
+static inline void rac4_mp_match_update(void) {
+    rac4_mp_match_update_at(openrac_net_ms());
+}
+
+/* Records a refused seat or game for the next menu. */
 void rac4_mp_match_refused(int reason);
+/* Keeps a host's kick separate from a room that ended for everyone. */
 void rac4_mp_match_out(int kicked);
 
 #endif

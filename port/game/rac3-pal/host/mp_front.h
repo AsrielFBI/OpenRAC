@@ -34,6 +34,9 @@ void rac3_front_play_sounds(uint32_t sounds);
 /* Returns 1 while the front end is drawn in place of the lobby's screens. */
 int rac3_front_shown(void);
 
+/* Shows the failed start on the online menu once it can take input again. */
+void rac3_front_start_error(const char* text);
+
 /* Draws a frame of the front end, from the lobby's 2D pass. Returns 1 when it drew: the game's own
  * elements are not drawn then. */
 int rac3_front_draw(void);

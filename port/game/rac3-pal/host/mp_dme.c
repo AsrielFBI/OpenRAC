@@ -1094,6 +1094,12 @@ static int enqueue(int packet, reader r, int udp) {
 
 /* TCP fallback carries exactly the same movement body as an authenticated datagram. */
 int mp_net_enqueue(int packet, reader r) {
+    /* A removal cannot wait behind a map message that needs the missing player. The game
+     * still owns its objects until the end of the frame. */
+    if (packet == PACKET_PARTY && mp_net_party_removed(r)) {
+        return 1;
+    }
+
     return enqueue(packet, r, 0);
 }
 
@@ -1928,12 +1934,13 @@ static int advance_players(const net_event* held) {
     return 0;
 }
 
-/* Bound work per poll. Membership normally runs at the FIFO head, including a LEFT after
+/* Bounds work per poll. Membership normally runs at the FIFO head, including a LEFT after
  * a final kill. Wait for map-side effects that cannot run until the next simulation step. */
 static void dme_deliver(void) {
     unsigned budget = 256;
 
-    while (dme.joined && dme.first && budget--) {
+    /* An exit leaves the rest of the queue to the session teardown. */
+    while (dme.joined && !dme.start.failure && dme.first && budget--) {
         net_event* e = dme.first;
 
         if (e->party) {
@@ -2759,7 +2766,7 @@ static void timer1_feed(void) {
 
 void rac3_mp_dpad_update(void); /* mp_fixes.c */
 
-/* sceGsSyncV (the library's, game_lib.h): the port's tick, then timer 1's count of the time it took.
+/* Runs the port's tick and feeds timer 1 at sceGsSyncV (game_lib.h).
  *
  * Replaces the game's func_00139E08 (rac3-decomp, src/mp_core/gs/gs_put_draw_env.c). */
 int mp_func_00139E08(void) {
@@ -2775,6 +2782,7 @@ int mp_func_00139E08(void) {
     const int field = openrac_lib_sceGsSyncV(0);
 
     timer1_feed();
+    mp_late_check_start(mp_net_host_ms());
 
     return field;
 }
@@ -2790,6 +2798,11 @@ int mp_func_0014B118(void) {
 /* Shared with the two Medius updates that also poll DME. */
 int mp_net_dme_step(void) {
     vblank_count();
+
+    /* A failed load still needs its settings until the map finishes drawing the frame. */
+    if (dme.start.failure) {
+        return 0;
+    }
 
     /* func_0019A6F8 checks this even when the guest arrays hold more than the room. */
     if (dme.joined) {
@@ -2807,7 +2820,7 @@ int mp_net_dme_step(void) {
     dme.delivering = 0;
 
     /* The room's writes into the settings go out with this update's changes. */
-    if (dme.joined) {
+    if (dme.joined && !dme.start.failure) {
         mp_net_party_frame();
         rac3_room_frame();
         mp_net_obj_reconcile();

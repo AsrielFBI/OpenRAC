@@ -669,6 +669,7 @@ static void update_screens(gaddr mgr) {
     }
 }
 
+/* Updates the lobby screens and finishes a cancelled start still in staging. */
 void mp_func_L39_006862D0(gaddr mgr) {
     /* A match that starts closes the box over its staging room, as Triangle would, before the map
      * takes its place in memory. */
@@ -688,6 +689,16 @@ void mp_func_L39_006862D0(gaddr mgr) {
     /* Local Play's staging room waits for a second player to press a button of their own. */
     if (rac3_mp_ui_screen(&screen) == SCREEN_LOCAL_STAGING) {
         rac3_local_players_want(2);
+    }
+
+    /* An error can reach staging before it hands control to the loader. Leave through the same
+     * screen as the player's Back command (seen in game code: mp_staging_leave). */
+    if (dme.start.failure && rac3_mp_ui_screen(&screen) == SCREEN_STAGING
+        && GREF(int32_t, mgr + MGR_POPUP) < 0
+        && GREF(int32_t, mgr + MGR_REQUESTS) == MGR_NO_REQUEST) {
+        mp_late_leave();
+        mp_func_L39_006C3778(screen, 1, 0, -1);
+        return;
     }
 
     update_screens(mgr);

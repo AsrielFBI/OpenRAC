@@ -478,6 +478,7 @@ static void test_hits_closed(void) {
 
 static struct {
     int level, started, left, connects;
+    int quits; /* Calls to the game's quit callback during a map. */
 } session;
 
 int func_0015D818(void) {
@@ -498,9 +499,10 @@ int func_0015AA58(void) {
 }
 
 /* Leaving the game's session releases its objects through DME. */
+/* Leaves through DME so the next map must join a fresh session. */
 void func_0015B370(void) {
     session.left++;
-    mp_objects_leave(mp_net_objects());
+    CHECK(func_01E9E838(MP_CONNECTION) == 0);
     GREF(int32_t, PHASE) = 5;
     GREF(gaddr, NET_SETTINGS) = 0;
 }
@@ -513,9 +515,19 @@ void func_001608D0(int mode) {
     GREF(uint8_t, 0x001737E8u) = (uint8_t)mode;
 }
 
+/* Records a level request without loading another program. */
 void func_0045CA60(int level, int warp, int mission) {
     CHECK(warp == 0 && mission == -1);
     session.level = level;
+}
+
+/* Checks that the map still owns its settings when the quit callback restores the controls. */
+void func_004B7A68(int accepted) {
+    CHECK(accepted && in_level && GREF(gaddr, NET_SETTINGS));
+    CHECK(!GREF(int32_t, CHANGE_PENDING));
+    session.quits++;
+    session.level = 0;
+    GREF(int32_t, CHANGE_PENDING) = 1;
 }
 
 void func_L00_00707A98(void) {}
@@ -1517,14 +1529,20 @@ static void test_wide_change(void) {
 enum {
     kSecondMs = 1000,
     kWaitMs = 10 * kSecondMs,
+    kStepMs = 250,
+    kGraceMs = 30 * kSecondMs,
+    kOldWaitMs = 120 * kSecondMs,
+    kLimitMs = 150 * kSecondMs,
     kPair = 2,
     kFirstMap = 41
 };
 
 /* Fields of the session, player record, hero and match (seen in game code: net_create_player,
- * hero_net_spawn_remote, net_player_record_spawn and match_update). */
+ * hero_net_spawn_remote, net_player_record_spawn, match_update and level_main_loop). */
 enum {
     kHostByte = NET_STATE + 0x250,
+    kLocalMatch = NET_STATE + 0x25C,
+    kBotCount = 0x0021DDA8,
     kRecordObject = 4,
     kRecordLocal = 8,
     kRecordPresent = 0xA,
@@ -1532,7 +1550,9 @@ enum {
     kRecordHeader = 0x10,
     kLoadedMs = 0x1C,
     kHeroLink = 0x2F28,
-    kMatchStart = MATCH_STATE + 4
+    kMatchStart = MATCH_STATE + 4,
+    kMatchPhase = MATCH_STATE + 8,
+    kFrames = 0x0022218C
 };
 
 /* Five seconds before the room clock wraps. */
@@ -1589,9 +1609,8 @@ void func_00540B40(int client) {
     }
 }
 
-/* Loads a room through the normal countdown. The first guest can take over from slot zero. */
-static struct mp_client* begin_wait(int players, int locals) {
-    struct mp_client* c = guest_enter();
+/* Loads an entered room through the normal countdown. */
+static void load_map(struct mp_client* c, int players, int locals) {
     c->locals = locals;
     c->room.capacity = players;
 
@@ -1637,23 +1656,312 @@ static struct mp_client* begin_wait(int players, int locals) {
     GREF(int32_t, GAME_MODE) = MODE_ASSEMBLE;
     /* match_state_init leaves the clock unset until play (seen in game code). */
     GREF(int32_t, kMatchStart) = -1;
+    GREF(int32_t, kMatchPhase) = 0;
+    GREF(int32_t, kFrames) = 0;
+    session.quits = 0;
     game.broadcasts = 0;
     game.snapshots = 0;
     GREF(uint32_t, NET_TIME) = kFirstMs;
     rac4_mp_match_update();
     CHECK(GREF(int32_t, SETUP + SETTINGS_START) == -1);
+}
 
-    return c;
+/* Opens a new link for the first guest, who can take over from slot zero. */
+static struct mp_client* begin_wait(int players, int locals) {
+    struct mp_client* client = guest_enter();
+
+    load_map(client, players, locals);
+
+    return client;
 }
 
 /* Releases the simulated session before the next map. */
 static void end_wait(void) {
     in_level = 0;
+    GREF(int32_t, CHANGE_PENDING) = 0;
     GREF(int32_t, CURRENT_LEVEL) = 0;
     GREF(int32_t, GAME_MODE) = MODE_PLAY;
     rac4_mp_match_leave();
     rac4_mp_close();
     mp_wide_open(0);
+}
+
+/* Runs the local loop at the slowest rate that counts every millisecond. */
+static void run_loop(int64_t from_ms, int duration_ms) {
+    rac4_mp_match_update_at(from_ms);
+
+    /* Include the last partial step so a test can stop one millisecond before a limit. */
+    for (int elapsed = kStepMs; elapsed < duration_ms; elapsed += kStepMs) {
+        rac4_mp_match_update_at(from_ms + elapsed);
+    }
+
+    rac4_mp_match_update_at(from_ms + duration_ms);
+}
+
+/* Finishes the map shutdown and checks the one-shot trouble in place of results or a rematch. */
+static void check_return(struct mp_client* client, int trouble) {
+    const int left = session.left;
+
+    CHECK(session.level == 0 && !client->room.in && client->phase == MP_READY);
+    CHECK(rac4_mp_client() == client && !client->first);
+    in_level = 0;
+    GREF(int32_t, CURRENT_LEVEL) = 0;
+    GREF(int32_t, CHANGE_PENDING) = 0;
+    CHECK(!rac4_mp_match_played(0));
+    rac4_mp_match_update();
+    CHECK(session.left == left + 1 && !GREF(gaddr, NET_SETTINGS) && !mp_dme_joined());
+    CHECK(rac4_mp_match_phase() == MATCH_NONE && !rac4_mp_match_played(0));
+    CHECK(rac4_mp_match_trouble() == trouble && rac4_mp_match_trouble() == TROUBLE_NONE);
+}
+
+/* Checks that a stall counts for one step and an elected host leaves without a settings release. */
+static void test_stalled_start(void) {
+    struct mp_client* client = begin_wait(MP_ROOM_MAX, 1);
+    const int64_t wake = kLimitMs + kLimitMs;
+
+    put_hero(load_player(1, kFirstMs));
+    GREF(uint8_t, SETUP + SETTINGS_STATES) = SLOT_LOADED;
+    rac4_mp_match_update_at(0);
+    GREF(uint32_t, NET_TIME) += wake;
+    run_loop(wake, kGraceMs - kStepMs - 1);
+    CHECK(!session.quits && client->room.in);
+
+    /* A change of host cannot reset the wait. Only the leave packet should reach the server. */
+    client->room.host = client->session;
+    GREF(uint8_t, kHostByte) = 1;
+    client->out_len = 0;
+    const int before = notes;
+
+    rac4_mp_match_update_at(wake + kGraceMs - kStepMs);
+    rac4_mp_match_update();
+    CHECK(session.quits == 1 && strstr(note, "match running"));
+    CHECK(GREF(gaddr, NET_SETTINGS) == SETUP);
+    check_return(client, TROUBLE_START);
+    CHECK(notes == before + 1);
+    reader sent = {client->out, client->out_len};
+
+    /* The frame holds two bytes, the party packet and its opcode. */
+    CHECK(openrac_net_read_i32(&sent) == 2);
+    CHECK(openrac_net_read_u8(&sent) == PACKET_PARTY);
+    CHECK(openrac_net_read_u8(&sent) == PARTY_LEAVE && !sent.n);
+    end_wait();
+}
+
+/* Checks that an elapsed host deadline with state 7 counts across a room clock wrap. */
+static void test_start_deadline(void) {
+    struct mp_client* client = begin_wait(kPair, 1);
+
+    load_player(1, kFirstMs);
+    GREF(uint32_t, SETUP + SETTINGS_START) = kFirstMs + kWaitMs;
+    GREF(uint32_t, NET_TIME) = kFirstMs + kWaitMs;
+    run_loop(0, kGraceMs - 1);
+    CHECK(client->room.in && !session.quits);
+    rac4_mp_match_update_at(kGraceMs);
+    CHECK(session.quits == 1);
+    check_return(client, TROUBLE_START);
+    end_wait();
+}
+
+/* Checks that entering play on the last update still wins over the timer. */
+static void test_start_on_limit(void) {
+    struct mp_client* client = begin_wait(kPair, 1);
+
+    put_hero(load_player(1, kFirstMs));
+    GREF(uint8_t, SETUP + SETTINGS_STATES) = SLOT_LOADED;
+    run_loop(0, kGraceMs - 1);
+    GREF(int32_t, GAME_MODE) = MODE_PLAY;
+    run_loop(kGraceMs, kLimitMs);
+    CHECK(client->room.in && !session.quits);
+    end_wait();
+}
+
+/* Checks that play mode with a running clock but no local hero still has a deadline. */
+static void test_missing_hero(void) {
+    struct mp_client* client = begin_wait(kPair, 1);
+
+    GREF(int32_t, kFrames) = 1;
+    GREF(int32_t, GAME_MODE) = MODE_PLAY;
+    GREF(uint32_t, kMatchStart) = kFirstMs;
+    GREF(int32_t, kMatchPhase) = 1;
+    run_loop(0, kGraceMs - 1);
+    CHECK(client->room.in && !session.quits);
+    rac4_mp_match_update_at(kGraceMs);
+    CHECK(session.quits == 1);
+    check_return(client, TROUBLE_START);
+    end_wait();
+}
+
+/* Checks that a local release alone leaves room for an older server's full wait. */
+static void test_old_server_wait(void) {
+    struct mp_client* client = begin_wait(kPair, 1);
+
+    put_hero(load_player(1, kFirstMs));
+    client->room.started = 1;
+    run_loop(0, kOldWaitMs);
+    CHECK(GREF(uint8_t, SETUP + SETTINGS_STATES) == SLOT_LOADED);
+    CHECK(client->room.in && !session.quits);
+    GREF(int32_t, GAME_MODE) = MODE_PLAY;
+    run_loop(kOldWaitMs, kSecondMs);
+
+    /* Once playing, a death or spectating can leave this slot without a hero indefinitely. */
+    GREF(gaddr, mp_wide_at(WIDE_HERO_LIST, 1)) = 0;
+    run_loop(kOldWaitMs + kSecondMs, kLimitMs);
+    CHECK(client->room.in && !session.quits);
+    end_wait();
+}
+
+/* Checks the last resort even if no player record appeared and the server never sent a start. */
+static void test_no_start(void) {
+    struct mp_client* client = begin_wait(kPair, 1);
+
+    /* Network service during the load cannot spend the player's time. */
+    run_loop(0, kLimitMs);
+    CHECK(client->room.in && !session.quits);
+    GREF(int32_t, kFrames) = 1;
+    run_loop(kLimitMs, kLimitMs - 1);
+    CHECK(client->room.in && !session.quits);
+    rac4_mp_match_update_at(kLimitMs + kLimitMs);
+    CHECK(session.quits == 1 && strstr(note, "no start"));
+    check_return(client, TROUBLE_START);
+    end_wait();
+}
+
+/* Checks that removal during loading waits for the first safe update and keeps the kick reason. */
+static void test_removed_loading(void) {
+    struct mp_client* client = begin_wait(kPair, 1);
+    const uint8_t kicked[] = {PARTY_KICKED};
+
+    GREF(int32_t, GAME_MODE) = MODE_LOADING;
+    on_frame(client, PACKET_PARTY, (reader){kicked, sizeof kicked});
+    rac4_mp_match_update();
+    CHECK(!client->room.in && !session.quits && session.level == kFirstMap);
+    CHECK(rac4_mp_match_trouble() == TROUBLE_NONE);
+    GREF(int32_t, GAME_MODE) = MODE_ASSEMBLE;
+    rac4_mp_match_update();
+    CHECK(!session.quits);
+    load_player(1, kFirstMs);
+    rac4_mp_match_update();
+    CHECK(session.quits == 1 && strstr(note, "kicked"));
+    check_return(client, TROUBLE_KICKED);
+    end_wait();
+}
+
+/* Checks immediate exit on room loss and a fresh join over the same connection. */
+static void test_retry_start(void) {
+    const struct mp_match_player player = {0};
+    struct mp_client* client = begin_wait(kPair, 1);
+    const uint8_t ended[] = {PARTY_END};
+
+    put_hero(load_player(1, kFirstMs));
+    on_frame(client, PACKET_PARTY, (reader){ended, sizeof ended});
+    rac4_mp_match_update();
+    CHECK(session.quits == 1 && strstr(note, "room ended"));
+    check_return(client, TROUBLE_START);
+    CHECK(rac4_mp_match_join("ABCD", &player));
+    enter(client, 0);
+    load_map(client, kPair, 1);
+    put_hero(load_player(1, kFirstMs));
+    GREF(uint8_t, SETUP + SETTINGS_STATES) = SLOT_LOADED;
+    rac4_mp_match_update_at(0);
+    GREF(int32_t, GAME_MODE) = MODE_PLAY;
+    run_loop(1, kLimitMs);
+    CHECK(client->room.in && !session.quits && mp_dme_joined());
+    CHECK(rac4_mp_match_phase() == MATCH_PLAYING && GREF(uint32_t, kMatchStart) == kFirstMs);
+    CHECK(rac4_mp_match_trouble() == TROUBLE_NONE);
+    end_wait();
+}
+
+/* Checks that an integrity refusal ends the wait and keeps the server's reason. */
+static void test_integrity_refusal(void) {
+    struct mp_client* client = begin_wait(kPair, 1);
+    const uint8_t refused[] = {ERROR_GAME_DATA};
+
+    load_player(1, kFirstMs);
+    on_frame(client, PACKET_ERROR, (reader){refused, sizeof refused});
+    rac4_mp_match_update();
+    CHECK(session.quits == 1);
+    check_return(client, TROUBLE_START);
+    CHECK(rac4_mp_match_reason() == ERROR_GAME_DATA);
+    end_wait();
+}
+
+/* Checks that a missing room ends a loaded map even when the refusal code is zero. */
+static void test_room_gone(void) {
+    struct mp_client* client = begin_wait(kPair, 1);
+    const uint8_t refused[] = {ERROR_PARTY_NOT_FOUND};
+
+    load_player(1, kFirstMs);
+    GREF(int32_t, CHANGE_PENDING) = 1;
+    on_frame(client, PACKET_ERROR, (reader){refused, sizeof refused});
+    rac4_mp_match_update();
+    CHECK(!session.quits && client->room.in);
+    GREF(int32_t, CHANGE_PENDING) = 0;
+    rac4_mp_match_update();
+    CHECK(session.quits == 1 && strstr(note, "server refused"));
+    check_return(client, TROUBLE_START);
+    end_wait();
+}
+
+/* Checks that losing the settings still requests level zero without reading a missing slot. */
+static void test_no_settings(void) {
+    struct mp_client* client = begin_wait(kPair, 1);
+    const uint8_t ended[] = {PARTY_END};
+
+    GREF(gaddr, NET_SETTINGS) = 0;
+    GREF(int32_t, kFrames) = 1;
+    on_frame(client, PACKET_PARTY, (reader){ended, sizeof ended});
+    rac4_mp_match_update();
+    CHECK(!session.quits && session.level == 0);
+    check_return(client, TROUBLE_START);
+    end_wait();
+}
+
+/* Checks that a reconnect pauses recovery while the server holds the seat. */
+static void test_start_reconnect(void) {
+    struct mp_client* client = begin_wait(kPair, 1);
+
+    put_hero(load_player(1, kFirstMs));
+    GREF(uint32_t, SETUP + SETTINGS_START) = kFirstMs;
+    client->resume.until = kLimitMs;
+    run_loop(0, kLimitMs);
+    CHECK(client->room.in && !session.quits);
+    client->resume.until = 0;
+    rac4_mp_match_update_at(kLimitMs + 1);
+    CHECK(client->room.in && !session.quits);
+    end_wait();
+}
+
+/* Checks that a split screen never loses its seat to the local timer. */
+static void test_start_split(void) {
+    struct mp_client* client = begin_wait(MP_DISC_SLOTS, MP_LOCAL_MAX);
+
+    GREF(int32_t, kFrames) = 1;
+    run_loop(0, kLimitMs);
+    CHECK(client->room.in && !session.quits);
+    end_wait();
+}
+
+/* Checks that the timer belongs only to an online match between players. */
+static void test_start_other_modes(void) {
+    struct mp_client* client = begin_wait(kPair, 1);
+    const gaddr bots = openrac_guest_static(sizeof(int32_t));
+
+    GREF(int32_t, kFrames) = 1;
+    GREF(int32_t, NET_ALONE) = 1;
+    run_loop(0, kLimitMs);
+    GREF(int32_t, NET_ALONE) = 0;
+    GREF(int32_t, kLocalMatch) = 1;
+    run_loop(0, kLimitMs);
+    GREF(int32_t, kLocalMatch) = 0;
+    client->room.campaign = 1;
+    run_loop(0, kLimitMs);
+    client->room.campaign = 0;
+    GREF(gaddr, kBotCount) = bots;
+    GREF(int32_t, bots) = 1;
+    run_loop(0, kLimitMs);
+    GREF(gaddr, kBotCount) = 0;
+    CHECK(client->room.in && !session.quits);
+    end_wait();
 }
 
 /* Checks that a silent host in slot zero cannot block a guest or undo the start during the fade. */
@@ -2712,6 +3020,20 @@ int main(void) {
     test_slow_host();
     test_announced_start();
     test_late_players();
+    test_stalled_start();
+    test_start_deadline();
+    test_start_on_limit();
+    test_missing_hero();
+    test_old_server_wait();
+    test_no_start();
+    test_removed_loading();
+    test_retry_start();
+    test_integrity_refusal();
+    test_room_gone();
+    test_no_settings();
+    test_start_reconnect();
+    test_start_split();
+    test_start_other_modes();
     test_load_report();
     test_live_packet();
     free(openrac_guest_base);
