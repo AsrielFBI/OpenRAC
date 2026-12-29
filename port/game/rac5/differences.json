@@ -26,8 +26,8 @@
       "name": "Frames between ticks",
       "discs": ["ntsc", "pal"],
       "original": "The game draws every second vertical blank: 30 pictures a second, 25 on the PAL disc.",
-      "port": "The port shows as many pictures as the screen does: between two of the game's own, the cameras and the meshes move on. The game itself runs at the console's rate.",
-      "refs": ["port/game/rac5-ntsc/host/mesh_motion.cpp", "port/game/common/frontend/pacing.h"]
+      "port": "The port shows as many pictures as the screen does: between two of the game's own, the cameras, the meshes, the particles and the shadows move on. The game itself runs at the console's rate.",
+      "refs": ["port/game/rac5-ntsc/host/mesh_motion.cpp", "port/game/rac5-ntsc/host/particle_motion.cpp", "port/game/rac5-ntsc/host/shadow_motion.cpp", "port/game/common/frontend/pacing.h"]
     },
     {
       "id": "match-over-a-network",

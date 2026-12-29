@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <cstring>
 
 using openrac::assets::f32;
@@ -51,6 +52,10 @@ void make_room(Strip& strip, std::size_t count) {
     strip.divisors.resize(all);
     strip.previous.resize(all * 3);
     strip.colours.resize(all);
+
+    if (!strip.slid.empty()) {
+        strip.slid.resize(all * 3);
+    }
 }
 
 // Returns the last vertex of `strip`, which has one.
@@ -68,6 +73,12 @@ Vertex last_vertex(const Strip& strip) {
     return vertex;
 }
 
+// How many times the last of `count` vertices is there again before the next strip: an even number
+// comes before that one's first, so that every triangle keeps its side.
+std::size_t ends_after(std::size_t count) {
+    return count % 2 + 1;
+}
+
 // Makes `vertex` number `n` of `strip`, which has room for it.
 void set_vertex(Strip& strip, std::size_t n, const Vertex& vertex) {
     const auto& previous = vertex.followed ? vertex.previous : vertex.position;
@@ -78,6 +89,12 @@ void set_vertex(Strip& strip, std::size_t n, const Vertex& vertex) {
     strip.divisors[n] = vertex.divisor;
     strip.moved = strip.moved || previous != vertex.position;
     strip.colours[n] = vertex.colour;
+
+    // The image is where it was, until set_slid says more.
+    if (!strip.slid.empty()) {
+        std::copy_n(vertex.coordinates.begin(), 2, &strip.slid[n * 3]);
+        strip.slid[n * 3 + 2] = vertex.divisor;
+    }
 }
 
 }  // namespace
@@ -134,6 +151,7 @@ void clear_strip(Strip& strip) {
     strip.colours.clear();
     strip.previous.clear();
     strip.moved = false;
+    strip.slid.clear();
 }
 
 bool takes(const Strip& strip, const Look& look, std::size_t count) {
@@ -153,8 +171,7 @@ void append_strip(Strip& strip, const std::vector<Vertex>& vertices) {
         make_room(strip, vertices.size());
     } else {
         const Vertex end = last_vertex(strip);
-        // An even number before the first, so that every triangle keeps its side.
-        const std::size_t ends = there % 2 + 1;
+        const std::size_t ends = ends_after(there);
 
         make_room(strip, ends + 1 + vertices.size());
 
@@ -171,6 +188,48 @@ void append_strip(Strip& strip, const std::vector<Vertex>& vertices) {
     for (std::size_t n = 0; n < vertices.size(); n++) {
         set_vertex(strip, first + n, vertices[n]);
     }
+}
+
+void set_previous(Strip& strip, std::size_t first, std::span<const f32> previous) {
+    const std::size_t end = first + previous.size() / 3;
+
+    const auto put = [&strip](std::size_t vertex, std::span<const f32> place) {
+        std::ranges::copy(place, &strip.previous[vertex * 3]);
+    };
+
+    if (previous.empty()) {
+        return;
+    }
+
+    strip.moved = true;
+    put(first, previous);
+
+    // The first is there once more, before itself.
+    if (first > 0) {
+        put(first - 1, previous.first(3));
+    }
+
+    // The last is repeated where another strip comes after it.
+    if (end < strip.colours.size()) {
+        for (std::size_t n = 0; n < ends_after(end); n++) {
+            put(end + n, previous.last(3));
+        }
+    }
+}
+
+void set_slid(Strip& strip, std::size_t first, std::span<const f32> slid) {
+    // The first that says so: the image stays on all before it.
+    if (strip.slid.empty()) {
+        for (std::size_t n = 0; n < strip.colours.size(); n++) {
+            strip.slid.insert(
+                strip.slid.end(),
+                {strip.coordinates[n * 2], strip.coordinates[n * 2 + 1], strip.divisors[n]}
+            );
+        }
+    }
+
+    // What joins them to the others has no area, wherever the image is.
+    std::ranges::copy(slid, strip.slid.begin() + static_cast<std::ptrdiff_t>(first * 3));
 }
 
 u32 packed(const Vector4& colour) {
@@ -200,6 +259,7 @@ void hand_over(const Strip& strip, u32 flags) {
     out.image = strip.look.image;
     out.q = strip.divisors.data();
     out.previous = strip.moved ? strip.previous.data() : nullptr;
+    out.previous_st = strip.slid.empty() ? nullptr : strip.slid.data();
     out.flags =
         flags | OPENRAC_STRIP_ALPHA_TEST | (strip.look.projected ? OPENRAC_STRIP_PROJECTED : 0u);
     out.fog_colour = strip.look.fog_colour;

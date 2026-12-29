@@ -219,6 +219,10 @@ static void draw_batch(
         while (left > 0) {
             const int piece = left < PIECE ? left : PIECE;
 
+            rac5_draw.batch = batch;
+            rac5_draw.batch_state = state;
+            rac5_draw.batch_first = first;
+
             if (colour != NULL) {
                 rac5_draw_particles(vertices + first, piece, shape, colour, how);
             } else {
@@ -233,6 +237,8 @@ static void draw_batch(
          * further. */
         first += kind >= 8 ? count : 2;
     }
+
+    rac5_draw.batch = 0;
 }
 
 /* The batches from `first` up to `last`. Those of modes 0 to 2 are in the screen's coordinates:
@@ -454,10 +460,14 @@ static void draw_sprites(gaddr points, float view[4][4], const float colour[4]) 
             corners[c].position[3] = 1.0f;
         }
 
+        rac5_draw.particle_data = points;
+        rac5_draw.particle_part = (uint32_t)order[i].number;
         rac5_draw_particles(
             corners, 3, RAC5_TRIANGLES, colour, RAC5_SMOOTH | RAC5_TEXTURED | RAC5_BLENDED
         );
     }
+
+    rac5_draw.particle_data = 0;
 }
 
 /* The groups of sprites that belong to view `which`, the farthest first. */

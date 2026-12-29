@@ -12,6 +12,7 @@
 #include <cstring>
 #include <exception>
 #include <iterator>
+#include <span>
 #include <unordered_map>
 #include <vector>
 
@@ -25,7 +26,9 @@
 #include "mesh_state.h"
 #include "openrac/frame.h"
 #include "openrac/game_host.h"
+#include "particle_batches.h"
 #include "repeats.h"
+#include "shadow_motion.h"
 #include "shot.h"
 #include "strips.h"
 
@@ -93,6 +96,8 @@ struct Frames {
     std::vector<Strip> last;          // the last frame's strips, for their memory
     std::size_t reused = 0;           // how many of them are in use again
     openrac::game::rac5::MeshMotion motion;
+    openrac::game::rac5::ParticleBatches particles;
+    openrac::game::rac5::ShadowMotion shadows;
     openrac::game::rac5::ShotWatch shots;
     bool new_shot = true;     // the last frame's camera cut to another shot
     std::vector<f32> places;  // of the packet that is drawn now
@@ -179,10 +184,11 @@ const Block& mesh_at(MeshKind kind, gaddr data, u32 bytes) {
 bool worth_keeping(const Strip& strip) {
     constexpr std::size_t kSpare = 4;
     const std::size_t used = strip.positions.size() + strip.coordinates.size()
-                             + strip.divisors.size() + strip.colours.size() + strip.previous.size();
+                             + strip.divisors.size() + strip.colours.size() + strip.previous.size()
+                             + strip.slid.size();
     const std::size_t room = strip.positions.capacity() + strip.coordinates.capacity()
                              + strip.divisors.capacity() + strip.colours.capacity()
-                             + strip.previous.capacity();
+                             + strip.previous.capacity() + strip.slid.capacity();
 
     return room <= used * kSpare;
 }
@@ -205,8 +211,8 @@ Strip new_strip(const Look& look) {
 
 // Puts `vertices`, a strip in the world, where `draw` has it seen: into the view that is drawn
 // now, or over the world when that has another camera (place_now), or when it shows the picture
-// itself.
-void put(const rac5_draw_state& draw, const Look& look, const std::vector<Vertex>& vertices) {
+// itself. Returns whether they are in the world.
+bool put(const rac5_draw_state& draw, const Look& look, const std::vector<Vertex>& vertices) {
     Frames& all = frames();
     const bool of_frame = look.image.pixels == RAC5_FRAME_COPY;
 
@@ -225,7 +231,7 @@ void put(const rac5_draw_state& draw, const Look& look, const std::vector<Vertex
         }
 
         all.over.add_seen(draw, shown, vertices, whole);
-        return;
+        return false;
     }
 
     std::vector<Strip>& strips = all.views[all.view].strips;
@@ -235,6 +241,8 @@ void put(const rac5_draw_state& draw, const Look& look, const std::vector<Vertex
     }
 
     append_strip(strips.back(), vertices);
+
+    return true;
 }
 
 // The part of the screen that the matrix to the chip's pixels fills: its middle and half its size.
@@ -362,6 +370,58 @@ void follow(
     }
 }
 
+// Says where the shadow that `draw` casts on `vertices`, the last that were put into the world, was on
+// them in the last picture.
+void follow_shadow(const rac5_draw_state& draw, std::span<const Vertex> vertices) {
+    Frames& all = frames();
+
+    if (draw.projected == 0) {
+        return;
+    }
+
+    const auto cast = all.shadows.follow(
+        draw.image.pixels,
+        u64{draw.drawn} << 32 | static_cast<u64>(all.view),
+        matrix_of(draw.texture),
+        matrix_of(draw.world)
+    );
+
+    if (!cast) {
+        return;
+    }
+
+    bool moved = false;
+
+    all.places.clear();
+
+    for (const Vertex& vertex : vertices) {
+        const std::array<f32, 3>& before = vertex.followed ? vertex.previous : vertex.position;
+        const std::array<f32, 3> now{vertex.coordinates[0], vertex.coordinates[1], vertex.divisor};
+
+        // As far from its place now as the shadow and the vertex came since. What lifts the ground a
+        // little under a shadow is the same in both.
+        for (std::size_t r = 0; r < now.size(); r++) {
+            f32 step = cast->now[3][r] - cast->before[3][r];
+
+            for (std::size_t c = 0; c < before.size(); c++) {
+                step += cast->now[c][r] * vertex.position[c] - cast->before[c][r] * before[c];
+            }
+
+            moved = moved || step != 0.0f;
+            all.places.push_back(now[r] - step);
+        }
+
+        // Behind the light, as assets/geometry/rac5_shading.cpp has it.
+        all.places.back() = std::max(all.places.back(), 0.0f);
+    }
+
+    if (moved) {
+        Strip& strip = all.views[all.view].strips.back();
+
+        set_slid(strip, strip.colours.size() - vertices.size(), all.places);
+    }
+}
+
 // A number for all that light_mesh makes of `block` drawn with `draw` as a mesh of `kind`: the fields
 // that shading_of takes.
 u64 lighting_of(const rac5_draw_state& draw, MeshKind kind, gaddr data, const Block& block) {
@@ -470,7 +530,10 @@ void draw_packets(const rac5_draw_state& draw, MeshKind kind, gaddr data, const 
         const Look look = look_of(draw, packet.textured, packet.blended, packet.fogged, even_fog);
 
         if (!moves) {
-            put(draw, look, lit[number]);
+            if (put(draw, look, lit[number])) {
+                follow_shadow(draw, lit[number]);
+            }
+
             continue;
         }
 
@@ -482,7 +545,10 @@ void draw_packets(const rac5_draw_state& draw, MeshKind kind, gaddr data, const 
 
         all.moving = lit[number];
         follow(all.moving, data, number, origin);
-        put(draw, look, all.moving);
+
+        if (put(draw, look, all.moving)) {
+            follow_shadow(draw, all.moving);
+        }
     }
 }
 
@@ -579,6 +645,40 @@ void hand_over(const View& view, int player) {
     if (player >= 0) {
         openrac_frame_view_end();
     }
+}
+
+// Notes that `vertices`, of the batch that `draw` says, are the last ones that were put into the
+// world.
+void note_batch(const rac5_draw_state& draw, std::span<const Vertex> vertices) {
+    Frames& all = frames();
+    const std::vector<Strip>& strips = all.views[all.view].strips;
+
+    all.particles.add(
+        {.batch = draw.batch,
+         .effect = draw.batch_state,
+         .corners = static_cast<std::size_t>(draw.batch_corners),
+         .first = static_cast<std::size_t>(draw.batch_first),
+         .view = all.view,
+         .strip = strips.size() - 1,
+         .place = strips.back().colours.size() - vertices.size()},
+        vertices
+    );
+}
+
+// Has the particles of the frame move from where they were in the last one.
+void move_particles() {
+    Frames& all = frames();
+    std::vector<openrac::game::rac5::ParticleView> seen;
+
+    for (View& view : all.views) {
+        seen.push_back(
+            {&view.strips,
+             openrac::game::rac5::eye_of(view.camera.view).place,
+             2.0f / (RAC5_SCREEN_HEIGHT * std::abs(view.camera.projection[1][1]))}
+        );
+    }
+
+    all.particles.move(seen);
 }
 
 // Whether something of the frame's world was drawn.
@@ -689,9 +789,16 @@ void rac5_draw_particles(
         false
     );
 
+    if (rac5_draw.particle_data != 0) {
+        follow(placed, rac5_draw.particle_data, rac5_draw.particle_part, placed.front().position);
+    }
+
     // A smooth strip goes as it is.
     if (shape == RAC5_STRIP && smooth) {
-        put(rac5_draw, look, placed);
+        if (put(rac5_draw, look, placed) && rac5_draw.batch != 0) {
+            note_batch(rac5_draw, placed);
+        }
+
         return;
     }
 
@@ -712,7 +819,7 @@ void rac5_draw_particles(
             triangle[0].colour = triangle[1].colour = triangle[2].colour;
         }
 
-        put(rac5_draw, look, triangle);
+        (void)put(rac5_draw, look, triangle);
     }
 }
 
@@ -778,6 +885,7 @@ void rac5_draw_glow(int whole) {
 void rac5_draw_frame_done(void) {
     Frames& all = frames();
 
+    move_particles();
     std::erase_if(all.views, [](const View& view) { return view.strips.empty(); });
     keep_own_view(all.views);
     all.has_shown = !all.views.empty();
@@ -814,6 +922,8 @@ void rac5_draw_frame_done(void) {
 
     rac5_shadow_frame_done();
     all.motion.begin_picture();
+    all.particles.begin_picture();
+    all.shadows.begin_picture();
     all.lit.end_picture();
 
     // The next world's camera moves from nothing.
@@ -844,6 +954,8 @@ void rac5_draw_frame_dropped(void) {
 
     all.views.clear();
     all.motion.begin_again();
+    all.particles.begin_again();
+    all.shadows.begin_again();
     all.glow = Glow::None;
 }
 
@@ -852,6 +964,8 @@ void rac5_draw_forget_meshes(void) {
     frames().last.clear();
     frames().blocks.clear();
     frames().motion.forget();
+    frames().particles.forget();
+    frames().shadows.forget();
     frames().lit.clear();
 }
 

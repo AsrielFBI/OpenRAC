@@ -102,6 +102,17 @@ typedef struct rac5_draw_state {
     gaddr copied; /* the picture that has a copy of the frame, else 0 */
 
     int sending_data; /* what the list takes now is a texture or a program, not a mesh */
+
+    /* What the next particles are known again by in the next picture, so that they move from one to
+     * the other: where their data is and which part of it they are... */
+    gaddr particle_data; /* 0: they stay where they are until then */
+    uint32_t particle_part;
+    /* ...or, for those of a batch, the batch's record, its state, how many vertices each particle
+     * has (0: not known here), and which vertex of the batch comes next. */
+    gaddr batch; /* 0: they are of none */
+    uint32_t batch_state;
+    int batch_corners;
+    int batch_first;
 } rac5_draw_state;
 
 /* The state, as the game has set it so far. */

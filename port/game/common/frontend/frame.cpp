@@ -780,6 +780,8 @@ void keep_packets(TickPackets& packets, bool under_menu) {
     // Only the picture right before is where the strips' motion starts.
     k.strip_previous =
         k.has_prev_state ? std::move(packets.strip_previous) : std::vector<renderer::Vec3>{};
+    k.picture_slides = k.has_prev_state ? std::move(packets.picture_slides)
+                                        : std::vector<renderer::PictureSlide>{};
     k.haze.insert(k.haze.end(), packets.haze.begin(), packets.haze.end());
     k.before_world = bytes_before_world(packets.before_world, under_menu);
     k.splices_before_world =

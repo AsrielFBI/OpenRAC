@@ -415,6 +415,7 @@ void FrameRecording::clear() {
     strips.clear();
     strip_vertices.clear();
     strip_previous.clear();
+    picture_slides.clear();
     water_motions.clear();
     screen_effects.clear();
     views.clear();

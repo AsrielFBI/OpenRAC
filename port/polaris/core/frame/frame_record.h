@@ -144,6 +144,13 @@ struct StripRecord {
     std::shared_ptr<const CameraStrips> follow;
 };
 
+// Where the picture that is projected on a strip was in the game's last picture.
+struct PictureSlide {
+    std::uint32_t first = 0;   // The strip's first vertex, as StripRecord::first.
+    std::uint32_t view = 0;    // The strip's view of a split screen, as EffectStrip::view.
+    std::vector<Vec3> before;  // S, T and Q of each of its vertices then.
+};
+
 // How a water surface's textures move (openrac_frame_water_motion): the wave's size and phase, and
 // the UV offsets of its two texture layers.
 struct WaterMotion {
@@ -297,6 +304,8 @@ struct FrameRecording {
     std::vector<StripVertex> strip_vertices;  // The strips' vertices.
     // Where each of them was in the last picture; empty when no strip said so.
     std::vector<Vec3> strip_previous;
+    // The pictures projected on the strips that were elsewhere on them in the last picture.
+    std::vector<PictureSlide> picture_slides;
     std::vector<WaterMotion> water_motions;    // The WaterMotion commands' records.
     std::vector<ScreenEffect> screen_effects;  // The ScreenEffect commands' records.
     // The split-screen views drawn in it, in the order they ended; none for a full-screen frame.

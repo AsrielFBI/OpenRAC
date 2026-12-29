@@ -429,6 +429,13 @@ struct ListDecoder {
             decoded.strip_previous.insert(decoded.strip_previous.end(), from, from + r.count);
         }
 
+        // A picture that moves over it, now of the strip's new place in the list and its view.
+        for (const renderer::PictureSlide& slide : recording->picture_slides) {
+            if (slide.first == r.first && slide.before.size() == r.count) {
+                decoded.picture_slides.push_back({strip.first, strip.view, slide.before});
+            }
+        }
+
         decoded.strips.push_back(strip);
     }
 

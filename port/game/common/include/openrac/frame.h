@@ -234,7 +234,10 @@ typedef struct openrac_frame_strip_desc {
     uint32_t fog_colour;
     float cut[16]; /* with OPENRAC_STRIP_GAME_CUT: the matrix the game cuts with, by columns */
     const float* previous; /* 3 floats per vertex, or NULL: they stay where they are */
-    uint64_t owner;        /* For motion within a split view, 0 when unknown. */
+    /* With OPENRAC_STRIP_PROJECTED: S, T and Q of each vertex in the last picture, or NULL. The
+     * projected picture, a shadow for one, then moves over the strip. */
+    const float* previous_st;
+    uint64_t owner; /* For motion within a split view, 0 when unknown. */
 } openrac_frame_strip_desc;
 
 /* Records the strip at the place of the call (the anchor in effect). 1 when the window takes it;

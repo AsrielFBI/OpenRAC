@@ -188,6 +188,28 @@ void add_strip_previous(const openrac_frame_strip_desc& d, renderer::FrameRecord
     }
 }
 
+// Adds to `recording` where the picture that `d` projects was on its vertices, which start at
+// `first`.
+void add_picture_slide(
+    const openrac_frame_strip_desc& d, std::uint32_t first, renderer::FrameRecording& recording
+) {
+    if (d.previous_st == nullptr || (d.flags & OPENRAC_STRIP_PROJECTED) == 0) {
+        return;
+    }
+
+    renderer::PictureSlide slide{.first = first};
+
+    slide.before.reserve(d.count);
+
+    for (std::size_t n = 0; n < d.count; ++n) {
+        const float* st = &d.previous_st[3 * n];
+
+        slide.before.push_back({st[0], st[1], st[2]});
+    }
+
+    recording.picture_slides.push_back(std::move(slide));
+}
+
 // The depth test the contract's `depth_test` names, or none for a value it does not name.
 std::optional<renderer::DepthCompare> depth_compare(int depth_test) {
     // Only the tests the contract names; another value is refused, never guessed.
@@ -502,6 +524,7 @@ bool strip(std::span<const std::uint8_t> ram, const openrac_frame_strip_desc& d)
     out.follow = g_follow;
     add_strip_vertices(d, recording.strip_vertices);
     add_strip_previous(d, recording);
+    add_picture_slide(d, out.first, recording);
     recording.strips.push_back(out);
     renderer::FrameCommand c;
 

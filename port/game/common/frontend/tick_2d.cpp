@@ -348,6 +348,7 @@ TickPackets capture_2d_path(
     k.strip_vertices = std::move(strip_vertices);
     k.strips = std::move(strips);
     k.strip_previous = std::move(decoded.strip_previous);
+    k.picture_slides = std::move(decoded.picture_slides);
     k.length = decoded.length;
     k.before_world = world_split(ram, level, draws, decoded, k.length);
 

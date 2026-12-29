@@ -104,11 +104,14 @@ static void draw_wave_strip(int count, gaddr indices, gaddr vertices, gaddr colo
             strip[i] = wave_vertex(vertex + place, vertex + normal, colour);
         }
 
+        rac5_draw.particle_data = indices;
+        rac5_draw.particle_part = (uint32_t)first;
         rac5_draw_particles(
             strip, piece, RAC5_STRIP, full, RAC5_SMOOTH | RAC5_TEXTURED | RAC5_BLENDED
         );
     }
 
+    rac5_draw.particle_data = 0;
     rac5_draw.uv[2] = offset[0];
     rac5_draw.uv[3] = offset[1];
 }

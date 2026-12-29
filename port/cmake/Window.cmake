@@ -147,6 +147,19 @@ openrac_add_test(input_two_players INCLUDES . LIBS openrac_platform)
 openrac_add_test(rac5_mesh_motion
   SOURCES tests/rac5_mesh_motion_test.cpp game/rac5-ntsc/host/mesh_motion.cpp
   INCLUDES . game/rac5-ntsc)
+# The same for its particles, which have no name, and for their batches in the world's strips
+# (game/rac5-ntsc/host/particle_motion.h, particle_batches.h).
+openrac_add_test(rac5_particle_motion
+  SOURCES tests/rac5_particle_motion_test.cpp game/rac5-ntsc/host/particle_motion.cpp
+  INCLUDES .)
+openrac_add_test(rac5_particle_batches
+  SOURCES tests/rac5_particle_batches_test.cpp game/rac5-ntsc/host/particle_batches.cpp
+          game/rac5-ntsc/host/particle_motion.cpp game/rac5-ntsc/host/strips.cpp
+  INCLUDES . game/rac5-ntsc/host game/common/include runtime/include)
+# And for the shadow that is projected on its ground (game/rac5-ntsc/host/shadow_motion.h).
+openrac_add_test(rac5_shadow_motion
+  SOURCES tests/rac5_shadow_motion_test.cpp game/rac5-ntsc/host/shadow_motion.cpp
+  INCLUDES . game/rac5-ntsc/host)
 # Size Matters' camera cut to another shot, or moved (game/rac5-ntsc/host/shot.h).
 openrac_add_test(rac5_shot SOURCES tests/rac5_shot_test.cpp game/rac5-ntsc/host/shot.cpp
                  INCLUDES .)

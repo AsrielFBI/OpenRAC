@@ -189,8 +189,10 @@ is a snapshot.
 
 A strip's `previous` says where its vertices were in the game's last picture. A frame drawn between the
 two shows them on the way (`frontend/picture_motion.h`), unless the camera cut to another shot. Without
-it they stay where they are, as the strips of the other games do. A game that shows a picture for several
-ticks says so in its profile (`pictures_may_last_ticks`): the frames then go over all of them.
+it they stay where they are, as the strips of the other games do. `previous_st` says the same of an image
+that is projected on the strip: a shadow then moves over ground that stands still. A game that shows
+a picture for several ticks says so in its profile (`pictures_may_last_ticks`): the frames then go
+over all of them.
 
 Every strip of the first three games is recorded where the game draws it. Each game has one or two routines that
 send a strip; `rac1/host/strips.c`, `rac2/host/strips.c` and `rac3-pal/host/render.c` wrap them. What a

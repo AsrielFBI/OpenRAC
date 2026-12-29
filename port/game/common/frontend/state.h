@@ -150,6 +150,8 @@ struct Kept {
     // (openrac_frame_strip_desc::previous): a frame drawn between two pictures moves them from
     // there. Empty when it did not say, or that picture did not come right before.
     std::vector<renderer::Vec3> strip_previous;
+    // The same of the pictures projected on them (openrac_frame_strip_desc::previous_st).
+    std::vector<renderer::PictureSlide> picture_slides;
     std::vector<renderer::WaterImpulse> water_impulses;
     std::vector<renderer::EffectQuad> effects;
     // The images the tick's quads sample (EffectQuad::image), decoded when they were drawn.
@@ -297,6 +299,8 @@ struct DecodedDisplayList {
     std::vector<renderer::EffectStrip> strips;
     // Where the vertices were in the last picture (Kept::strip_previous).
     std::vector<renderer::Vec3> strip_previous;
+    // Where the pictures projected on them were (Kept::picture_slides).
+    std::vector<renderer::PictureSlide> picture_slides;
     // The images its strips sample.
     std::vector<renderer::UiImage> images;
     // Each group of mobys drawn with a camera of its own.

@@ -174,6 +174,8 @@ struct TickPackets {
     std::vector<renderer::EffectStrip> strips;
     // Where their vertices were in the last picture (Kept::strip_previous).
     std::vector<renderer::Vec3> strip_previous;
+    // Where the pictures projected on them were (Kept::picture_slides).
+    std::vector<renderer::PictureSlide> picture_slides;
     // Where in it the world goes.
     std::size_t before_world = 0;
     // The frame recorder's commands this list was built with, and where they go in it.

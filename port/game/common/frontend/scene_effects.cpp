@@ -394,6 +394,40 @@ void hide_photo_effects(SceneFrame& frame) {
     frame.input.strip_vertices = frame.strip_vertices;
 }
 
+// Moves the pictures that are projected on strips, in a frame between two pictures, as move_strips
+// does the strips.
+void slide_pictures(SceneFrame& frame) {
+    const Kept& scene = frame.scene;
+    const float alpha = frame.output.alpha;
+
+    // At a picture itself nothing moves, and most games say nothing of the last one.
+    if (alpha >= 1.0f || scene.picture_slides.empty()) {
+        return;
+    }
+
+    // Strips that moved have been copied already.
+    if (frame.strip_vertices.empty()) {
+        frame.strip_vertices = scene.strip_vertices;
+    }
+
+    for (const renderer::PictureSlide& slide : scene.picture_slides) {
+        // Hold to the vertices there are, and to a shot that goes on.
+        if (slide.first > frame.strip_vertices.size()
+            || slide.before.size() > frame.strip_vertices.size() - slide.first
+            || !shot_goes_on(scene, slide.view)) {
+            continue;
+        }
+
+        slide_picture(
+            std::span(frame.strip_vertices).subspan(slide.first, slide.before.size()),
+            slide.before,
+            alpha
+        );
+    }
+
+    frame.input.strip_vertices = frame.strip_vertices;
+}
+
 // Draws the strips, in a frame between two pictures, part way from where the game says their
 // vertices were in the last one. A view whose camera cut shows them where they are.
 void move_strips(SceneFrame& frame) {
@@ -464,6 +498,8 @@ void set_effects(SceneFrame& frame) {
 
     set_attached_strips(frame, attachments);
     move_strips(frame);
+    slide_pictures(frame);
+
     if (frame.output.alpha < 1.0f && !frame.scene.split_motion.points.empty()) {
         if (frame.strip_vertices.empty()) {
             frame.strip_vertices = frame.scene.strip_vertices;

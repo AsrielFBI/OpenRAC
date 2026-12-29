@@ -20,4 +20,10 @@ void move_vertices(
     std::span<renderer::EffectVertex> vertices, std::span<const renderer::Vec3> before, float t
 );
 
+// Does the same with the place of a projected picture on each of `vertices`; `before` has their S, T
+// and Q in the last picture.
+void slide_picture(
+    std::span<renderer::EffectVertex> vertices, std::span<const renderer::Vec3> before, float t
+);
+
 }  // namespace openrac::frontend

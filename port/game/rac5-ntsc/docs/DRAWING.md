@@ -82,6 +82,7 @@ functions (`libraries.tsv`) and takes each mesh where the game draws it:
 | `host/draw_film.c` | the films: the game's own player decodes a picture in eight bands and sends them to the chip. They are put together and handed over as a port picture (`openrac_frame_picture_set`), with the black above and below it on a 4:3 screen, the text over it and the fade |
 | `host/strips.cpp`, `layer.cpp` | a strip and its look; what goes under and over the world, in the order of drawing: quads, models with a camera of their own (a weapon in a menu, `OPENRAC_STRIP_SCREEN`), and the depth that the game clears for them |
 | `host/mesh_strips.cpp` | reads each mesh once, places and lights its vertices, joins packets of the same look into strips, and hands the frame over when the game sends it (`openrac_frame_strip`), with the 2D under the world and over it. In the levels for two players each has a view (`openrac_frame_view_begin`): the matrix onto the chip's pixels says which part of the screen |
+| `host/mesh_motion.cpp`, `particle_batches.cpp`, `particle_motion.cpp`, `shadow_motion.cpp` | where what is drawn was in the last picture ([below](#between-two-pictures)) |
 
 The executable has the library and draws the flights between levels with it, and every module has a copy of its own,
 which `host/library_modules.c` wraps. The modules' copies are one function each, named after the first level
@@ -107,6 +108,25 @@ new one and keeps the result. The dream border of a level (`RENDEREFFECT_SwirlyE
 around the edges. After a fade from black, dark parts stay at the edges for three to six seconds, the last of them often at the
 middle of one side: there the effect copies the last frame at full strength. That is the game's: its formulas and numbers,
 computed alone from a black picture, leave the same.
+
+### Between two pictures
+
+The game shows 30 pictures a second. The window draws more, and moves what is in the world from its place in the last
+picture to its place in the new one. The host C sees corners without a name, so each thing is looked for in the last picture:
+
+| What | How it is known again |
+|---|---|
+| meshes, wavy surfaces, sorted sprites, an enemy's shadow, a planet in a flight | by the place of their data, and of several copies the nearest |
+| particles of a batch | the game packs its list after every step, so a particle's place in it says little. Among those drawn with the same state it is the one that is where its last movement takes it, that moves as most of the others do, or that moves as those beside it in the list, with about the same size and colour |
+| the hero's shadow | the ground under it stands still and is drawn again with the shadow as its texture; the window moves the texture (`openrac_frame_strip_desc::previous_st`), by the matrix that the shadow was projected with in both pictures |
+
+A particle that is not found stays where it is until the next picture. On 29 December 2026, with a script that walks and
+strikes for 3,000 frames, 78 of 100 particles were found in the first flight of the giant Clank, 86 on Ryllus and 87 on
+the Dayni Moon. The rest are the new ones, which were nowhere before, and those that are missed; the two were not counted
+apart. A flame that gets another angle in every picture moves with the shape it has now.
+
+What still changes 30 times a second: the 2D, the shape of a shadow (its place moves), the texture and the colour of a
+particle, and what is drawn with a camera of its own in a menu.
 
 ### Checked
 

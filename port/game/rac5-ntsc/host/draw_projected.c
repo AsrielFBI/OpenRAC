@@ -39,6 +39,11 @@ void func_L01_00DCAF00__game(gaddr centre, gaddr direction, int texture, float s
 #define ORIGIN_X (2048.0f - RAC5_SCREEN_WIDTH / 2.0f)
 #define ORIGIN_Y (2048.0f - RAC5_SCREEN_HEIGHT / 2.0f)
 
+/* The vertices of a rectangle as a strip. */
+enum {
+    CORNERS = 4
+};
+
 /* What is added to the place of a quad's corners on the chip's picture: how far a mark on the
  * ground is drawn before the ground. */
 static float quad_lift[3];
@@ -94,9 +99,9 @@ static int vertex_in_world(
 
 /* Draws the rectangle between two vertices. The second one has its colour and its depth. */
 static void draw_sprite(const rac5_particle_vertex corners[2], unsigned how) {
-    rac5_particle_vertex strip[4];
+    rac5_particle_vertex strip[CORNERS];
 
-    for (int i = 0; i < 4; ++i) {
+    for (int i = 0; i < CORNERS; ++i) {
         const rac5_particle_vertex* across = &corners[i & 1];
         const rac5_particle_vertex* down = &corners[i >> 1];
 
@@ -107,7 +112,7 @@ static void draw_sprite(const rac5_particle_vertex corners[2], unsigned how) {
         strip[i].uv[1] = down->uv[1];
     }
 
-    rac5_draw_flat_particles(strip, 4, RAC5_STRIP, how);
+    rac5_draw_flat_particles(strip, CORNERS, RAC5_STRIP, how);
 }
 
 void rac5_draw_flat_particles(
@@ -122,9 +127,16 @@ void rac5_draw_flat_particles(
     rac5_particle_vertex placed[MOST];
 
     if (shape == RAC5_SPRITES) {
+        const int first = rac5_draw.batch_first;
+
+        rac5_draw.batch_corners = CORNERS;
+
         for (int i = 0; i + 1 < count; i += 2) {
+            rac5_draw.batch_first = (first + i) / 2 * CORNERS;
             draw_sprite(&vertices[i], how);
         }
+
+        rac5_draw.batch_corners = 0;
 
         return;
     }
@@ -198,6 +210,9 @@ static void draw_quad(const gaddr places[4], const gaddr texels[4], uint32_t col
         );
     }
 
+    /* The game gives no more of it than its picture. */
+    rac5_draw.particle_data = texture.pixels != 0 ? texture.pixels : rac5_draw.drawn;
+    rac5_draw.particle_part = 0;
     draw_in_world(
         &projection,
         corners,
@@ -205,6 +220,7 @@ static void draw_quad(const gaddr places[4], const gaddr texels[4], uint32_t col
         RAC5_STRIP,
         RAC5_SMOOTH | RAC5_TEXTURED | RAC5_BLENDED | RAC5_FOGGED
     );
+    rac5_draw.particle_data = 0;
     rac5_draw.image = texture;
 }
 

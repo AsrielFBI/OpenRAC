@@ -112,6 +112,9 @@ void test_strips_of_a_frame_without_a_list() {
     // Where each was in the last picture, in the same order.
     r.strip_previous.resize(7);
     r.strip_previous[3] = {4.0f, 0.0f, 0.0f};
+    // And where the picture that is projected on the second one was.
+    r.picture_slides = {{.first = 3, .before = std::vector<openrac::renderer::Vec3>(4)}};
+    r.picture_slides[0].before[1] = {0.5f, 0.0f, 1.0f};
     // One without a texture, and one of a frame copy, which has no image either.
     openrac::renderer::StripRecord first;
 
@@ -148,6 +151,15 @@ void test_strips_of_a_frame_without_a_list() {
     openrac::frontend::take_recorded_strips(r, decoded);
     CHECK(decoded.strips.size() == 3 && decoded.strip_vertices.size() == 10);
     CHECK(decoded.strip_previous.size() == 10 && decoded.strip_previous[3][0] == 4.0f);
+    CHECK(decoded.picture_slides.size() == 1);
+
+    // It is of the strip in the player's view.
+    if (decoded.picture_slides.size() == 1) {
+        const auto& slide = decoded.picture_slides[0];
+
+        CHECK(slide.first == 3 && slide.view == 2);
+        CHECK(slide.before.size() == 4 && slide.before[1][0] == 0.5f);
+    }
 
     // The strips are read only when all three are there.
     if (decoded.strips.size() == 3) {
