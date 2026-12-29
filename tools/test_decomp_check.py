@@ -50,10 +50,30 @@ class DecompCheckTest(unittest.TestCase):
         self.assertEqual(self.run_with({"rac4-ntsc": after}, {"rac4-ntsc": before})[0], 0)
         self.assertEqual(self.run_with({"rac4-ntsc": ["  114 | Hero *m;"]}, {"rac4-ntsc": before})[0], 1)
 
+    def test_a_hunk_the_decomp_took_over_is_left_out(self):
+        old = [f"line {n}\n" for n in range(30)]
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            file, patch = repo / "a.c", repo / "0001-a.patch"
+            proc.git(repo, "init", "-q")
+            proc.git(repo, "config", "core.autocrlf", "false")
+            file.write_text("".join(old), newline="")
+            proc.git(repo, "add", "a.c")
+            new = old[:]
+            new[3], new[25] = "ours 3\n", "ours 25\n"
+            file.write_text("".join(new), newline="")
+            patch.write_text(proc.git(repo, "diff") + "\n-- \n2.43.0\n", newline="")
+            tree = mock.Mock(dir=repo, key="rac4/decomp")
+            for line, bad in (("ours 3\n", []), ("theirs 3\n", ["a.c"])):
+                file.write_text("".join([*old[:3], line, *old[4:]]), newline="")
+                with contextlib.redirect_stdout(io.StringIO()):
+                    self.assertEqual(decomp_check.fit(tree, patch), bad)
+                self.assertEqual(file.read_text(), "".join([*old[:3], line, *old[4:25], "ours 25\n", *old[26:]]))
+
     def test_a_patch_that_already_failed_is_no_new_problem(self):
-        before = {"patches": ["rac3/decomp: 0001-a.patch does not apply to e0dbdba:"]}
-        self.assertEqual(self.run_with({"patches": ["rac3/decomp: 0001-a.patch does not apply to f6a30a7:"]}, before)[0], 0)
-        self.assertEqual(self.run_with({"patches": ["rac3/decomp: 0002-b.patch does not apply to f6a30a7:"]}, before)[0], 1)
+        before = {"patches": ["rac3/decomp: 0001-a.patch does not apply to a.c"]}
+        self.assertEqual(self.run_with({"patches": ["rac3/decomp: 0001-a.patch does not apply to a.c"]}, before)[0], 0)
+        self.assertEqual(self.run_with({"patches": ["rac3/decomp: 0002-b.patch does not apply to a.c"]}, before)[0], 1)
 
     def test_a_change_fails_only_for_what_it_breaks(self):
         old = "/tmp/decomp-check-aa/decomp/src/a.c:12: unknown type name 'Moby'"

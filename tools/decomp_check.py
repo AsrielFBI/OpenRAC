@@ -19,6 +19,7 @@ import argparse
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -47,14 +48,43 @@ def take(source: Path, rev: str, dest: Path) -> None:
         proc.git(dest, *args)
 
 
+def hunks(patch: str) -> list[str]:
+    """PATCH in parts of one hunk each, every one a patch of its own (a part without a hunk: a file moved or emptied)."""
+    out = []
+    for part in re.split(r"^(?=diff --git )", patch, flags=re.M)[1:]:
+        head, *rest = re.split(r"^(?=@@ )", re.split(r"^-- $", part, flags=re.M)[0], flags=re.M)
+        out += [head + hunk for hunk in rest] or [head]
+    return out
+
+
+def fit(tree: sources.Tree, patch: Path) -> list[str]:
+    """Apply PATCH without the hunks the decomp already has itself: it took the change over. The files where one doesn't fit."""
+    def git(text: str, *args: str) -> bool:
+        return not subprocess.run(["git", "apply", "--whitespace=nowarn", *args], cwd=tree.dir, capture_output=True,
+                                  input=text.encode("utf-8", "surrogateescape")).returncode
+
+    text = patch.read_bytes().decode("utf-8", "surrogateescape")
+    if git(text):
+        return []
+    bad = []
+    for hunk in hunks(text):
+        if not git(hunk) and not git(hunk, "--check", "--reverse"):
+            bad.append(re.match(r"diff --git a/(\S+)", hunk).group(1))
+    if not bad:
+        print(f"{tree.key}: {patch.name} is in the decomp already, in part or whole", flush=True)
+    return sorted(set(bad))
+
+
 def patched(key: str, folder: Path) -> list[str]:
-    """Apply OpenRAC's patches of the decomp KEY in FOLDER. The problems."""
+    """Apply OpenRAC's patches of the decomp KEY in FOLDER, and copy its files. The problems."""
     tree = sources.trees()[key]
     tree.dir = folder
-    try:
-        sources.do_apply(tree)
-    except SystemExit as stop:
-        return str(stop.code).splitlines()[:1]
+    for patch in tree.patch_list():
+        if bad := fit(tree, patch):
+            return [f"{key}: {patch.name} does not apply to {name}" for name in bad]
+    for rel in tree.file_list():
+        (folder / rel).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(tree.patches / "files" / rel, folder / rel)
     return []
 
 
@@ -92,8 +122,7 @@ def problems(key: str, source: Path, rev: str) -> dict[str, list[str]]:
 
 
 def plain(line: str) -> str:
-    """LINE without what differs between two runs of one fault: the temporary folder, the commit, line numbers and counts."""
-    line = re.sub(r"does not apply to [0-9a-f]+", "does not apply to N", line)
+    """LINE without what differs between two runs of one fault: the temporary folder, line numbers and counts."""
     line = re.sub(r"^hostgen: \d+ ", "hostgen: N ", line)
     line = re.sub(r"^\s*\d+ (?:\| |(?:warning|error)s? )", "N ", line)  # Clang's quote of a line, and its last one
     return re.sub(r":\d+", ":N", re.sub(r"\S*decomp-check-[^/\s]*/", "", line))

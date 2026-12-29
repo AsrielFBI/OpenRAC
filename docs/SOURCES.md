@@ -76,6 +76,9 @@ When OpenRAC has to change too:
    branch is merged and gone.
 3. Merge the decomp's pull request, then the OpenRAC branch with the new pin.
 
+A patch the decomp took over, or a part of it, is left out there. One that fits nowhere stops the check, or gives
+a warning when it did not fit before the change either: move the pin, or the check sees nothing.
+
 To run it yourself: `python3 tools/decomp_check.py rac4/decomp --source <checkout> --base <commit before>`.
 
 Only a change OpenRAC needs and the decomp does not (C that only the port relies on, a path for
