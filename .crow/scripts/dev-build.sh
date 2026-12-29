@@ -15,6 +15,7 @@
 #   version    the build's version and number (see "The build number" below)
 #   sources    the games' decomps at their pins, with OpenRAC's patches
 #   game       the games and their copy in the launcher's resources (on Android, its project)
+#   tests      the built games' own tests, in the folder they were built in
 #   installer  the installers around them, signed when the keys are in the environment
 #   upload     the installers (and the games' archive) to a draft release
 #   warnings   the compiler warnings game and installer saw in OpenRAC's own files; fails on one
@@ -214,7 +215,12 @@ stable_draft() {
 
 do_sources() {
     # A stable release takes its games from the dev release: no decomps.
-    [ -n "$stable" ] || decomp_sources
+    if [ -n "$stable" ]; then return; fi
+    if [ "$system" = windows ] && [ "$host_cache" = true ]; then
+        echo "the decomps are kept on this agent: the game step brings them up to date"
+        return
+    fi
+    decomp_sources
 }
 
 # The program as the launcher finds it: openrac-<id>, openrac-<id>.exe, or on macOS the program in
@@ -316,13 +322,85 @@ keep_build_trees() {
     local trees=$OPENRAC_PIXI_ENVS/build/$system
     mkdir -p "$trees"
     lock "build-$system"
+    [ "$system" != windows ] || keep_lock "build-$system"
     for tree in "$@"; do
         kept=$trees/$(echo "$tree" | tr / _)
         mkdir -p "$kept" "$(dirname "$tree")"
         rm -rf "$tree"
-        ln -s "$kept" "$tree"
+        link_folder "$kept" "$tree"
         echo "kept on this agent: $tree"
+        [ "$system" != windows ] || fresh_options "$kept"
     done
+    [ "$system" = windows ] || return 0
+    keep_decomps "$trees/decomps"
+    echo "decomps ready after ${SECONDS}s"
+    # The clone is new at each run, and so are its files' times. Ninja goes by those, and would
+    # compile everything again.
+    "$(python_tools)" tools/source_times.py "$trees/source-times.json"
+}
+
+# The decomps' folders kept under FOLDER: Windows needs 10 minutes to write their 160,000 files, and
+# from one build to the next few of them change. Each is git's own checkout of the pinned commit,
+# with OpenRAC's patches put in again.
+keep_decomps() {
+    local mode sha _ path url kept now stamp
+    while read -r mode sha _ path; do
+        [ "$mode" = 160000 ] || continue
+        url=$(git config -f .gitmodules "submodule.$path.url")
+        kept=$1/$(echo "$path" | tr / _)
+        # As the last build left it, when neither the pin nor a patch moved.
+        now="$sha $(git ls-files -s -- "$path-patches" tools/sources.py | sha256sum)"
+        stamp=$kept/.git/openrac-ready
+        rm -rf "$path"
+        if [ "$now" = "$(cat "$stamp" 2> /dev/null)" ]; then
+            link_folder "$kept" "$path"
+            continue
+        fi
+        echo "$path: to $sha"
+        [ -d "$kept/.git" ] || git init -q "$kept"
+        rm -f "$stamp"
+        # Left by a run that was stopped, and by the last one's patches (tools/sources.py).
+        rm -f "$kept/.git/index.lock" "$kept/.git/shallow.lock" "$kept/.git/openrac-patches.json"
+        git -C "$kept" config core.autocrlf false
+        git -C "$kept" cat-file -e "$sha^{commit}" 2> /dev/null ||
+            retry git -C "$kept" fetch -q --depth 1 "$url" "$sha"
+        git -C "$kept" -c advice.detachedHead=false -c checkout.workers=8 checkout -q -f --detach "$sha"
+        git -C "$kept" clean -q -ffdx
+        link_folder "$kept" "$path"
+        "$(python_tools)" tools/sources.py apply "${path#games/}"
+        echo "$now" > "$stamp"
+    done < <(git ls-files -s games)
+}
+
+# CMakeCache.txt keeps an option's first value: a new default in the CMake files did not reach a kept
+# folder. So our options go when a file that sets them changed. The rest stays: Windows needs 15
+# minutes to find it out again.
+fresh_options() {
+    local now file stamp=$1/openrac-options.sha256
+    now=$(git ls-files -s -- '*CMakeLists.txt' '*.cmake' '*CMakePresets.json' tools/build_port.py \
+        tools/build_android.py .crow/scripts/dev-build.sh | sha256sum)
+    # A run cancelled while it configured can leave build.ninja without its rules: configured again.
+    [ -f "$1/CMakeFiles/rules.ninja" ] || rm -f "$1/build.ninja"
+    if [ "$now" != "$(cat "$stamp" 2> /dev/null)" ]; then
+        # The help lines too: CMake wants an entry after each. No braces: an argument with
+        # them loses them between two MSYS installs.
+        find "$1" -name CMakeCache.txt | while read -r file; do
+            sed -i -E -e '/^OPENRAC_[A-Za-z0-9_]+(-ADVANCED)?:(BOOL|STRING|PATH|FILEPATH|UNINITIALIZED|STATIC)=/d' \
+                -e '/^[/][/]/d' "$file"
+        done
+        rm -f "$1/build.ninja" # so that tools/build_port.py configures it from the preset
+        echo "$now" > "$stamp"
+    fi
+}
+
+# LINK is the folder TARGET. On Windows a junction: Git for Windows' ln -s would copy the folder.
+link_folder() {
+    if command -v cygpath > /dev/null; then
+        MSYS2_ARG_CONV_EXCL='*' cmd /c mklink /J "$(cygpath -w "$2")" "$(cygpath -w "$1")" > /dev/null
+        [ -d "$2" ]
+    else
+        ln -s "$1" "$2"
+    fi
 }
 
 # A stable release's games: the dev release's archive, every file checked against its hash.
@@ -380,7 +458,8 @@ do_game() {
         # The copy's own Python (tools/bundle_standalone.py).
         standalone_python "$out/python"
         tools_python=$(python_tools)
-        games=$("$tools_python" tools/openrac.py shipped "$system")
+        # BUILD_GAMES: only these (a trial of windows-games.yaml).
+        games=${BUILD_GAMES:-$("$tools_python" tools/openrac.py shipped "$system")}
         # A VM keeps no build tree: the sources, CMake's configure results and hostgen's output
         # come from its runner's cache server instead, when it keeps them (tools/tar_cache.py).
         local tars=""
@@ -684,12 +763,23 @@ do_upload() {
     echo "the build: $releases_url (draft $OPENRAC_RELEASE_TAG)"
 }
 
+# The built games' own tests (label game-<id>), in the build folder they were built in.
+do_tests() {
+    local id labels=""
+    games=${BUILD_GAMES:-$("$(python_tools)" tools/openrac.py shipped "$system")}
+    for id in $games; do labels+="${labels:+|}game-$id"; done
+    # Checks of one process each, which only read what was built: one after another they took 17 min.
+    SDL_VIDEO_DRIVER=offscreen ctest --test-dir port/build/standalone --output-on-failure \
+        --parallel 12 --no-tests=error -L "^($labels)\$"
+}
+
 say "$command, $system"
 case $command in
     setup) do_setup ;;
     version) do_version ;;
     sources) do_sources ;;
     game) do_game ;;
+    tests) do_tests ;;
     installer) do_installer ;;
     upload) do_upload ;;
     warnings) build_warnings --fail ;;

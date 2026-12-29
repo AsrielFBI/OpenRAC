@@ -15,6 +15,10 @@ One workflow per system builds the launcher's installer:
 | `dev-build-macos` | macOS: .dmg for Apple silicon and Intel | tart (a fresh VM per run), `platform=darwin/arm64` |
 | `dev-build-android` | Android: APK for arm64-v8a | docker or podman, `platform=linux/amd64` |
 
+`windows-games` is a trial, by hand only (`ONLY=windows-games`): it builds the Windows games in the
+container, where their build folder stays, and runs their tests. It makes no installer and uploads
+nothing. `BUILD_GAMES` names the programs to build, all that ship when it is empty.
+
 Windows' dev build, launcher check and SDK ask for the hyperv backend; the port check
 (`port-windows`) asks for docker (Windows containers, below). A plain host agent runs none. macOS asks for tart:
 hdiutil makes the .dmg only in a login session, which a local agent running as a service lacks. The steps are in `scripts/dev-build.sh`.
@@ -218,6 +222,8 @@ sections are not used.
 Dev builds also keep their build folders there (`build/<system>/`, Embree too), so the next
 build of a system redoes only what changed: a warm build is a fraction of a cold one. Give the
 folder room: about 30 GB per system.
+On Windows only the containers have that folder (`windows-games`). Each run is a new clone, so there
+`tools/source_times.py` gives unchanged sources their old file times, which Ninja goes by.
 
 ccache in a shared folder starts at 30 GB; change `max_size` in its `ccache.conf`. A pull
 request only reads ccache, so its code cannot leave objects for the builds that ship. Jobs on one

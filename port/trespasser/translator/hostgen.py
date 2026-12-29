@@ -58,7 +58,7 @@ from translator.mips import asmext  # noqa: E402
 from translator.csource import clangast  # noqa: E402
 from translator.csource import cxx_c  # noqa: E402
 from translator.csource import trees  # noqa: E402
-from translator import reuse  # noqa: E402
+from translator import crew, reuse  # noqa: E402
 from translator.catalogue import derived  # noqa: E402
 from translator.csource import decomp_view  # noqa: E402
 from translator.catalogue import release  # noqa: E402
@@ -134,6 +134,8 @@ _DEFINED = re.compile(
 def _init(state: dict) -> None:
     _STATE.update(state)
     program_module.set_name_prefix(state.get("prefix", ""))
+    # Not its process number alone: a later process can have an ended one's (crew.py starts new workers).
+    _STATE["worker"] = f"{os.getpid()}-{time.time_ns()}"
     if "program" in state:
         _STATE["watched"], _STATE["lookups"] = reuse.Watched(state["program"]), reuse.Lookups()
 
@@ -214,7 +216,7 @@ def _lower_one_watched(rel: str) -> tuple:
     before = len(lookups.asked)
     kept = not getattr(report, "refused", "") and not watched.loose and report.fixes == _STATE["fixes"].get(rel, [])
     numbers = lookups.numbers(watched.seen) if kept else None
-    return (pickle.dumps(report, protocol=4), os.getpid(), before, lookups.asked[before:], numbers,
+    return (pickle.dumps(report, protocol=4), _STATE["worker"], before, lookups.asked[before:], numbers,
             reuse.stamp(_STATE["out"] / generated_name(rel)))
 
 
@@ -1764,8 +1766,9 @@ def parse_arguments(argv: list[str] | None) -> argparse.Namespace:
     args = ap.parse_args(argv)
     if args.asm_interface_base and not args.asm_interface_out:
         ap.error("--asm-interface-base requires --asm-interface-out")
+    args.crew = crew.Crew(args.jobs, args.share, args.reserve_mb, WINDOWS_MAX_WORKERS if os.name == "nt" else None)
     if args.jobs <= 0:
-        args.jobs = resources.hostgen_workers(args.share, args.reserve_mb)
+        args.jobs = args.crew.workers()
         # On stderr: --list's stdout is the build's list of hostgen's files (cmake/Games.cmake).
         print(f"hostgen: {args.jobs} workers ({resources.memory_mb()} MB free, {resources.cpu_count()} threads)",
               file=sys.stderr)
@@ -2960,12 +2963,16 @@ def unit_texts(state: dict, earlier: reuse.Texts | None = None) -> reuse.Texts:
 PREPARED_CACHE, READ_CACHE, WRITTEN_CACHE = ".cache", "units-read.cache", "units-written.cache"
 
 
+# What a program takes in memory for each byte of its pickled state (Deadlocked: 41 MB, 540 MB).
+STATE_IN_MEMORY = 13
+
+
 def workers_for(units: int, jobs: int) -> int:
     """The processes worth starting for so many units: each takes a second or more to start."""
     return min(jobs, -(-units // 24))
 
 
-def read_units_again(state: dict, units: list[str], jobs: int) -> list[bytes]:
+def read_units_again(state: dict, units: list[str], hands: crew.Crew) -> list[bytes]:
     """read_units, but a unit whose text and headers are those of an earlier translation has the
     definitions found then (READ_CACHE). Reading can change the prepared copy: the unit's own text is
     put back as the reading left it, and a unit that includes a header some reading changed is read
@@ -2980,7 +2987,7 @@ def read_units_again(state: dict, units: list[str], jobs: int) -> list[bytes]:
         if text is not None:
             clangast._write(state["root"] / rel, text)
     print(f"hostgen: reads {len(todo)} of {len(units)} units, the others are as they were", file=sys.stderr, flush=True)
-    fresh = dict(zip(todo, read_units(state, todo, jobs))) if todo else {}
+    fresh = dict(zip(todo, read_units(state, todo, hands))) if todo else {}
     _init(state)
     if todo:
         after = unit_texts(state, before)
@@ -2996,7 +3003,7 @@ def read_units_again(state: dict, units: list[str], jobs: int) -> list[bytes]:
     return [found[rel][1] if rel in found else fresh[rel] for rel in units]
 
 
-def lower_units(state: dict, units: list[str], jobs: int, keep: bool) -> list[UnitReport]:
+def lower_units(state: dict, units: list[str], hands: crew.Crew, keep: bool) -> list[UnitReport]:
     """Every unit's C, written under the output folder; their reports. KEEP: a unit whose text and
     whose every lookup in the program answer as they did when it was last written is left as it is."""
     program = state["program"]
@@ -3021,7 +3028,7 @@ def lower_units(state: dict, units: list[str], jobs: int, keep: bool) -> list[Un
     todo = [rel for rel in units if rel not in done]
     if keep:
         print(f"hostgen: writes {len(todo)} of {len(units)} units, the others would be the same", file=sys.stderr, flush=True)
-    results = write_units(state, todo, jobs) if todo else []
+    results = write_units(state, todo, hands) if todo else []
     if keep and todo:
         if len(done) < len(units) // 2:
             # Most are new: only the lookups still made are kept.
@@ -3045,10 +3052,12 @@ def lower_units(state: dict, units: list[str], jobs: int, keep: bool) -> list[Un
     return [pickle.loads(done[rel][4] if rel in done else fresh[rel]) for rel in units]
 
 
-def write_units(state: dict, units: list[str], jobs: int) -> list[tuple]:
+def write_units(state: dict, units: list[str], hands: crew.Crew) -> list[tuple]:
     """_lower_one_watched of each unit: here when they are few, else in worker processes."""
-    jobs = workers_for(len(units), jobs)
-    if jobs == 1:
+    def limit(jobs: int) -> int:
+        return workers_for(len(units), jobs)
+
+    if limit(hands.workers()) == 1:
         _init(state)
         return [_lower_one_watched(rel) for rel in units]
     # The largest first, so that no worker is left alone with one at the end.
@@ -3060,9 +3069,9 @@ def write_units(state: dict, units: list[str], jobs: int) -> list[tuple]:
         # Python 3.14 no longer forks on Linux by default, and a worker started any other way reads a copy.
         gc.collect()
         gc.freeze()
-        with ProcessPoolExecutor(jobs, mp_context=multiprocessing.get_context("fork"),
-                                 initializer=_init, initargs=(state,)) as ex:
-            by_unit = dict(zip(largest, ex.map(_lower_one_watched, largest)))
+        with crew.Pool(hands, limit, lambda jobs: ProcessPoolExecutor(
+                jobs, mp_context=multiprocessing.get_context("fork"), initializer=_init, initargs=(state,))) as pool:
+            by_unit = dict(zip(largest, pool.map(_lower_one_watched, largest)))
         return [by_unit[rel] for rel in units]
     # Started any other way, a process given the state is started only once it has all been sent to it,
     # one process after another: ten seconds each. From a file they all read it at once.
@@ -3070,19 +3079,22 @@ def write_units(state: dict, units: list[str], jobs: int) -> list[tuple]:
         shared = Path(folder) / "state"
         with open(shared, "wb") as f:
             pickle.dump(state, f, protocol=5)
-        with ProcessPoolExecutor(jobs, initializer=_init_from, initargs=(shared,)) as ex:
-            by_unit = dict(zip(largest, ex.map(_lower_one_watched, largest)))
+        # Each worker has the whole program to itself.
+        own_mb = resources.HOSTGEN_WORKER_MB // 2 + shared.stat().st_size * STATE_IN_MEMORY // resources.MIB
+        with crew.Pool(hands, limit, lambda jobs: ProcessPoolExecutor(
+                jobs, initializer=_init_from, initargs=(shared,)), max(resources.HOSTGEN_WORKER_MB, own_mb)) as pool:
+            by_unit = dict(zip(largest, pool.map(_lower_one_watched, largest)))
         return [by_unit[rel] for rel in units]
 
 
-def settle_units(ex: ProcessPoolExecutor, state: dict, units: list[str]) -> dict[str, list[str]]:
+def settle_units(pool: crew.Pool, state: dict, units: list[str]) -> dict[str, list[str]]:
     """Corrects the C of the units that Clang refuses, until it takes them all: unit -> the changes."""
     fixes: dict[str, list[str]] = {}
     for _ in range(HEADER_ROUNDS):
         changed = False
         # One after the other, in the units' order: a correction can change a header the next unit
         # reads, and the result must not depend on which came first.
-        for rel in [rel for part in ex.map(_refused, trees.batches(state["root"], units)) for rel in part]:
+        for rel in [rel for part in pool.map(_refused, trees.batches(state["root"], units)) for rel in part]:
             made = clangast.settle_unit(state["clang"], state["root"], rel, state["flags"])
             if made:
                 fixes[rel] = fixes.get(rel, []) + made
@@ -3092,7 +3104,7 @@ def settle_units(ex: ProcessPoolExecutor, state: dict, units: list[str]) -> dict
     return fixes
 
 
-def read_units(state: dict, units: list[str], jobs: int) -> list[bytes]:
+def read_units(state: dict, units: list[str], hands: crew.Crew) -> list[bytes]:
     """Every unit's definitions (in worker processes), each as _index_one_pickled gives them. The
     trees stay in the output folder for the lowering (trees.py)."""
     trees.new_folder(state["out"])
@@ -3101,13 +3113,14 @@ def read_units(state: dict, units: list[str], jobs: int) -> list[bytes]:
     _init(state)
     fixes: dict[str, list[str]] = {}
     answers: dict[str, bytes] = {}
-    with ProcessPoolExecutor(max(1, workers_for(len(units), jobs)), initializer=_init, initargs=(state,)) as ex:
+    with crew.Pool(hands, lambda jobs: workers_for(len(units), jobs),
+                   lambda jobs: ProcessPoolExecutor(jobs, initializer=_init, initargs=(state,))) as pool:
         if command is not None:
-            fixes = settle_units(ex, state, units)
-            for part in ex.map(_index_batch, trees.batches(state["root"], units)):
+            fixes = settle_units(pool, state, units)
+            for part in pool.map(_index_batch, trees.batches(state["root"], units)):
                 answers.update(part)
         alone = [rel for rel in units if rel not in answers]
-        answers.update(zip(alone, ex.map(_index_one_pickled, alone)))
+        answers.update(zip(alone, pool.map(_index_one_pickled, alone)))
     # A unit read while another rewrote a header they share can fail to read, and its definitions
     # would be missing from the program (the prototypes then said what a caller's declaration
     # said, and the unit's own definition, read again by the lowering, contradicted them). The
@@ -3168,11 +3181,11 @@ def changed_units(root: Path, units: list[str], old: dict[str, str], new: dict[s
         r"[A-Za-z_]\w+", (root / u).read_text(encoding="utf-8", errors="surrogateescape"))))})
 
 
-def read_changed(state: dict, root: Path, units: list[str], since: Path, jobs: int) -> int:
+def read_changed(state: dict, root: Path, units: list[str], since: Path, hands: crew.Crew) -> int:
     """--changed-since: the exit status."""
     units = changed_units(root, units, json.loads(since.read_text()), prepared_texts(root))
     reports = [UnitReport(rel, problems=[*problems]) for rel, _part, problems, _fixes
-               in map(pickle.loads, read_units(state, units, jobs))]
+               in map(pickle.loads, read_units(state, units, hands))]
     print(f"hostgen: read the {len(units)} units whose text changed")
     return 1 if stop_for_unreadable_units(reports, False) else 0
 
@@ -3967,6 +3980,7 @@ def main(argv: list[str] | None = None, vu0_refused: frozenset[str] | None = Non
     finally:
         if isinstance(refused, int):
             shutil.rmtree(out / trees.FOLDER, ignore_errors=True)
+    args.crew.close()
     if isinstance(refused, int):
         return refused
     return main(argv, *refused)
@@ -4008,7 +4022,7 @@ def translate(args: argparse.Namespace, cfg: dict, source: Path, address_view: b
              "records_in_registers": bool(cfg.get("records_in_registers")), "fixes": {}}
 
     if args.changed_since:
-        return read_changed(state, root, units, args.changed_since, args.jobs)
+        return read_changed(state, root, units, args.changed_since, args.crew)
     prepared = prepared_texts(root) if first is None and not args.only else None
     if (cfg.get("asm") or {}).get("resident_predicates"):
         program.resident_excluded = set(used) | set(overridden)
@@ -4027,7 +4041,7 @@ def translate(args: argparse.Namespace, cfg: dict, source: Path, address_view: b
         _init(state)
         indexed = first["indexed"]
     else:
-        indexed = (read_units if args.only else read_units_again)(state, units, args.jobs)
+        indexed = (read_units if args.only else read_units_again)(state, units, args.crew)
         # Said now, not after the translation, which such a unit fails anyway.
         reports = [UnitReport(rel, problems=[*found]) for rel, part, found, _fixes in map(pickle.loads, indexed)
                    if part is None]
@@ -4123,7 +4137,7 @@ def translate(args: argparse.Namespace, cfg: dict, source: Path, address_view: b
     program.protos_include = cfg.get("protos_include")
     if clash := program.c_protos.keys() & _ANY_UNIT:
         raise SystemExit(f"hostgen: functions named {sorted(clash)}: take them out of _ANY_UNIT")
-    reports = lower_units(state, units, args.jobs, keep=not args.only)
+    reports = lower_units(state, units, args.crew, keep=not args.only)
     refusals = [r.refused for r in reports if getattr(r, "refused", "")]
     if refusals:
         print("\n".join(refusals), file=sys.stderr)

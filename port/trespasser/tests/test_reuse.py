@@ -15,6 +15,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 
 from translator import hostgen, reuse  # noqa: E402
+from translator import crew  # noqa: E402
 from translator.catalogue.program import Function, Program, Signature  # noqa: E402
 from translator.csource import ctype, prep  # noqa: E402
 from translator.links.linkmap import Family, LinkMap, Site  # noqa: E402
@@ -125,7 +126,7 @@ class KeptResults(unittest.TestCase):
                 mock.patch.object(hostgen, "write_units", return_value=results), \
                 mock.patch.object(hostgen, "unit_texts", return_value=mock.Mock(of=lambda rel: rel.encode())), \
                 mock.patch.object(hostgen.pickle, "loads"):
-            hostgen.lower_units({"out": Path(tmp), "program": program(), "fixes": {}}, ["a", "b", "c"], 1, True)
+            hostgen.lower_units({"out": Path(tmp), "program": program(), "fixes": {}}, ["a", "b", "c"], crew.Crew(1), True)
             with open(Path(tmp) / hostgen.WRITTEN_CACHE, "rb") as f:
                 pickle.load(f)
                 kept = pickle.load(f)

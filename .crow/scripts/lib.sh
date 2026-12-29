@@ -188,7 +188,7 @@ retry() {
 # Windows); a folder left by a process that is gone is taken over.
 held_locks=()
 lock() {
-    local name=$1 dir host pid since now
+    local name=$1 dir host pid since beat now
     if command -v flock > /dev/null; then
         exec {fd}> "$cache/.$name.lock"
         flock "$fd"
@@ -200,12 +200,12 @@ lock() {
     until mkdir "$dir" 2> /dev/null; do
         # A process is checked only on its own host: containers sharing the cache folder (Windows'
         # docker backend) do not see each other's processes, so another host's folder is taken
-        # over only once it is two hours old (a run that died).
-        host='' pid='' since=''
-        read -r host pid since 2> /dev/null < "$dir/pid" || true
+        # over only once it is two hours old (a run that died), or as old as it says itself (keep_lock).
+        host='' pid='' since='' beat=''
+        read -r host pid since beat 2> /dev/null < "$dir/pid" || true
         now=$(date +%s)
         if { [ "$host" = "$HOSTNAME" ] && [ -n "$pid" ] && ! kill -0 "$pid" 2> /dev/null; } \
-            || { [[ $since =~ ^[0-9]+$ ]] && [ $((now - since)) -gt 7200 ]; }; then
+            || { [[ $since =~ ^[0-9]+$ ]] && [ $((now - since)) -gt "${beat:-7200}" ]; }; then
             echo "taking over $name's lock from process ${pid:-?} on ${host:-?}, which is gone"
             rm -rf "$dir"
             continue
@@ -229,6 +229,18 @@ unlock() {
 
 release_locks() {
     while [ ${#held_locks[@]} -gt 0 ]; do unlock; done
+}
+
+# A folder lock counts as abandoned after two hours (lock, above). A long build says every minute
+# that it still holds NAME's, and so the lock of one that was cancelled is free after ten minutes.
+keep_lock() {
+    local file=$cache/.$1.lock.d/pid owner=$$
+    [ -f "$file" ] || return 0
+    printf '%s %s %s 600\n' "$HOSTNAME" "$owner" "$(date +%s)" > "$file"
+    while sleep 60 && [ -f "$file" ] && kill -0 "$owner" 2> /dev/null; do
+        printf '%s %s %s 600\n' "$HOSTNAME" "$owner" "$(date +%s)" > "$file"
+    done > /dev/null 2>&1 &
+    cleanup_pids+=($!)
 }
 
 lock_cache() { lock cache; }
