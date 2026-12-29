@@ -2088,6 +2088,59 @@ static void design(void) {
     side = 0;
 }
 
+/* Checks that a late player's scoreboard gets the host's rows and both team totals. */
+static void test_live_scores(int players) {
+    uint8_t body[MATCH_STATE_BYTES] = {0};
+    uint8_t wide[MP_WIDE_ROWS * MP_MATCH_WIDE_ROW];
+
+    mp_wide_open(players);
+
+    /* Each row has its slot number in two different columns so a misplaced row stands out. */
+    for (int slot = 0; slot < players; slot++) {
+        GREF(int16_t, mp_wide_at(WIDE_SCORE_KILLS, slot)) = (int16_t)slot;
+        GREF(float, mp_wide_at(WIDE_SCORE_HILL, slot)) = (float)slot;
+    }
+
+    GREF(int16_t, mp_wide_at(WIDE_SCORE_TEAM_POINTS, 1)) = (int16_t)players;
+    GREF(uint8_t, mp_wide_at(WIDE_SCORE_TEAM_FLAGS, 0)) = 1;
+    mp_write_live_scores(body);
+    const size_t size = mp_wide_match_write(wide, sizeof wide, mp_wide_slots());
+
+    /* The receiving console has no scores yet. */
+    for (int slot = 0; slot < players; slot++) {
+        GREF(int16_t, mp_wide_at(WIDE_SCORE_KILLS, slot)) = 0;
+        GREF(float, mp_wide_at(WIDE_SCORE_HILL, slot)) = 0;
+    }
+
+    GREF(int16_t, mp_wide_at(WIDE_SCORE_TEAM_POINTS, 1)) = 0;
+    GREF(uint8_t, mp_wide_at(WIDE_SCORE_TEAM_FLAGS, 0)) = 0;
+    CHECK(mp_read_live_scores(body));
+
+    /* Only a wide match carries a companion packet. */
+    if (players > MP_DISC_SLOTS) {
+        CHECK(mp_wide_match_read(wide, size, players));
+    }
+
+    /* Check the displayed values on both sides of the disc's last row. */
+    for (int slot = 0; slot < players; slot++) {
+        CHECK(GREF(int16_t, mp_wide_at(WIDE_SCORE_KILLS, slot)) == slot);
+        CHECK(GREF(float, mp_wide_at(WIDE_SCORE_HILL, slot)) == (float)slot);
+    }
+
+    CHECK(GREF(int16_t, mp_wide_at(WIDE_SCORE_TEAM_POINTS, 1)) == players);
+    CHECK(GREF(uint8_t, mp_wide_at(WIDE_SCORE_TEAM_FLAGS, 0)) == 1);
+
+    /* A bad hill time must leave the earlier columns untouched. */
+    GREF(float, mp_wide_at(WIDE_SCORE_HILL, 0)) = NAN;
+    mp_write_live_scores(body);
+    GREF(float, mp_wide_at(WIDE_SCORE_HILL, 0)) = 0;
+    GREF(int16_t, mp_wide_at(WIDE_SCORE_KILLS, 1)) = 0;
+    CHECK(!mp_read_live_scores(body));
+    CHECK(GREF(int16_t, mp_wide_at(WIDE_SCORE_KILLS, 1)) == 0);
+    mp_wide_open(0);
+}
+
+/* Runs the in-memory match tests and optionally records the HUD pictures. */
 int main(int argc, char** argv) {
     /* Memory and the scratchpad far above it; only what is touched is there. */
     openrac_guest_base = calloc(1, (size_t)GUEST_SCRATCHPAD + GUEST_SCRATCHPAD_SIZE);
@@ -2158,6 +2211,10 @@ int main(int argc, char** argv) {
     leave();
 
     wide_room();
+    /* A pair, the disc limit and the largest room exercise both packet layouts. */
+    test_live_scores(2);
+    test_live_scores(MP_DISC_SLOTS);
+    test_live_scores(MP_ROOM_MAX);
 
     /* Without a link the hooks only pass on. */
     begin("off");

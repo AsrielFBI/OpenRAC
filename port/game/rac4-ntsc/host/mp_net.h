@@ -119,6 +119,7 @@ void mp_dme_reset(void);
 void mp_dme_handlers_reset(void);
 void mp_dme_member(int client, int leaves);
 void mp_dme_host(int client);
+/* Delivers a validated message from a room member to its registered game handler. */
 void mp_dme_message(int client, int channel, const uint8_t* body, size_t size);
 
 /* The rows past ten of the match state that `session` sends next. */

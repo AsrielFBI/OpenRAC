@@ -18,6 +18,7 @@
 #include "openrac/net_playback.h"
 #include "rac4_game.h"
 
+/* Updates the network and follows the room's start on both sides of the game's net_update. */
 int func_0015ADA8(void);
 int func_0015ADA8__game(void);
 void func_L00_006EC4C8(gaddr hero);
@@ -555,7 +556,6 @@ void rac4_mp_pump(void) {
     }
 }
 
-/* 0x0015ADA8, net_update: each frame in the menus and in a match. */
 int func_0015ADA8(void) {
     rac4_mp_probe();
     rac4_mp_pump();
@@ -568,6 +568,8 @@ int func_0015ADA8(void) {
         mp_wide_open(0);
     }
 
+    /* Settings are sent during the game's update, before its wait loop checks them. */
+    rac4_mp_match_before_update();
     const int result = func_0015ADA8__game();
 
     rac4_mp_match_update();

@@ -338,35 +338,39 @@ void mp_wide_settings_clear(uint8_t rows[MP_SETTINGS_WIDE]) {
     }
 }
 
-size_t mp_wide_match_write(uint8_t* out, size_t capacity, int slots) {
-    const size_t rows = (size_t)(slots - MP_DISC_SLOTS);
-    size_t n = 0;
+/* Writes the same columns for the first ten players and the extra rows. */
+static void write_scores(uint8_t* out, int first, size_t rows) {
+    /* Include the last row of weapon totals (seen in game code: match_send_state). */
+    for (int table = WIDE_SCORE_WEAPONS_A; table <= WIDE_SCORE_LAST_2; table++) {
+        const size_t size = rows * tables[table].bytes;
 
-    if (slots <= MP_DISC_SLOTS || slots > MP_ROOM_MAX || capacity < rows * MP_MATCH_WIDE_ROW) {
-        return 0;
+        memcpy(out, G(mp_wide_at(table, first)), size);
+        out += size;
     }
-
-    for (int i = WIDE_SCORE_WEAPONS_A; i <= WIDE_SCORE_LAST_2; i++) {
-        memcpy(out + n, G(port_rows(i)), rows * tables[i].bytes);
-        n += rows * tables[i].bytes;
-    }
-
-    return n;
 }
 
-int mp_wide_match_valid(const uint8_t* in, size_t size, int slots) {
-    const size_t rows = (size_t)(slots - MP_DISC_SLOTS);
+/* Replaces a group of rows after the whole packet has passed its checks. */
+static void read_scores(const uint8_t* in, int first, size_t rows) {
+    /* The table order is shared by CHANNEL_MATCH_STATE and RELAY_WIDE_MATCH. */
+    for (int table = WIDE_SCORE_WEAPONS_A; table <= WIDE_SCORE_LAST_2; table++) {
+        const size_t size = rows * tables[table].bytes;
 
-    if (slots <= MP_DISC_SLOTS || slots > MP_ROOM_MAX || size != rows * MP_MATCH_WIDE_ROW) {
-        return 0;
+        memcpy(G(mp_wide_at(table, first)), in, size);
+        in += size;
     }
+}
 
+/* Rejects non-finite times before any of the host's score columns replace the local ones. */
+static int score_columns_valid(const uint8_t* in, size_t rows) {
+    /* The other columns contain integers. */
     for (int i = WIDE_SCORE_WEAPONS_A; i <= WIDE_SCORE_LAST_2; i++) {
+        /* Check every player's time in the two floating-point columns. */
         for (size_t k = 0; (i == WIDE_SCORE_HILL || i == WIDE_SCORE_REAL) && k < rows; k++) {
             float value;
 
-            memcpy(&value, in + 4 * k, 4);
+            memcpy(&value, in + sizeof value * k, sizeof value);
 
+            /* The HUD turns these seconds into whole numbers. */
             if (!isfinite(value)) {
                 return 0;
             }
@@ -378,17 +382,69 @@ int mp_wide_match_valid(const uint8_t* in, size_t size, int slots) {
     return 1;
 }
 
-int mp_wide_match_read(const uint8_t* in, size_t size, int slots) {
+size_t mp_wide_match_write(uint8_t* out, size_t capacity, int slots) {
     const size_t rows = (size_t)(slots - MP_DISC_SLOTS);
 
+    /* A narrow match has no companion packet. */
+    if (slots <= MP_DISC_SLOTS || slots > MP_ROOM_MAX || capacity < rows * MP_MATCH_WIDE_ROW) {
+        return 0;
+    }
+
+    write_scores(out, MP_DISC_SLOTS, rows);
+
+    return rows * MP_MATCH_WIDE_ROW;
+}
+
+int mp_wide_match_valid(const uint8_t* in, size_t size, int slots) {
+    const size_t rows = (size_t)(slots - MP_DISC_SLOTS);
+
+    return slots > MP_DISC_SLOTS && slots <= MP_ROOM_MAX && size == rows * MP_MATCH_WIDE_ROW
+           && score_columns_valid(in, rows);
+}
+
+int mp_wide_match_read(const uint8_t* in, size_t size, int slots) {
+    /* Refuse a partial update before changing any player's score. */
     if (!mp_wide_match_valid(in, size, slots)) {
         return 0;
     }
 
-    for (int i = WIDE_SCORE_WEAPONS_A; i <= WIDE_SCORE_LAST_2; i++) {
-        memcpy(G(port_rows(i)), in, rows * tables[i].bytes);
-        in += rows * tables[i].bytes;
+    read_scores(in, MP_DISC_SLOTS, (size_t)(slots - MP_DISC_SLOTS));
+
+    return 1;
+}
+
+/* A live packet uses the result's columns. The winner and end clock fields can carry team flag
+ * counts because only the final result reads them (seen in game code: net_apply_score_message). */
+enum {
+    kPoints = 0x0E,
+    kFlags = 0x2C,
+    kScores = 0x38
+};
+
+_Static_assert(kScores + MP_DISC_SLOTS * MP_MATCH_WIDE_ROW == MATCH_STATE_BYTES, "score columns");
+
+void mp_write_live_scores(uint8_t* body) {
+    memcpy(
+        body + kPoints, G(mp_wide_at(WIDE_SCORE_TEAM_POINTS, 0)), MP_DISC_SLOTS * sizeof(int16_t)
+    );
+    memcpy(body + kFlags, G(mp_wide_at(WIDE_SCORE_TEAM_FLAGS, 0)), MP_DISC_SLOTS);
+    write_scores(body + kScores, 0, MP_DISC_SLOTS);
+}
+
+int mp_read_live_scores(const uint8_t* body) {
+    const uint8_t* in = body + kScores;
+
+    /* Keep the current scores together if either time column is broken. */
+    if (!score_columns_valid(in, MP_DISC_SLOTS)) {
+        return 0;
     }
+
+    memcpy(
+        G(mp_wide_at(WIDE_SCORE_TEAM_POINTS, 0)), body + kPoints, MP_DISC_SLOTS * sizeof(int16_t)
+    );
+    memcpy(G(mp_wide_at(WIDE_SCORE_TEAM_FLAGS, 0)), body + kFlags, MP_DISC_SLOTS);
+
+    read_scores(in, 0, MP_DISC_SLOTS);
 
     return 1;
 }

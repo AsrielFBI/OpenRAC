@@ -59,13 +59,29 @@
 #define ADDRESS_BYTES 0x9C
 /* 0x0076E838's request on CHANNEL_ROOM_JOIN_REQUEST. */
 #define REQUEST_BYTES 0x58
-#define SLOT_BYTES 0x20
 
 /* A room, its settings or its host's answer: what the game itself gives a wait (0x0015A170). */
 #define WAIT_MS 15000
 /* From the host's start to the map. A start further away than the second is wrong. */
 #define START_MS 4000
 #define START_FAR_MS 6000
+
+/* The most a loaded console waits for the other maps, in room milliseconds. */
+enum {
+    kMapWaitMs = 10000
+};
+
+/* The creation time belongs to the player object. The other fields belong to its network record
+ * (seen in game code: net_create_player, net_player_records_release_all and level_main_loop). */
+enum {
+    kPlayerObject = 0x04,
+    kLocalPlayer = 0x08,
+    kPlayerPresent = 0x0A,
+    kReleasePending = 0x0C,
+    kPlayerSpawned = 0x0E,
+    kCreatedMs = 0x1C
+};
+
 /* The longest a map loads before the server gives this console up, in seconds. */
 #define MAP_LOAD_S 120
 #define SPLIT_LEVELS 20
@@ -75,9 +91,15 @@ int func_0015D818(void);
 int func_0015A170(gaddr address);
 int func_0015AA58(void);
 void func_0015B370(void);
+/* Calls the map's remote hero callback (seen in game code: net_player_record_spawn). */
+void func_0015EF00(gaddr record);
 void func_001608D0(int mode);
 void func_0015F0D0(void);
 void func_0045CA60(int level, int warp, int mission);
+/* Counts and caches the teams present (seen in game code: match_get_team_count). */
+int func_0053FAC8(void);
+/* Sends match state to `client`, or everyone for -1 (seen in game code: match_send_state). */
+void func_00540B40(int client);
 void func_L00_00707A98(void);
 void func_L00_0075C110(void);
 
@@ -87,12 +109,22 @@ enum {
     PLAYED_AND_SEEN
 };
 
+/* One map's wait, kept across a change of host or a resumed link. */
+struct MapStart {
+    int64_t local_limit_ms; /* Monotonic deadline, zero until the local hero exists. */
+    uint32_t start_ms;      /* Latest start on the room clock, or the confirmed start. */
+    int released;           /* Stays set through the fade even if older settings arrive. */
+    int complete;           /* Every occupied slot has had a hero on this host. */
+};
+
+/* The game thread follows one room from staging through its rematches. */
 static struct {
     enum mp_match_phase phase;
     int trouble, reason, played, hosting;
     int64_t since;
     struct mp_advert game;
     struct mp_match_player player;
+    struct MapStart map;
 } match;
 
 static void enter(enum mp_match_phase phase) {
@@ -215,8 +247,7 @@ static void ask_for_slots(void) {
     );
 }
 
-/* 0x0075C2C8 without its screen: the skins' models out of level 0's pack, the
- * players' options, then the map. */
+/* Loads the skins, the players' options and the map (seen in game code: 0x0075C2C8). */
 static void start_map(void) {
     const gaddr s = settings();
     const int locals = rac4_mp_client()->locals;
@@ -227,6 +258,7 @@ static void start_map(void) {
     }
 
     match.played = 0;
+    match.map = (struct MapStart){0};
     openrac_net_hits_reset();
     mp_client_loading(rac4_mp_client(), MAP_LOAD_S);
     /* A page's models go while the level that made them is there: the loading picture lets go of what is
@@ -288,6 +320,242 @@ static int last_match(void) {
            && has_slot();
 }
 
+/* Returns the current record for an occupied slot, excluding objects on their way out. */
+static gaddr player_record(int slot) {
+    const int client = slot_byte(WIDE_GS_CLIENTS, slot);
+    const gaddr record = mp_wide_at(WIDE_NET_RECORDS, slot);
+    const gaddr data = GREF(gaddr, record + kPlayerObject);
+
+    /* A departure can precede the release of the player's object by a frame. */
+    if (client >= MP_ROOM_MAX || GREF(int32_t, record) != client || !data
+        || !GREF(int16_t, record + kPlayerPresent) || GREF(int16_t, record + kReleasePending)
+        || GREF(int32_t, data + PLAYER_SLOT) != slot) {
+        return 0;
+    }
+
+    return record;
+}
+
+/* Checks a room time against this map's lifetime even when the clock wraps. */
+static int on_this_map(uint32_t stamp, uint32_t now) {
+    const uint32_t at = GREF(uint32_t, settings() + SETTINGS_MAP_AT);
+
+    return (int32_t)(stamp - at) >= 0 && (int32_t)(now - stamp) >= 0;
+}
+
+/* Counts both players on a split screen and a host outside slot zero. */
+static int all_loaded(struct MapStart* map, uint32_t now) {
+    int ready = 0;
+
+    /* The first player object dates the load even if its console is still waiting for other heroes
+     * before reporting state 8 (seen in game code: match_level_state_reset and level_main_loop). */
+    for (int slot = 0; slot < mp_wide_slots(); slot++) {
+        const gaddr record = player_record(slot);
+
+        /* A missing player prevents only the early start. */
+        if (!record) {
+            continue;
+        }
+
+        const gaddr data = GREF(gaddr, record + kPlayerObject);
+        const uint32_t loaded = GREF(uint32_t, data + kCreatedMs);
+        const uint32_t deadline = loaded + kMapWaitMs;
+
+        /* A departure or replay must not move the first known load forward. */
+        if (on_this_map(loaded, now) && (int32_t)(deadline - map->start_ms) < 0) {
+            map->start_ms = deadline;
+        }
+
+        /* Only the other consoles send reports (seen in game code: level_main_loop). */
+        if (mp_hero_live(slot)
+            && (GREF(int16_t, record + kLocalPlayer)
+                || slot_byte(WIDE_GS_STATES, slot) == SLOT_LOADED)) {
+            ready++;
+        }
+    }
+
+    return ready && ready == GREF(uint8_t, settings() + SETTINGS_PLAYERS);
+}
+
+/* Checks for the local spawn because network updates also run during loading (seen in game code:
+ * level_main_loop). */
+static int local_loaded(void) {
+    /* Slots need not follow the order of the consoles in the room. */
+    for (int slot = 0; slot < mp_wide_slots(); slot++) {
+        const gaddr record = mp_wide_at(WIDE_NET_RECORDS, slot);
+
+        /* The local flags are set before trying to publish the object. A broken link must not
+         * prevent the wait from starting (seen in game code: net_create_player). */
+        if (GREF(int16_t, record + kLocalPlayer) && GREF(int16_t, record + kPlayerPresent)
+            && slot_byte(WIDE_GS_CLIENTS, slot) == GREF(int32_t, NET_CONSOLE)) {
+            return 1;
+        }
+    }
+
+    return 0;
+}
+
+/* Publishes the host's deadline and limits the local wait even with a silent host. */
+static void wait_for_maps(struct MapStart* map) {
+    const gaddr s = settings();
+    const uint32_t now = GREF(uint32_t, NET_TIME);
+    const int64_t local = openrac_net_ms();
+
+    /* A room clock correction or a stalled reconnect cannot restart the local wait. */
+    if (!map->local_limit_ms) {
+        map->local_limit_ms = local + kMapWaitMs;
+        map->start_ms = now + kMapWaitMs;
+    }
+
+    const uint32_t announced = GREF(uint32_t, s + SETTINGS_START);
+
+    /* A console can finish loading after the host has started play. */
+    if (!map->released && GREF(uint8_t, s + SETTINGS_STATES) == SLOT_LOADED) {
+        const int valid = announced != UINT32_MAX && on_this_map(announced, now);
+
+        /* A start outside this map's lifetime cannot tell a late player how much time is left. */
+        map->start_ms = valid ? announced : now;
+        map->released = 1;
+    }
+
+    /* Guests can meet the deadline even if they miss the host's start. */
+    if (!map->released) {
+        const int ready = all_loaded(map, now);
+
+        /* Follow the host's deadline. An elected host also keeps any earlier load it saw. */
+        if (announced != UINT32_MAX && on_this_map(announced - kMapWaitMs, now)
+            && (!is_host() || (int32_t)(announced - map->start_ms) < 0)) {
+            map->start_ms = announced;
+        }
+
+        /* A corrected room clock can still be behind when the local wait ends. */
+        if (((is_host() && ready) || local >= map->local_limit_ms)
+            && (int32_t)(map->start_ms - now) > 0) {
+            map->start_ms = now;
+        }
+
+        map->released = (int32_t)(now - map->start_ms) >= 0;
+    }
+
+    /* State 7 still loads the map on older builds. State 8 starts the normal fade and cameras
+     * (seen in game code: level_main_loop). */
+    if (is_host() || map->released) {
+        GREF(uint32_t, s + SETTINGS_START) = map->start_ms;
+    }
+
+    /* Repeat through the fade so a delayed state 7 cannot cancel the start. */
+    if (map->released) {
+        GREF(uint8_t, s + SETTINGS_STATES) = SLOT_LOADED;
+    }
+}
+
+/* Seeds the clock once, unless the host's live match message already set it. */
+static void start_clock(const struct MapStart* map) {
+    /* Fields set before the first broadcast (seen in game code: match_state_init, match_update). */
+    enum {
+        kBegan = MATCH_STATE + 4,
+        kState = MATCH_STATE + 8,
+        kTeams = MATCH_STATE + 0xC
+    };
+
+    /* The disc's fast path may have started play after the last network update. */
+    if (!map->released || RAC4_HERE(int32_t, kBegan) != -1 || map->start_ms == UINT32_MAX) {
+        return;
+    }
+
+    /* Keep the agreed time even on a host whose own load ran past it. */
+    RAC4_HERE(uint32_t, kBegan) = map->start_ms;
+    RAC4_HERE(int32_t, kState) = 1;
+
+    /* Send the initial team count with the clock (seen in game code: match_update). */
+    if (is_host()) {
+        RAC4_HERE(int32_t, kTeams) = func_0053FAC8();
+        func_00540B40(-1);
+    }
+}
+
+/* Spawns remote records that arrived after the last pass of the disc's wait loop. */
+static void spawn_late_players(void) {
+    uint32_t sent = 0;
+
+    /* The spawn callback installs the hero under the object's slot (seen in game code:
+     * net_player_record_spawn and hero_net_spawn_remote). */
+    for (int slot = 0; slot < mp_wide_slots(); slot++) {
+        const gaddr record = player_record(slot);
+
+        /* Replays of an existing object must leave its hero alone. */
+        if (record && !GREF(int16_t, record + kLocalPlayer)
+            && !GREF(int16_t, record + kPlayerSpawned) && !mp_hero(slot)) {
+            const int client = GREF(int32_t, record);
+
+            func_0015EF00(record);
+
+            /* A map with no callback leaves the record for another pass. */
+            if (!mp_hero(slot)) {
+                continue;
+            }
+
+            /* Zero makes the game recount heroes and teams for the victory checks on the next
+             * frame (seen in game code: match_update, match_count_players). */
+            RAC4_HERE(int32_t, MATCH_STATE + 0x6C) = 0;
+            RAC4_HERE(int32_t, MATCH_STATE + 0x70) = 0;
+            /* The team count has a separate cache (seen in game code: match_get_team_count). */
+            RAC4_HERE(int32_t, 0x00220DD8u) = 0;
+
+            /* Send the running match once per console even when both split-screen heroes arrive. */
+            if (is_host() && !(sent & (1u << client))) {
+                func_00540B40(client);
+                sent |= 1u << client;
+            }
+        }
+    }
+}
+
+void rac4_mp_match_before_update(void) {
+    /* Older guests cannot spawn a missing player in play. Keep sending the deadline with state 7
+     * until all heroes appear, so those guests still have their full wait to spawn them. */
+    if (match.phase != MATCH_PLAYING || !match.map.released || match.map.complete || !is_host()
+        || !settings() || GREF(int32_t, NET_ALONE) || !rac4_in_level()
+        || GREF(int32_t, OPENRAC_DATA(CHANGE_PENDING))) {
+        return;
+    }
+
+    /* A vacated slot no longer needs a hero. */
+    for (int slot = 0; slot < mp_wide_slots(); slot++) {
+        /* The game sees state 8 again after the network update. */
+        if (slot_byte(WIDE_GS_CLIENTS, slot) != UINT8_MAX && !mp_hero(slot)) {
+            GREF(uint8_t, settings() + SETTINGS_STATES) = SLOT_STARTED;
+            return;
+        }
+    }
+
+    match.map.complete = 1;
+}
+
+/* Follows the room's start only on its loaded online map. */
+static void update_map(void) {
+    /* The map's overlay also runs during loading and on the way back to staging. */
+    if (!settings() || GREF(int32_t, NET_ALONE) || GREF(int32_t, OPENRAC_DATA(CHANGE_PENDING))) {
+        return;
+    }
+
+    const int mode = GREF(int32_t, GAME_MODE);
+
+    /* Restore the host's local state after publishing the deadline for older guests. */
+    if (match.map.released && is_host()) {
+        GREF(uint8_t, settings() + SETTINGS_STATES) = SLOT_LOADED;
+    }
+
+    /* Once the wait starts, a missing record cannot suspend it. */
+    if (mode == MODE_ASSEMBLE && (match.map.local_limit_ms || local_loaded())) {
+        wait_for_maps(&match.map);
+    } else if (mode == MODE_PLAY && match.map.local_limit_ms) {
+        /* The first match frame needs the same start even without the host's first broadcast. */
+        start_clock(&match.map);
+        spawn_late_players();
+    }
+}
+
 void rac4_mp_match_update(void) {
     struct mp_client* c = rac4_mp_client();
     const int late = openrac_net_ms() - match.since > WAIT_MS;
@@ -297,10 +565,15 @@ void rac4_mp_match_update(void) {
     }
 
     if (GREF(int32_t, CURRENT_LEVEL) != 0) {
-        /* The map is up: the server may count this console as present again. */
-        if (match.phase == MATCH_PLAYING && !match.played && rac4_in_level() && c) {
-            mp_client_loading(c, 0);
-            match.played = PLAYED;
+        /* The map can still take players after the server counts this console as present. */
+        if (match.phase == MATCH_PLAYING && rac4_in_level() && c) {
+            /* End the server's loading allowance once per map. */
+            if (!match.played) {
+                mp_client_loading(c, 0);
+                match.played = PLAYED;
+            }
+
+            update_map();
         }
 
         return;
@@ -490,7 +763,7 @@ void rac4_mp_match_leave(void) {
 }
 
 int rac4_mp_match_change(int slot, int team, int skin, int ready) {
-    uint8_t body[SLOT_BYTES] = {0};
+    uint8_t body[kSlotBytes] = {0};
 
     if (match.phase != MATCH_STAGING || slot < 0 || slot >= mp_wide_slots() || skin < 0
         || skin >= MP_SKINS || team < 0 || team >= mp_wide_slots()
@@ -521,7 +794,7 @@ int rac4_mp_match_change(int slot, int team, int skin, int ready) {
     mp_client_send(rac4_mp_client(), flags, to, CHANNEL_SLOT_UPDATE, body, sizeof body);
 
     if (ready) {
-        body[6] = SLOT_READY;
+        body[kSlotState] = SLOT_READY;
         mp_client_send(rac4_mp_client(), flags, to, CHANNEL_SLOT_UPDATE, body, sizeof body);
     }
 

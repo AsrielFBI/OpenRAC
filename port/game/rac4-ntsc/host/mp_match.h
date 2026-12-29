@@ -56,7 +56,7 @@ int rac4_mp_match_join2(const struct mp_match_player* player, const uint8_t* res
 int rac4_mp_match_invited(const struct mp_match_player* player);
 void rac4_mp_match_leave(void);
 
-/* In the staging room: this console's own slots, and the host's start. */
+/* Changes a local staging slot. Returns zero for another player's slot or a bad choice. */
 int rac4_mp_match_change(int slot, int team, int skin, int ready);
 int rac4_mp_match_can_start(void);
 int rac4_mp_match_start(void);
@@ -70,7 +70,9 @@ int rac4_mp_match_countdown(void);
 /* 1 when a match was played since the last time this was asked for with `seen`. */
 int rac4_mp_match_played(int seen);
 
-/* Each frame in level 0, and once in a map. */
+/* Keeps the disc's spawn loop available to older guests while a player is missing. */
+void rac4_mp_match_before_update(void);
+/* Updates the room, the map's start and late players after each network update. */
 void rac4_mp_match_update(void);
 /* The client's events. */
 void rac4_mp_match_refused(int reason);

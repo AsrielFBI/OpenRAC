@@ -4,6 +4,14 @@ Problems found and understood but not properly fixed yet: what happens, why,
 what the port does about it for now, and what the real fix needs. Remove an
 entry when its proper fix lands.
 
+## Deadlocked online play with a late map load
+
+A room member can finish loading after play starts. The host can send the clock, score tables
+and node owners. The relay replays settings and player objects, but a missed event can leave a
+flag, vehicle, pickup or node in the wrong state. A full repair needs a current copy of those
+objects and an order for applying later events. Older builds can miss heroes that appear after
+the wait. See the [Deadlocked protocol](../../port/game/rac4-ntsc/docs/MP_PROTOCOL.md).
+
 ## Ratchet & Clank: the moby pool fills up (Gaspar's Pilot's Helmet)
 
 **Seen:** a player crash on 0.8.3 (PAL, Windows), 2026-10-20: Gaspar

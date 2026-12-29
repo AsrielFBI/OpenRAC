@@ -128,8 +128,49 @@ there is no network, and a match with no network runs as on the disc.
   (0x0015F110, 0x0015F1D0, 0x0015F228), so the port gives them the object the callback is about.
 - **The host gives the settings up** when a match starts (0x0015F0D0). The port keeps them the host's
   and passes them on when he leaves.
-- **Starting a match**: state 7 in slot 0, `settings` + 0x1A0 = the clock and 4 s, 0x0015F0D0, then the
-  level through 0x0045CA60. Mode 15 of the frame loop waits for every player.
+- **Starting a match** closes the room to new players. State 7 in slot 0 and the room clock plus
+  4 s at `settings` + 0x1A0 start the countdown. The map loads through 0x0015F0D0 and 0x0045CA60.
+
+### Waiting for other players
+
+On the disc, mode 15 (`GAME_STATE_MATCH_WAIT` in `level_main_loop`) spawns remote heroes. A guest
+reports state 8 for its local slots on channel 20 once it counts a network record for every hero
+including bots. The host checks the reports and the heroes. Each console also ticks a local
+1500-tick timer, about 25 s at 60 updates per second. Expiry sets slot 0 to 8 even with missing
+heroes or reports. The wide room changes the loop bounds, leaving the timer in place. This takes
+two passes through the fade and depends on the console still running the loop.
+
+For NTSC-U and PAL, `mp_match.c` uses the time `net_create_player` puts at +0x1C of each player
+object as the load time. The local record distinguishes the wait from earlier network updates
+during loading. The host publishes the earliest load time plus `kMapWaitMs` (10 s) at `settings`
++0x19C while slot 0 is still 7. It starts sooner if all occupied slots have heroes and every
+guest has reported. A split screen has a slot per player. A change of host, a departure or a
+replay does not restart the wait. Load reports clear the unused text so older builds accept them.
+
+State 8 in slot 0 starts the fade. If a hero is missing at the deadline, the host still sends
+state 7 with the deadline until all occupied slots have heroes. This gives older guests their
+usual time to spawn those heroes. The host restores state 8 locally after each network update.
+A guest missing the start uses the deadline it saw in the settings or calculated from player
+objects. Even without either message it waits at most 10 s on its own monotonic clock after
+loading. With a silent host or a broken link, consoles can start on different frames. The host's
+channel 5 message supplies the match clock when it arrives.
+
+### A room member who loads late
+
+The disc calls `net_player_record_spawn` in the wait. During play the port also calls it for a
+new remote record in its assigned slot. The map's `hero_net_spawn_remote` uses the slot's skin,
+the player's team, position, health and equipment. The game recounts heroes and teams after a
+late spawn. Messages that need the sender's hero can then leave the queue. The host sends the
+late console the running match on channel 5, including the start time, scores and node owners.
+
+The relay can replay the settings and player objects. There is no full replay of map objects.
+Missing events can leave node upgrades and timers, flag carriers or drops, vehicle occupants
+and damage, or pickup availability and respawn times out of date. Older builds have no spawn
+pass during play and can miss a late hero. A silent host cannot send current scores or settle
+the match until it returns or another host takes over.
+
+`rac4_mp_net` exercises the wait and deferred messages. `rac4_mp_match` checks the score columns.
+Both use in-memory rooms of 2, 10 and 24 players.
 
 ## 8. What the server needs (OpenRAC/Server)
 
@@ -260,7 +301,7 @@ through the packet handler as `PACKET_PARTY` with the opcode `PARTY_LIST2` first
 | `rac4_mp_match_can_start()`, `_start()` | the host: every guest is ready, and go |
 | `rac4_mp_match_countdown()` | seconds to the map, -1 before the start |
 | `rac4_mp_match_leave()` | leaves the room, the link stays |
-| `rac4_mp_match_update()` | every frame in level 0; `net_update` calls it |
+| `rac4_mp_match_update()` | called by `net_update` in level 0 and on the map |
 | `rac4_mp_match_phase()` | NONE, ENTERING, SETTINGS, ASKING, STAGING, STARTING, PLAYING |
 | `rac4_mp_match_trouble()` | why a room was refused or lost, told once; `_reason()` has the server's |
 | `mp_client_kick(c, client)` | the host, with `FEATURE_KICK` |
@@ -356,6 +397,13 @@ of its own. 5 is the match's state while byte 0xC is not 0x82, and its result wh
 | 0x45C | f32[10] seconds on the hill |
 | 0x484 | f32[10] |
 | 0x4AC | three s16[10]: the last, 0x4D4, a player's Conquest score |
+
+The host marks a running state sent to one late console with `R4LS` at +0x00 and state 1 at +0x0C.
+The disc's `net_apply_score_message` reads only the clock, team count, state and eight node owners
+for a running match. The port also reads all ten rows at +0x38, team points at +0x0E and ten
+team flag counts at +0x2C. Extra rows wait in the same order as their channel 5 messages. As for
+the final result, the receiver counts queued kills before replacing the scores. The ordinary
+start broadcast and the final result keep their disc layouts.
 
 A player's score is his Conquest score in that mode; in the others kills less suicides (not on the hill),
 ten for each capture and his seconds on the hill **C**.

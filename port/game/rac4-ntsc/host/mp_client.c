@@ -1114,6 +1114,11 @@ static int enqueue(struct mp_client* c, int packet, int32_t from, uint32_t gener
         }
     }
 
+    /* Hold extra scores with their match message while the host's hero is still loading. */
+    if (packet == PACKET_RELAY && r.n && r.p[0] == RELAY_WIDE_MATCH) {
+        channel = CHANNEL_MATCH_STATE;
+    }
+
     if (stream) {
         drop_older(c, from, stream);
     }

@@ -38,6 +38,7 @@ int func_01E9DF88(void);
 int func_01E9E060(gaddr out, int client);
 int func_01E9E0C0(int connection, int send_wait, int receive_wait);
 int func_01E9E138(gaddr id_out, gaddr handler);
+/* Sends a game message through the relay, including the extra rows of a wide match. */
 int func_01E9E198(int flags, int connection, int to, int group, int id, int size, gaddr body);
 int func_01E9E270(int flags, int connection, int to, int channel, int size, gaddr body);
 int func_01E9E360(gaddr request, gaddr result);
@@ -59,6 +60,8 @@ int func_01E9EB08(gaddr options, gaddr result);
 int func_01EA2750(gaddr request);
 int func_01EC9730(gaddr out, int connection);
 int func_0015DBB8(void);
+/* Counts kills waiting for the next frame (seen in game code: match_flush_kill_queue). */
+void func_00543338(void);
 
 /* A room whose seats are known: before that this console has no number. */
 static int in_room(void) {
@@ -113,14 +116,24 @@ void mp_dme_wide_match(int32_t session, const uint8_t* body, size_t size) {
     }
 }
 
-/* A wide result needs the host's preceding rows. They become live only after the
- * last queued kills have been counted, alongside the first ten (mp_results.c). */
+/* A running match has no end reason (seen in game code: net_apply_score_message). These four bytes
+ * distinguish a complete score update from the disc's initial clock broadcast. */
+static const uint8_t kLiveScores[] = {'R', '4', 'L', 'S'};
+
+/* Returns whether this running state also carries scores for a late console. */
+static int has_live_scores(const uint8_t* body) {
+    return body[MATCH_STATE_KIND] == 1 && !memcmp(body, kLiveScores, sizeof kLiveScores);
+}
+
+/* Requires the host's preceding rows whenever a score update would also replace the first ten. */
 static int has_rows(int client, const uint8_t* body) {
     const struct mp_client* c = mp_net_client();
     const int slots = mp_wide_slots();
     const struct mp_member* from = mp_client_member_at(c, client);
 
-    if (slots <= MP_DISC_SLOTS || body[MATCH_STATE_KIND] != MATCH_FINAL) {
+    /* A clock broadcast on its own takes no scores. */
+    if (slots <= MP_DISC_SLOTS
+        || (body[MATCH_STATE_KIND] != MATCH_FINAL && !has_live_scores(body))) {
         return 1;
     }
 
@@ -169,6 +182,16 @@ void mp_dme_message(int client, int channel, const uint8_t* body, size_t size) {
     }
 
     memcpy(G(buffer), body, size);
+
+    /* Count queued kills before replacing the totals, as for a final result in mp_results.c. */
+    if (channel == CHANNEL_MATCH_STATE && has_live_scores(body)) {
+        func_00543338();
+
+        /* A bad first table also rules out the rows past ten. */
+        if (mp_read_live_scores(body)) {
+            mp_dme_finish_scores();
+        }
+    }
 
     /* Who sent an event is who it came from. */
     if (channel == CHANNEL_GUBER_EVENT && mp_wide_slots() > MP_NARROW) {
@@ -455,6 +478,13 @@ int func_01E9E198(int flags, int connection, int to, int group, int id, int size
 
     memcpy(bytes, G(body), (size_t)size);
 
+    /* Only the slot and state are filled for a load report (seen in game code: level_main_loop).
+     * Older receivers check both text fields for terminators even on this path. */
+    if (id == CHANNEL_SLOT_UPDATE && size == kSlotBytes && bytes[kSlotState] == SLOT_LOADED) {
+        memset(bytes + sizeof(int32_t), 0, (size_t)size - sizeof(int32_t));
+        bytes[kSlotState] = SLOT_LOADED;
+    }
+
     if (id == CHANNEL_PLAYER_STATE_STREAM) {
         openrac_net_playback_own_send(bytes, (size_t)size);
     }
@@ -463,8 +493,19 @@ int func_01E9E198(int flags, int connection, int to, int group, int id, int size
         mp_push_whole(bytes);
     }
 
-    if (id == CHANNEL_MATCH_STATE && !send_rows(c, to)) {
-        return DME_NO_CONNECTION;
+    /* A late console also needs the current scores. Ordinary broadcasts keep their disc format. */
+    if (id == CHANNEL_MATCH_STATE) {
+        /* State 1 is the running match (seen in game code: match_update). */
+        if (to >= 0 && to < MP_ROOM_MAX && size == MATCH_STATE_BYTES
+            && bytes[MATCH_STATE_KIND] == 1) {
+            memcpy(bytes, kLiveScores, sizeof kLiveScores);
+            mp_write_live_scores(bytes);
+        }
+
+        /* The receiver needs the extra rows before the first ten. */
+        if (!send_rows(c, to)) {
+            return DME_NO_CONNECTION;
+        }
     }
 
     if (!mp_client_send(c, flags, to, id, bytes, (size_t)size)) {

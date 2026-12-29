@@ -248,6 +248,9 @@ static struct {
     int got, channel, client;
     uint8_t body[MP_PACKET_MAX];
     int updates;
+    int broadcasts; /* Starts the host sent to everyone. */
+    int snapshots;  /* Live match states sent to late consoles. */
+    int recipient;  /* Seat that received the last live state. */
 } game;
 
 static void on_joined_game(gaddr words) {
@@ -1372,6 +1375,329 @@ static void test_wide_change(void) {
     mp_wide_open(0);
 }
 
+/* ---- Waiting for the map ---- */
+
+/* Times on the simulated room clock, and the smallest room and first map used by the tests. */
+enum {
+    kSecondMs = 1000,
+    kWaitMs = 10 * kSecondMs,
+    kPair = 2,
+    kFirstMap = 41
+};
+
+/* Fields of the session, player record, hero and match (seen in game code: net_create_player,
+ * hero_net_spawn_remote, net_player_record_spawn and match_update). */
+enum {
+    kHostByte = NET_STATE + 0x250,
+    kRecordObject = 4,
+    kRecordLocal = 8,
+    kRecordPresent = 0xA,
+    kRecordSpawned = 0xE,
+    kRecordHeader = 0x10,
+    kLoadedMs = 0x1C,
+    kHeroLink = 0x2F28,
+    kMatchStart = MATCH_STATE + 4
+};
+
+/* Five seconds before the room clock wraps. */
+static const uint32_t kFirstMs = UINT32_MAX - 5 * kSecondMs;
+
+/* Fills the fields used by the wait loop (seen in game code: net_create_player and
+ * net_on_player_object_created). A remote record has no hero until the spawn callback runs. */
+static gaddr load_player(int slot, uint32_t loaded) {
+    const gaddr record = mp_wide_at(WIDE_NET_RECORDS, slot);
+    const gaddr data = openrac_guest_static(PLAYER_DATA_BYTES);
+    const int client = GREF(uint8_t, mp_wide_at(WIDE_GS_CLIENTS, slot));
+
+    GREF(int32_t, record) = client;
+    GREF(gaddr, record + kRecordObject) = data;
+    GREF(int16_t, record + kRecordLocal) = client == GREF(int32_t, NET_CONSOLE);
+    GREF(int16_t, record + kRecordPresent) = 1;
+    GREF(int32_t, data + PLAYER_SLOT) = slot;
+    GREF(uint32_t, data + kLoadedMs) = loaded;
+
+    return record;
+}
+
+/* Links a hero to its record for mp_hero_live (seen in game code: hero_net_spawn_remote). */
+static void put_hero(gaddr record) {
+    const gaddr data = GREF(gaddr, record + kRecordObject);
+    const int slot = GREF(int32_t, data + PLAYER_SLOT);
+    const gaddr hero = openrac_guest_static(kHeroLink + sizeof(gaddr));
+
+    CHECK(record == mp_wide_at(WIDE_NET_RECORDS, slot) && !mp_hero(slot));
+    GREF(gaddr, hero + kHeroLink) = record;
+    GREF(gaddr, mp_wide_at(WIDE_HERO_LIST, slot)) = hero;
+}
+
+/* Stands in for net_player_record_spawn. Only an unspawned remote record may get here. */
+void func_0015EF00(gaddr record) {
+    CHECK(!GREF(int16_t, record + kRecordLocal) && !GREF(int16_t, record + kRecordSpawned));
+    put_hero(record);
+    GREF(int16_t, record + kRecordSpawned) = 1;
+}
+
+/* Returns the two teams of the test match. */
+int func_0053FAC8(void) {
+    return kPair;
+}
+
+/* Records the recipients of match_send_state without running the map. */
+void func_00540B40(int client) {
+    /* The host broadcasts once, then sends to individual late consoles. */
+    if (client == -1) {
+        game.broadcasts++;
+    } else {
+        game.snapshots++;
+        game.recipient = client;
+    }
+}
+
+/* Loads a room through the normal countdown. The first guest can take over from slot zero. */
+static struct mp_client* begin_wait(int players, int locals) {
+    struct mp_client* c = guest_enter();
+    c->locals = locals;
+    c->room.capacity = players;
+
+    /* Give every console a seat. A second local player shares seat one. */
+    for (int n = c->room.count; n < players - locals + 1; n++) {
+        c->room.member[n] = (struct mp_member){.session = c->room.host + n, .client = n};
+        c->room.count++;
+    }
+
+    GREF(int32_t, NET_CONSOLE) = 1;
+    GREF(uint32_t, NET_TIME) = kFirstMs - kSecondMs;
+    rac4_mp_match_update();
+    join_objects();
+    settings_fill(G(SETUP));
+    GREF(gaddr, NET_SETTINGS) = SETUP;
+    GREF(uint8_t, SETUP + SETTINGS_PLAYERS) = (uint8_t)players;
+    GREF(uint32_t, SETUP + SETTINGS_MAP_AT) = GREF(uint32_t, NET_TIME);
+    GREF(int32_t, SETUP + SETTINGS_START) = -1;
+
+    /* Clear the records as a new session does, including the rows above ten. */
+    for (int slot = 0; slot < mp_wide_slots(); slot++) {
+        memset(G(mp_wide_at(WIDE_NET_RECORDS, slot)), 0, kRecordHeader);
+        GREF(gaddr, mp_wide_at(WIDE_HERO_LIST, slot)) = 0;
+
+        /* Free rows keep the sentinel from the settings. */
+        if (slot < players) {
+            /* A second player on the same console takes the last slot. */
+            const int client = slot < c->room.count ? slot : 1;
+
+            GREF(uint8_t, mp_wide_at(WIDE_GS_CLIENTS, slot)) = (uint8_t)client;
+            c->slot_client[slot] = (uint8_t)client;
+        }
+    }
+
+    GREF(uint8_t, SETUP + SETTINGS_STATES) = SLOT_STARTED;
+    rac4_mp_match_update();
+    rac4_mp_match_update();
+    CHECK(
+        rac4_mp_match_phase() == MATCH_PLAYING && session.level == rac4_mp_level(kFirstMap, locals)
+    );
+    in_level = 1;
+    GREF(int32_t, CURRENT_LEVEL) = session.level;
+    GREF(int32_t, GAME_MODE) = MODE_ASSEMBLE;
+    /* match_state_init leaves the clock unset until play (seen in game code). */
+    GREF(int32_t, kMatchStart) = -1;
+    game.broadcasts = 0;
+    game.snapshots = 0;
+    GREF(uint32_t, NET_TIME) = kFirstMs;
+    rac4_mp_match_update();
+    CHECK(GREF(int32_t, SETUP + SETTINGS_START) == -1);
+
+    return c;
+}
+
+/* Releases the simulated session before the next map. */
+static void end_wait(void) {
+    in_level = 0;
+    GREF(int32_t, CURRENT_LEVEL) = 0;
+    GREF(int32_t, GAME_MODE) = MODE_PLAY;
+    rac4_mp_match_leave();
+    rac4_mp_close();
+    mp_wide_open(0);
+}
+
+/* Checks that a silent host in slot zero cannot block a guest or undo the start during the fade. */
+static void test_silent_host(int players) {
+    struct mp_client* c = begin_wait(players, 1);
+    put_hero(load_player(1, kFirstMs));
+    rac4_mp_match_update();
+    GREF(uint32_t, NET_TIME) += kWaitMs - 1;
+    rac4_mp_match_update();
+    CHECK(GREF(uint8_t, SETUP + SETTINGS_STATES) == SLOT_STARTED);
+    CHECK(GREF(int32_t, SETUP + SETTINGS_START) == -1);
+
+    /* Losing the link and asking for the seat again does not give the host another wait. */
+    c->resume.until = 1;
+    GREF(uint32_t, NET_TIME)++;
+    rac4_mp_match_update();
+    CHECK(GREF(uint8_t, SETUP + SETTINGS_STATES) == SLOT_LOADED);
+    c->resume.until = 0;
+    GREF(uint8_t, SETUP + SETTINGS_STATES) = SLOT_STARTED;
+    GREF(int32_t, SETUP + SETTINGS_START) = -1;
+    rac4_mp_match_update();
+    CHECK(GREF(uint8_t, SETUP + SETTINGS_STATES) == SLOT_LOADED);
+    CHECK(GREF(uint32_t, SETUP + SETTINGS_START) == kFirstMs + kWaitMs);
+    end_wait();
+}
+
+/* Checks that a reconnect during the local spawn still leaves the wait bounded. */
+static void test_unpublished_player(void) {
+    struct mp_client* c = begin_wait(kPair, 1);
+    const gaddr record = load_player(1, kFirstMs);
+
+    /* The local flags survived the failed attempt to create the object. */
+    GREF(gaddr, record + kRecordObject) = 0;
+    c->resume.until = 1;
+    rac4_mp_match_update();
+    GREF(uint32_t, NET_TIME) += kWaitMs;
+    rac4_mp_match_update();
+    CHECK(GREF(uint8_t, SETUP + SETTINGS_STATES) == SLOT_LOADED);
+    c->resume.until = 0;
+    end_wait();
+}
+
+/* Checks that a host outside slot zero starts on the last report, including the wide rows. */
+static void test_last_report(int players) {
+    struct mp_client* c = begin_wait(players, 1);
+    const int last = players - 1;
+
+    c->room.host = c->session;
+    GREF(uint8_t, kHostByte) = 1;
+    GREF(uint8_t, SETUP + SETTINGS_CLIENTS) = UINT8_MAX;
+    GREF(uint8_t, SETUP + SETTINGS_PLAYERS)--;
+
+    /* The other guests have reported, except for the last slot. */
+    for (int slot = 1; slot < players; slot++) {
+        put_hero(load_player(slot, kFirstMs));
+        GREF(uint8_t, mp_wide_at(WIDE_GS_STATES, slot)) = SLOT_LOADED;
+    }
+
+    GREF(uint8_t, mp_wide_at(WIDE_GS_STATES, last)) = SLOT_READY;
+    rac4_mp_match_update();
+    CHECK(GREF(uint8_t, SETUP + SETTINGS_STATES) == SLOT_STARTED);
+    CHECK(GREF(uint32_t, SETUP + SETTINGS_START) == kFirstMs + kWaitMs);
+    GREF(uint8_t, mp_wide_at(WIDE_GS_STATES, last)) = SLOT_LOADED;
+    rac4_mp_match_update();
+    CHECK(GREF(uint8_t, SETUP + SETTINGS_STATES) == SLOT_LOADED);
+    CHECK(GREF(uint32_t, SETUP + SETTINGS_START) == kFirstMs);
+    end_wait();
+}
+
+/* Checks that a lost report cannot delay a host which finished after the deadline. */
+static void test_lost_report(void) {
+    struct mp_client* c = begin_wait(kPair, 1);
+
+    /* The host owns the first slot and the remote player has already loaded. */
+    c->room.host = c->session;
+    GREF(uint8_t, kHostByte) = 1;
+    GREF(uint8_t, SETUP + SETTINGS_CLIENTS) = 1;
+    GREF(uint8_t, SETUP + SETTINGS_CLIENTS + 1) = 0;
+    GREF(uint8_t, SETUP + SETTINGS_STATES + 1) = SLOT_READY;
+    put_hero(load_player(1, kFirstMs));
+    GREF(uint32_t, NET_TIME) += kWaitMs + kSecondMs;
+    put_hero(load_player(0, GREF(uint32_t, NET_TIME)));
+    rac4_mp_match_update();
+    rac4_mp_match_before_update();
+    CHECK(GREF(uint8_t, SETUP + SETTINGS_STATES) == SLOT_LOADED);
+    CHECK(GREF(uint32_t, SETUP + SETTINGS_START) == kFirstMs + kWaitMs);
+    end_wait();
+}
+
+/* Checks that the host keeps the first console's time when it leaves and others stay stuck. */
+static void test_slow_host(void) {
+    struct mp_client* c = begin_wait(MP_ROOM_MAX, MP_LOCAL_MAX);
+    const int last = MP_ROOM_MAX - 1;
+
+    c->room.host = c->session;
+    GREF(uint8_t, kHostByte) = 1;
+    GREF(uint32_t, NET_TIME) += kSecondMs;
+    put_hero(load_player(1, GREF(uint32_t, NET_TIME)));
+    put_hero(load_player(last, GREF(uint32_t, NET_TIME)));
+    load_player(0, kFirstMs);
+    rac4_mp_match_update();
+    CHECK(GREF(uint32_t, SETUP + SETTINGS_START) == kFirstMs + kWaitMs);
+
+    /* A stale stamp from a previous map cannot start this one early. */
+    GREF(uint8_t, SETUP + SETTINGS_CLIENTS) = UINT8_MAX;
+    GREF(uint8_t, SETUP + SETTINGS_PLAYERS)--;
+    load_player(last - 1, kFirstMs - kWaitMs);
+    GREF(uint32_t, NET_TIME) = kFirstMs + kWaitMs - 1;
+    rac4_mp_match_update();
+    CHECK(GREF(uint8_t, SETUP + SETTINGS_STATES) == SLOT_STARTED);
+    GREF(uint32_t, NET_TIME)++;
+    rac4_mp_match_update();
+    CHECK(GREF(uint8_t, SETUP + SETTINGS_STATES) == SLOT_LOADED);
+    /* Older guests can still spawn the missing heroes while newer guests use the deadline. */
+    rac4_mp_match_before_update();
+    CHECK(GREF(uint8_t, SETUP + SETTINGS_STATES) == SLOT_STARTED);
+    CHECK(GREF(uint32_t, SETUP + SETTINGS_START) == kFirstMs + kWaitMs);
+    rac4_mp_match_update();
+    CHECK(GREF(uint8_t, SETUP + SETTINGS_STATES) == SLOT_LOADED);
+    GREF(int32_t, GAME_MODE) = MODE_PLAY;
+    GREF(uint32_t, NET_TIME) += kSecondMs;
+    rac4_mp_match_update();
+    CHECK(GREF(uint32_t, kMatchStart) == kFirstMs + kWaitMs && game.broadcasts == 1);
+    end_wait();
+}
+
+/* Checks that the host's deadline covers a guest missing the first player object. */
+static void test_announced_start(void) {
+    begin_wait(kPair, 1);
+    GREF(uint32_t, NET_TIME) += kWaitMs + kSecondMs;
+    put_hero(load_player(1, GREF(uint32_t, NET_TIME)));
+    GREF(uint32_t, SETUP + SETTINGS_START) = kFirstMs + kWaitMs;
+    rac4_mp_match_update();
+    CHECK(GREF(uint8_t, SETUP + SETTINGS_STATES) == SLOT_LOADED);
+    GREF(int32_t, GAME_MODE) = MODE_PLAY;
+    rac4_mp_match_update();
+    CHECK(GREF(uint32_t, kMatchStart) == kFirstMs + kWaitMs && !game.broadcasts);
+    end_wait();
+}
+
+/* Checks that a late split screen takes its original slots once, even after a replay. */
+static void test_late_players(void) {
+    struct mp_client* c = begin_wait(MP_ROOM_MAX, 1);
+    const int last = MP_ROOM_MAX - 1;
+    const int other = last - 1;
+
+    c->room.host = c->session;
+    GREF(uint8_t, kHostByte) = 1;
+    put_hero(load_player(1, kFirstMs));
+    GREF(uint8_t, mp_wide_at(WIDE_GS_CLIENTS, last)) = (uint8_t)other;
+    c->slot_client[last] = (uint8_t)other;
+    GREF(uint32_t, SETUP + SETTINGS_START) = kFirstMs;
+    GREF(uint8_t, SETUP + SETTINGS_STATES) = SLOT_LOADED;
+    rac4_mp_match_update();
+    GREF(int32_t, GAME_MODE) = MODE_PLAY;
+    load_player(other, kFirstMs);
+    load_player(last, kFirstMs);
+    rac4_mp_match_update();
+    CHECK(mp_hero_live(other) && mp_hero_live(last));
+    rac4_mp_match_update();
+    CHECK(game.snapshots == 1 && game.recipient == other);
+    CHECK(game.broadcasts == 1);
+    end_wait();
+}
+
+/* Checks that a load report passes the original text checks even with dirty stack space. */
+static void test_load_report(void) {
+    struct mp_client* c = begin_wait(kPair, 1);
+    memset(G(BUFFER), UINT8_MAX, kSlotBytes);
+    GREF(int32_t, BUFFER) = 1;
+    GREF(uint8_t, BUFFER + kSlotState) = SLOT_LOADED;
+    CHECK(!func_01E9E270(MP_RELIABLE, MP_CONNECTION, 0, CHANNEL_SLOT_UPDATE, kSlotBytes, BUFFER));
+    const struct mp_sender from = mp_client_sender(c, c->session);
+    const uint8_t* body = c->out + c->out_len - kSlotBytes;
+
+    CHECK(body[0] == 1 && body[kSlotState] == SLOT_LOADED);
+    CHECK(mp_message_valid(CHANNEL_SLOT_UPDATE, body, kSlotBytes, &from, NULL));
+    end_wait();
+}
+
 /* The results a map leaves, as match_finish writes them. */
 static void test_results(void) {
     const gaddr r = 0x001E0D78u;
@@ -1755,7 +2081,7 @@ static void test_teams_of_24(int teams) {
     }
 }
 
-/* The host's last scores come after the kills that wait; the ones during the match change nothing. */
+/* Counts queued kills before the host's scores replace them. */
 static int kills_counted, scores_taken;
 
 void func_00543338(void) {
@@ -1766,9 +2092,52 @@ void func_00543338(void) {
     }
 }
 
+/* Checks that only a result or a live score update flushes the kill queue. */
 void func_L00_006F7E18__game(gaddr message) {
-    CHECK(kills_counted == (GREF(uint8_t, message + 0xC) == 0x82));
+    const int kind = GREF(uint8_t, message + MATCH_STATE_KIND);
+
+    /* The four-byte tag distinguishes a live update from a clock broadcast. */
+    CHECK(kills_counted == (kind == MATCH_FINAL || (kind == 1 && !memcmp(G(message), "R4LS", 4))));
     scores_taken++;
+}
+
+/* Checks that the host's extra scores wait for the same hero as the clock and first ten scores. */
+static void test_live_packet(void) {
+    struct mp_client* c = begin_wait(MP_ROOM_MAX, 1);
+    const int last = MP_ROOM_MAX - 1;
+    uint8_t rows[1 + MP_WIDE_ROWS * MP_MATCH_WIDE_ROW] = {MP_ROOM_MAX};
+    /* The relay puts the class and channel before the message. */
+    const size_t packet_size = MATCH_STATE_BYTES + 2;
+    const gaddr first_score = mp_wide_at(WIDE_SCORE_KILLS, 1);
+    const gaddr last_score = mp_wide_at(WIDE_SCORE_KILLS, last);
+
+    kills_counted = 0;
+    scores_taken = 0;
+
+    /* A clock broadcast is already waiting when the host sends the late console its scores. */
+    memset(G(BUFFER), 0, MATCH_STATE_BYTES);
+    GREF(uint8_t, BUFFER + MATCH_STATE_KIND) = 1;
+    arrive(c, c->room.host, RELAY_WIDE_MATCH, rows, sizeof rows);
+    message_from(c, c->room.host, CHANNEL_MATCH_STATE, MATCH_STATE_BYTES);
+    GREF(int16_t, first_score) = 1;
+    GREF(int16_t, last_score) = last;
+    CHECK(!func_01E9E270(
+        MP_RELIABLE, MP_CONNECTION, 0, CHANNEL_MATCH_STATE, MATCH_STATE_BYTES, BUFFER
+    ));
+    CHECK(mp_wide_match_write(rows + 1, sizeof rows - 1, MP_ROOM_MAX) == sizeof rows - 1);
+    arrive(c, c->room.host, RELAY_WIDE_MATCH, rows, sizeof rows);
+    arrive(c, c->room.host, RELAY_ROOM_PACKET, c->out + c->out_len - packet_size, packet_size);
+    GREF(int16_t, first_score) = 0;
+    GREF(int16_t, last_score) = 0;
+    mp_client_deliver(c);
+    CHECK(!scores_taken && !kills_counted);
+
+    /* Both messages can now reach the game, in order. */
+    put_hero(load_player(0, kFirstMs));
+    mp_client_deliver(c);
+    CHECK(scores_taken == kPair && kills_counted == 1);
+    CHECK(GREF(int16_t, first_score) == 1 && GREF(int16_t, last_score) == last);
+    end_wait();
 }
 
 static void test_last_scores(void) {
@@ -2185,6 +2554,18 @@ int main(void) {
     test_a_players_grounds_and_shields();
     test_points();
     test_room();
+    test_silent_host(kPair);
+    test_silent_host(MP_DISC_SLOTS);
+    test_silent_host(MP_ROOM_MAX);
+    test_unpublished_player();
+    test_last_report(MP_DISC_SLOTS);
+    test_last_report(MP_ROOM_MAX);
+    test_lost_report();
+    test_slow_host();
+    test_announced_start();
+    test_late_players();
+    test_load_report();
+    test_live_packet();
     free(openrac_guest_base);
     printf("rac4_mp_net: ok\n");
 

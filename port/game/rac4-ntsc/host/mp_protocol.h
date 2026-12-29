@@ -106,6 +106,12 @@ enum rac4_mp_channel {
 #define PLAYER_STREAM_HEAD 0x18
 #define PLAYER_STREAM_EXTENSION 0x11
 
+/* The slot message and the state within it (seen in game code: net_on_player_update). */
+enum {
+    kSlotBytes = 0x20,
+    kSlotState = 6
+};
+
 /* The state byte of a slot (settings + 0x10E, slot update + 6): 1, 2, 3, 6 and 7 are read in 0x0015FE78,
  * the others follow Up Your Arsenal, whose handler is the same. */
 enum rac4_mp_slot_state {

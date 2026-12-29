@@ -207,11 +207,17 @@ gaddr mp_wide_hero(int slot);
 uint8_t* mp_wide_settings(void);
 void mp_wide_settings_clear(uint8_t rows[MP_SETTINGS_WIDE]);
 
-/* The rows past ten of a match's scores, as RELAY_WIDE_MATCH has them after its width. Returns the
- * bytes written, or whether they could be read. */
+/* Writes the extra rows after the width in RELAY_WIDE_MATCH. Returns the byte count or zero. */
 size_t mp_wide_match_write(uint8_t* out, size_t capacity, int slots);
+/* Applies the extra score rows, returning zero for an invalid packet. */
 int mp_wide_match_read(const uint8_t* in, size_t size, int slots);
+/* Checks the exact size and both time columns before accepting the extra rows. */
 int mp_wide_match_valid(const uint8_t* in, size_t size, int slots);
+
+/* Writes the first ten rows and team totals in a live CHANNEL_MATCH_STATE for a late player. */
+void mp_write_live_scores(uint8_t* body);
+/* Applies those scores, returning zero for an invalid time column. */
+int mp_read_live_scores(const uint8_t* body);
 
 /* What the game's C calls. */
 uint32_t rac4_mp_wide_address(uint32_t address, int table);
