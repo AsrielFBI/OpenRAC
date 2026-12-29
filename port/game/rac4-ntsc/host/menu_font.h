@@ -44,8 +44,11 @@ int openrac_rac4_menu_sliders(openrac_rac4_menu_slider out[OPENRAC_RAC4_SLIDERS_
 void openrac_rac4_key_icons(const char* const labels[RAC4_ICONS]);
 
 /* Draws the key over `rect` when `cell` is a whole button on the current font's `texture`.
- * Returns 0 to keep the game's picture. Both rectangles are left, top, right, bottom. */
-int rac4_key_cap(uint64_t texture, const float cell[4], const float rect[4], uint32_t alpha);
+ * A printed key lines up with the font's capitals. Both rectangles are left, top, right, bottom.
+ * Returns 0 to keep the game's picture. */
+int rac4_key_cap(
+    uint64_t texture, const float cell[4], const float rect[4], uint32_t alpha, int printed
+);
 
 #ifdef __cplusplus
 }

@@ -15,6 +15,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "game/common/glyph_ink.h"
 #include "openrac/ui_item.h"
 #include "polaris/assets/textures/interface_run.h"
 #include "polaris/core/frame/ui_records.h"
@@ -68,6 +69,14 @@ public:
         renderer::interface_run::Category category = renderer::interface_run::Category::Interface
     );
 
+    // Measures a font cell on the game thread. A new image or palette gets fresh measurements.
+    [[nodiscard]] bool glyph_ink(
+        std::span<const std::uint8_t> ram,
+        const openrac_game_ui_image& page,
+        const float cell[4],
+        float ink[4]
+    );
+
     // Whether decoded 8-bit images keep their indices and palette (renderer::UiImage::indexed), for
     // a PCSX2-format texture pack's names: only while such a pack is loaded.
     void set_keep_indexed(bool keep) { m_keep_indexed = keep; }
@@ -85,6 +94,7 @@ private:
         std::shared_ptr<const renderer::Rgba8Image> image;   // The decoded RGBA8 pixels.
         std::shared_ptr<const renderer::UiIndexed> indexed;  // Indices and palette, when kept.
         std::uint32_t last_tick = 0;                         // The tick it was last asked for.
+        glyphs::PageInk ink{};  // Game thread only, discarded with the decoded content.
     };
 
     // An image found this tick: an effect's quads ask for the same few a thousand times.

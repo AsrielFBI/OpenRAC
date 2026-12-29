@@ -165,12 +165,14 @@ PadMake pad_make(SDL_GamepadType type);
 // Returns the name a pad of `make` gives a button: `sony`, `nintendo` or `xbox`.
 const char* make_name(PadMake make, const char* sony, const char* nintendo, const char* xbox);
 
-// Where to draw `text` so its letters (not its line box) are centred on `centre`: across by the
-// ink, from the first letter's left edge to the last's right; down by a capital's height.
+// Centres a caption across by its visible ink and down by the height of a capital.
 ImVec2 centred_text(ImFont* font, float size, std::string_view text, ImVec2 centre);
 
+// Positions a key or pad label by its visible ink on both axes.
+ImVec2 centred_key(ImFont* font, float size, std::string_view text, ImVec2 centre);
+
 // The y to draw `font` text at so it lines up with caps centred at `middle`.
-float beside_caps(const ImFont* font, float middle);
+float beside_caps(ImFont* font, float middle);
 
 // ---- Rows on cards ----
 

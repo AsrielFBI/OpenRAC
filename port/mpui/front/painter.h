@@ -19,11 +19,13 @@
 
 namespace openrac::mpui::front {
 
-// Where a text sits in its area, across.
+// Horizontal alignment. Beside buttons, centre the capitals vertically within the row.
 enum class Align : std::uint8_t {
     LEFT,
     CENTRE,
     RIGHT,
+    CapsLeft,
+    CapsCentre,
 };
 
 // The corners of an area that are cut off.
@@ -120,6 +122,9 @@ public:
         const Area& area, std::string_view text, TextStyle style, Colour colour, const Fit& fit
     );
 
+    // Centres the visible letters of a button label on both axes, shrinking them to fit.
+    void button_text(const Area& area, std::string_view text, TextStyle style, Colour colour);
+
     // Prints `text` on as many lines as it needs, `pitch` apart, from the top of `area`; smaller when
     // they do not all fit, and then as many as do. Returns the height used.
     float wrapped(
@@ -161,6 +166,9 @@ private:
     float print_fitted(
         const Area& area, std::string_view text, TextStyle style, Colour colour, Align align
     );
+
+    // Draws a line and its shadow from the same foreground origin.
+    void shadowed(Point at, std::string_view text, TextStyle style, Colour colour);
 
     // One push() in force.
     struct Layer {

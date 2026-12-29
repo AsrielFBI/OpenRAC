@@ -141,7 +141,7 @@ static int sprite_key(const openrac_ui_quad* quad, uint64_t texture) {
     const float cell[4] = {u[0], v[0], u[3], v[3]};
     const float rect[4] = {x[0], y[0], x[3], y[3]};
 
-    return rac4_key_cap(texture, cell, rect, quad->rgba[0] >> 24);
+    return rac4_key_cap(texture, cell, rect, quad->rgba[0] >> 24, s_prints);
 }
 
 /* Draws `quad`, whose texels are the frame's own, `width` by `height` of them: the frame drawn so far
@@ -500,7 +500,7 @@ static void draw_cell(
         openrac_menu_text_glyph(icon ? u : -1, v, glyph.rect);
 
         /* Keep the original button's hit box even when the player sees a key. */
-        if (icon && rac4_key_cap(texture, glyph.cell, glyph.rect, rgba[0] >> 24)) {
+        if (icon && rac4_key_cap(texture, glyph.cell, glyph.rect, rgba[0] >> 24, s_prints)) {
             return;
         }
 

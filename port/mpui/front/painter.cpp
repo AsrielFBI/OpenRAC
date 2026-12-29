@@ -359,20 +359,54 @@ float Painter::print_fitted(
 
     Point at{area.x, area.middle_y() - style.size * 0.5f};
 
-    if (align == Align::CENTRE) {
+    // Adjacent prompts sit at the row's middle, even when the command had to print smaller.
+    if (align == Align::CapsLeft || align == Align::CapsCentre) {
+        const Area cap = m_canvas.text_ink("H", style);
+
+        // Keep line centring while the font page is unavailable.
+        if (cap.h > 0.0f) {
+            at.y = area.middle_y() - cap.middle_y();
+        }
+    }
+
+    // The horizontal alignment still accounts for the spacing of ordinary text.
+    if (align == Align::CENTRE || align == Align::CapsCentre) {
         at.x = area.middle_x() - wide * 0.5f;
     } else if (align == Align::RIGHT) {
         at.x = area.right() - wide;
     }
 
+    shadowed(at, text, style, colour);
+
+    return wide;
+}
+
+void Painter::button_text(const Area& area, std::string_view text, TextStyle style, Colour colour) {
+    style = as_look(style);
+    const Area ink = m_canvas.text_ink(text, style);
+
+    // A font that is still loading has no letters to draw.
+    if (ink.w <= 0.0f || ink.h <= 0.0f || area.w <= 0.0f || area.h <= 0.0f) {
+        return;
+    }
+
+    // Keep the strokes inside the rim even in a font with tall accents or wide capitals.
+    const float scale = std::min({1.0f, area.w / ink.w, area.h / ink.h});
+
+    style.size *= scale;
+    const Point at{
+        area.middle_x() - ink.middle_x() * scale, area.middle_y() - ink.middle_y() * scale
+    };
+    shadowed(at, text, style, colour);
+}
+
+void Painter::shadowed(Point at, std::string_view text, TextStyle style, Colour colour) {
     // The game's text throws its shadow well to the right and a little down.
     const Point under{
         at.x + style.size * look().shadow_across, at.y + style.size * theme::kShadowDown
     };
     m_canvas.text(place(under), text, style, shade(theme::kShadow.faded(colour.a)));
     m_canvas.text(place(at), text, style, shade(colour));
-
-    return wide;
 }
 
 float Painter::wrapped(

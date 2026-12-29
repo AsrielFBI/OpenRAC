@@ -284,7 +284,8 @@ void draw_online_news(Front& front, const Item& strip, Area line) {
             line.cut_right(wide + 1.0f),
             say("JOIN"),
             kHeadingText,
-            strip.focused ? theme::kBright : theme::kGold
+            strip.focused ? theme::kBright : theme::kGold,
+            Align::CapsLeft
         );
         line.cut_right(5.0f);
         const Area place = line.cut_right(cue);

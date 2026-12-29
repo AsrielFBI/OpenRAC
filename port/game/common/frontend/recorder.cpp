@@ -20,8 +20,10 @@
 #include "game/common/frontend/effect_material.h"
 #include "game/common/frontend/list_stream.h"
 #include "game/common/frontend/state.h"
+#include "game/common/frontend/ui_images.h"
 #include "openrac/game_copy.h"
 #include "openrac/game_host.h"
+#include "polaris/assets/textures/interface_run.h"
 #include "polaris/assets/textures/texture.h"
 #include "polaris/assets/textures/texture_pool.h"
 
@@ -249,7 +251,7 @@ renderer::UiImage effect_image(
         return {};
     }
 
-    return g_resolver(ram, image, renderer::interface_run::Category::Effects);
+    return g_resolver().find(ram, image, renderer::interface_run::Category::Effects);
 }
 
 void begin() {
@@ -323,6 +325,15 @@ bool mobys(std::span<const std::uint8_t> ram, gaddr list, int count) {
     return true;
 }
 
+bool glyph_ink(
+    std::span<const std::uint8_t> ram,
+    const openrac_game_ui_image& page,
+    const float cell[4],
+    float ink[4]
+) {
+    return g_resolver && g_resolver().glyph_ink(ram, page, cell, ink);
+}
+
 bool ui_item(std::span<const std::uint8_t> ram, const openrac_game_ui_item& item) {
     // The game sends its own packets instead, or no window is open.
     if (!native()) {
@@ -376,8 +387,7 @@ bool ui_item(std::span<const std::uint8_t> ram, const openrac_game_ui_item& item
             return false;
         }
 
-        const renderer::UiImage found =
-            g_resolver(ram, item.image, renderer::interface_run::Category::Interface);
+        const renderer::UiImage found = g_resolver().find(ram, item.image);
 
         // An image that cannot be decoded leaves the item to the game.
         if (!found.image) {
@@ -674,8 +684,7 @@ void picture_image(
         return;
     }
 
-    const renderer::UiImage found =
-        g_resolver(ram, image, renderer::interface_run::Category::Interface);
+    const renderer::UiImage found = g_resolver().find(ram, image);
 
     // An image that cannot be decoded draws nothing.
     if (!found.image) {

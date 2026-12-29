@@ -185,6 +185,14 @@ static int world_quads;
 /* What reached the shared layer and the recorder last, and how often. */
 static openrac_ui_quad quad;
 static openrac_ui_glyph glyph;
+
+/* Enough to keep both lines of the longest label. */
+enum {
+    KEY_LETTERS = 12
+};
+
+static openrac_ui_glyph key_letters[KEY_LETTERS];
+static float key_edge[4]; /* Outer rectangle of the last replacement key. */
 static openrac_game_ui_image picture;
 static float scissor[4];
 static int rects, quads, glyphs, fills, clears, pictures, scissors, whole_scissors, sends, ends;
@@ -243,6 +251,7 @@ int openrac_ui_draw_quad(const openrac_ui_quad* q) {
 
 int openrac_ui_draw_glyph(const openrac_ui_glyph* g) {
     glyph = *g;
+    key_letters[glyphs % KEY_LETTERS] = *g;
     ++glyphs;
     return 1;
 }
@@ -858,6 +867,10 @@ static void set_button_font(unsigned code) {
     GREF(uint32_t, cells + 8u * code) = 8u << 16 | 1u;
     GREF(uint32_t, cells + 8u * code + 4u) = 10u << 23 | 12u << 17 | 4u;
 
+    /* Give the decimal point a separate cell with only two rows of ink. */
+    GREF(uint32_t, cells + 8u * '.') = 48u << 16 | 1u;
+    GREF(uint32_t, cells + 8u * '.' + 4u) = 8u << 23 | 10u << 17 | 20u;
+
     /* Every letter is 8 by 10 on page 1. */
     for (gaddr c = '0'; c <= 'Z'; ++c) {
         GREF(uint32_t, cells + 8u * c) = 40u << 16 | 1u;
@@ -926,6 +939,105 @@ static void test_sprite_key(void) {
     openrac_rac4_key_icons(NULL);
     func_0044A080(5, 6, 10, 12, 8, 4, 10, 12, 0x40E0E0E0u, PAGE);
     CHECK(quads == before + 4);
+}
+
+/* The test letters have ink from (0,1) to (6,7) in an 8 by 10 cell. */
+int openrac_frame_glyph_ink(const openrac_game_ui_image* page, const float cell[4], float ink[4]) {
+    CHECK(page->pixels != 0 && (cell[0] == 40 || cell[0] == 48) && cell[1] == 20);
+    ink[0] = 0;
+    /* The decimal point occupies only the bottom two rows of the stroke. */
+    ink[1] = cell[0] == 48 ? 5 : 1;
+    ink[2] = 6;
+    ink[3] = 7;
+
+    return 1;
+}
+
+/* Checks a key drawn twice the font's size, in text and as a sprite. */
+static void test_key_centres(void) {
+    const char* labels[RAC4_ICONS] = {"F"};
+    const float cell[] = {8, 4, 18, 16};
+    const float rect[] = {10, 20, 30, 44};
+
+    set_button_font(RAC4_FIRST_ICON);
+    openrac_rac4_key_icons(labels);
+
+    /* The sprite keeps its centre at 32. The capital's centre is four texels below the top. */
+    for (int printed = 0; printed <= 1; ++printed) {
+        const float middle = printed ? 20 + 2 * 4 : 32;
+
+        CHECK(rac4_key_cap(PAGE, cell, rect, 0x40, printed));
+        CHECK(NEAR((key_edge[1] + key_edge[3]) * 0.5f, middle));
+        CHECK(NEAR(glyph.rect[0] + (glyph.rect[2] - glyph.rect[0]) * 3 / 8, 20));
+        CHECK(NEAR(glyph.rect[1] + (glyph.rect[3] - glyph.rect[1]) * 4 / 10, middle));
+    }
+
+    openrac_rac4_key_icons(NULL);
+}
+
+/* Checks each line horizontally and the pair vertically, even for the short decimal point. */
+static void check_key_lines(const char* text, int start, float w, float h) {
+    const openrac_ui_glyph* upper = &key_letters[start % KEY_LETTERS];
+    const float top = upper->rect[1] + (upper->rect[3] - upper->rect[1]) / 10;
+    const float bottom = glyph.rect[1] + (glyph.rect[3] - glyph.rect[1]) * 7 / 10;
+
+    CHECK(top > 0 && bottom < h);
+    CHECK(NEAR(top + bottom, h));
+
+    /* The first and last strokes should leave equal room on each side. */
+    while (*text) {
+        const int count = (int)strcspn(text, "\n");
+        const openrac_ui_glyph* first = &key_letters[start % KEY_LETTERS];
+        const openrac_ui_glyph* last = &key_letters[(start + count - 1) % KEY_LETTERS];
+        const float right = last->rect[0] + (last->rect[2] - last->rect[0]) * 6 / 8;
+
+        CHECK(first->rect[0] > 0 && right < w);
+        CHECK(NEAR(first->rect[0] + right, w));
+        start += count;
+        text += count;
+
+        /* A line break takes no glyph. */
+        if (*text) {
+            ++text;
+        }
+    }
+
+    CHECK(glyphs == start);
+}
+
+/* A long name must fit the cap at both scales. A missing letter keeps the original button. */
+static void test_wide_keys(void) {
+    const float cell[] = {8, 4, 18, 16};
+    const char* names[] = {"ENTER", "SPACE", "BACK\nSPACE", "NUM\n.", "RIGHT", "LMB", "MMB", "RMB"};
+
+    set_button_font(RAC4_FIRST_ICON);
+
+    /* The font's button is ten by twelve, drawn small and large. */
+    for (int size = 1; size <= 4; size *= 4) {
+        const float w = 5.0f * (float)size;
+        const float h = 6.0f * (float)size;
+        const float rect[] = {0, 0, w, h};
+
+        /* Each line has the same asymmetric ink as the single-letter test. */
+        for (size_t n = 0; n < sizeof names / sizeof *names; ++n) {
+            const char* labels[RAC4_ICONS] = {names[n]};
+            const int start = glyphs;
+
+            openrac_rac4_key_icons(labels);
+            CHECK(rac4_key_cap(PAGE, cell, rect, 0x40, 0));
+            check_key_lines(names[n], start, w, h);
+        }
+    }
+
+    /* The test font has no exclamation mark. Never draw a partial name or a blank key. */
+    const char* missing[RAC4_ICONS] = {"F\n!"};
+    const int boxes = rects;
+    const int before = glyphs;
+
+    openrac_rac4_key_icons(missing);
+    CHECK(!rac4_key_cap(PAGE, cell, cell, 0x40, 0));
+    CHECK(rects == boxes && glyphs == before);
+    openrac_rac4_key_icons(NULL);
 }
 
 /* Checks the mouse's button boxes, key labels and selected menu row. */
@@ -1483,6 +1595,11 @@ int openrac_ui_draw_rect(
         const uint32_t mask = OPENRAC_UI_SHAPE | OPENRAC_UI_OUTSIDE;
 
         CHECK(cell == NULL && (flags & ~mask) == OPENRAC_UI_FLAT);
+
+        /* Only the key's outer rectangle has the light edge colour. */
+        if ((rgba[0] & 0xFFFFFFu) == 0x505050u) {
+            memcpy(key_edge, rect, sizeof key_edge);
+        }
     }
     quad.flags = flags;
     ++rects;
@@ -1972,6 +2089,8 @@ int main(void) {
     test_glyphs();
     test_masked_page_key();
     test_sprite_key();
+    test_key_centres();
+    test_wide_keys();
     test_keys();
     test_sliders();
     test_boxes();

@@ -55,6 +55,9 @@ public:
     // Returns how wide `text` (UTF-8) prints in `style`.
     virtual float text_width(std::string_view text, TextStyle style) const = 0;
 
+    // Returns the visible bounds relative to the line origin, excluding spacing and shadows.
+    [[nodiscard]] virtual Area text_ink(std::string_view text, TextStyle style) const = 0;
+
     // Prints `text` (UTF-8) with the top left of its line at `at`.
     virtual void text(Point at, std::string_view text, TextStyle style, Colour colour) = 0;
 

@@ -23,6 +23,7 @@
 #include "mpui/front/front.h"
 #include "mpui/front/keys.h"
 #include "mpui/front/look.h"
+#include "openrac/frame.h"
 #include "openrac/game_host.h"
 #include "openrac/guest.h"
 #include "openrac/ui.h"
@@ -160,6 +161,29 @@ const Letter& letter(int font, std::uint32_t code) {
     g_host->glyph(font, out.code, &out.glyph);
 
     return out;
+}
+
+// Maps the current page's ink from texels into the drawn cell.
+Area letter_ink(int font, const openrac_front_glyph& glyph, const Area& cell) {
+    openrac_game_ui_image page{};
+    const float source[] = {glyph.u, glyph.v, glyph.u + glyph.w, glyph.v + glyph.h};
+    float edges[4];
+
+    // A missing or blank glyph contributes no edges, even in the middle of a word.
+    if (glyph.w <= 0 || glyph.h <= 0 || !g_host->page(font, glyph.page, &page)
+        || !openrac_frame_glyph_ink(&page, source, edges)) {
+        return {};
+    }
+
+    const float x = cell.w / glyph.w;
+    const float y = cell.h / glyph.h;
+
+    return {
+        cell.x + edges[0] * x,
+        cell.y + edges[1] * y,
+        (edges[2] - edges[0]) * x,
+        (edges[3] - edges[1]) * y
+    };
 }
 
 // Reads the line's top and height of `font`. Returns false while the font is not loaded.
@@ -318,27 +342,48 @@ public:
     }
 
     float text_width(std::string_view text, TextStyle style) const override {
-        return run(text, style, [](const Letter&, float) {});
+        return run(text, style, [](const Letter&, Area) {});
+    }
+
+    [[nodiscard]] Area text_ink(std::string_view text, TextStyle style) const override {
+        // The host numbers the wide font first.
+        const int font = style.font == Font::WIDE ? 0 : 1;
+        Area bounds;
+
+        // The same pen positions as the drawing pass include kerning and internal spaces.
+        run(text, style, [&](const Letter& letter, Area cell) {
+            const Area ink = letter_ink(font, letter.glyph, cell);
+
+            // A later missing letter must not extend the bounds back to the origin.
+            if (ink.w <= 0.0f) {
+                return;
+            }
+
+            // The first letter sets all four edges, even with a blank left or top margin.
+            if (bounds.w == 0) {
+                bounds = ink;
+            } else {
+                const float left = std::min(bounds.x, ink.x);
+                const float top = std::min(bounds.y, ink.y);
+                bounds =
+                    {left,
+                     top,
+                     std::max(bounds.right(), ink.right()) - left,
+                     std::max(bounds.bottom(), ink.bottom()) - top};
+            }
+        });
+
+        return bounds;
     }
 
     void text(Point at, std::string_view text, TextStyle style, Colour colour) override {
         const int font = style.font == Font::WIDE ? 0 : 1;
 
-        if (!measure_font(font)) {
-            return;
-        }
-
-        const FontMeasure& measure = g_fonts[static_cast<std::size_t>(font)];
-        const float scale = style.size / measure.high;
-        const float across = scale * kGlyphStretch * stretch(font) * style.across;
-        run(text, style, [&](const Letter& letter, float x) {
+        // Each cell starts relative to the line's origin.
+        run(text, style, [&](const Letter& letter, Area cell) {
             const openrac_front_glyph& glyph = letter.glyph;
-            const Area cell{
-                at.x + x,
-                at.y + (glyph.rise - measure.top) * scale,
-                glyph.w * across,
-                glyph.h * scale
-            };
+            cell.x += at.x;
+            cell.y += at.y;
             openrac_game_ui_image page{};
 
             if (glyph.w > 0.0f && g_host->page(font, glyph.page, &page) != 0) {
@@ -439,7 +484,7 @@ private:
 
     float to_y(float y) const { return y * m_y; }
 
-    // Calls `each` with every letter of `text` and where its cell starts. Returns the width.
+    // Calls `each` with every letter and its cell relative to the line origin. Returns the advance.
     template <typename Each>
     float run(std::string_view text, TextStyle style, Each&& each) const {
         const int font = style.font == Font::WIDE ? 0 : 1;
@@ -448,8 +493,9 @@ private:
             return 0.0f;
         }
 
-        const float scale = style.size / g_fonts[static_cast<std::size_t>(font)].high
-                            * kGlyphStretch * stretch(font) * style.across;
+        const FontMeasure& measure = g_fonts[static_cast<std::size_t>(font)];
+        const float down = style.size / measure.high;
+        const float scale = down * kGlyphStretch * stretch(font) * style.across;
         float pen = 0.0f;
         const Letter* before = nullptr;
 
@@ -460,8 +506,12 @@ private:
             if (before != nullptr) {
                 pen += (g_host->kerning(font, before->code, now.code) - now.glyph.bearing) * scale;
             }
+
+            // Spaces move the pen without contributing visible edges.
             if (now.code != ' ') {
-                each(now, pen);
+                const openrac_front_glyph& g = now.glyph;
+
+                each(now, Area{pen, (g.rise - measure.top) * down, g.w * scale, g.h * down});
             }
 
             pen += (now.glyph.w + now.glyph.advance) * scale;

@@ -25,7 +25,6 @@
 #include "materials/catalog.h"
 #include "openrac/game_host.h"
 #include "openrac/openrac_mod.h"
-#include "polaris/assets/textures/interface_run.h"
 #include "polaris/core/frame/frame_record.h"
 #include "polaris/core/frame/ui_records.h"
 
@@ -51,6 +50,8 @@ class CameraWalls;
 }
 
 namespace openrac::frontend {
+
+class UiImageCache;
 
 // HDR output's state for the settings (docs/port/HDR.md): what the screen is sent, and what the
 // display said of HDR, in a line.
@@ -145,6 +146,13 @@ bool mobys(std::span<const std::uint8_t> ram, gaddr list, int count);
 // Records a quad of the 2D layer from the game's data alone. False when the caller draws it the
 // game's way.
 bool ui_item(std::span<const std::uint8_t> ram, const openrac_game_ui_item& item);
+// Measures a font cell through the same image cache as ui_item (openrac_frame_glyph_ink).
+[[nodiscard]] bool glyph_ink(
+    std::span<const std::uint8_t> ram,
+    const openrac_game_ui_image& page,
+    const float cell[4],
+    float ink[4]
+);
 // Records the older 2D record, drawn in the 2D state where it lands. False when the caller draws it
 // the game's way.
 bool ui_quad(const openrac_game_ui_rect& quad);
@@ -219,13 +227,9 @@ void view_layers(unsigned layers);
 void view_end();
 // While on, what is recorded is dropped (openrac_frame_mute).
 void mute(bool on);
-// How a game image (openrac_game_ui_image) becomes a decoded image: set by the 2D layer's image
-// cache (frontend/ui_images); until it is, items with an image are not recorded (the caller draws
-// its way) and picture_image draws nothing.
-using ImageResolver = std::function<renderer::UiImage(
-    std::span<const std::uint8_t>, const openrac_game_ui_image&, renderer::interface_run::Category
-)>;
-// Sets the resolver that decodes game images; the 2D layer's image cache sets it.
+// Supplies the game thread's image cache for the current tick.
+using ImageResolver = std::function<UiImageCache&()>;
+// Sets the resolver when the window opens.
 void set_image_resolver(ImageResolver resolver);
 // The effect's image `image` in `ram` through the resolver set above (the same cache as the 2D
 // layer's): an empty UiImage before one is set or when the image cannot be read. Game thread only.

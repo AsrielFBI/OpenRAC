@@ -196,7 +196,7 @@ void draw_local_footer(Front& front, Area line) {
         );
     }
 
-    front.paint().text(line, text, kSmallText, theme::kMuted);
+    front.paint().text(line, text, kSmallText, theme::kMuted, Align::CapsLeft);
 }
 
 // The line under the table: how many are ready, or the seconds until the start.
@@ -234,7 +234,8 @@ void draw_footer(Front& front, Area line) {
             line.cut_right(wide + 3.0f),
             say("CHAT"),
             kHeadingText,
-            open.focused ? theme::kBright : theme::kGold
+            open.focused ? theme::kBright : theme::kGold,
+            Align::CapsLeft
         );
         const float cue = ui.prompt_width(14.0f, PRESS_CHAT);
         const Area place = line.cut_right(cue + 5.0f);

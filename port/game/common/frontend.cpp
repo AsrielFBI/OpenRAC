@@ -608,21 +608,19 @@ namespace {
 // Hands the recorder its game images (openrac_frame_ui_item, _picture_image) from one cache,
 // decoded once per content; a new tick lets the game's addresses hold something else.
 void install_image_resolver() {
-    recorder::set_image_resolver([cache = std::make_shared<UiImageCache>(),
-                                  tick = std::uint64_t{0}](
-                                     std::span<const std::uint8_t> ram,
-                                     const openrac_game_ui_image& image,
-                                     renderer::interface_run::Category category
-                                 ) mutable {
-        // A new tick lets the game's addresses hold new pictures, so the cache starts its next
-        // tick.
-        if (g && g->index != tick) {
-            tick = g->index;
-            cache->next_tick();
-            cache->set_keep_indexed(renderer::pcsx2_pack::enabled());
+    recorder::set_image_resolver(
+        [cache = std::make_shared<UiImageCache>(),
+         tick = std::uint64_t{0}]() mutable -> UiImageCache& {
+            // The game thread can reuse the same addresses for other pictures next tick.
+            if (g && g->index != tick) {
+                tick = g->index;
+                cache->next_tick();
+                cache->set_keep_indexed(renderer::pcsx2_pack::enabled());
+            }
+
+            return *cache;
         }
-        return cache->find(ram, image, category);
-    });
+    );
 }
 
 // Takes `game_id`'s profile: what the renderer, the scene and the pad read from it.

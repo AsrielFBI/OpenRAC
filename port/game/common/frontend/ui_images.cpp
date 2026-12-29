@@ -423,6 +423,26 @@ renderer::UiImage UiImageCache::find(
     return {hash, kept.image, kept.indexed};
 }
 
+bool UiImageCache::glyph_ink(
+    std::span<const std::uint8_t> ram,
+    const openrac_game_ui_image& page,
+    const float cell[4],
+    float ink[4]
+) {
+    const renderer::UiImage found = find(ram, page);
+
+    // A page that has not arrived yet must be retried on the next draw.
+    if (!found.image) {
+        return false;
+    }
+
+    // Game pages use half-range alpha (openrac/ui_item.h).
+    constexpr float kOpaque = 0x80;
+
+    return m_by_hash.at(found.hash)
+        .ink.find(found.image->pixels, found.image->width, kOpaque, cell, ink);
+}
+
 void UiImageCache::next_tick() {
     ++m_tick;
     m_this_tick.clear();

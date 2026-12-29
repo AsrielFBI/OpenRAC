@@ -307,6 +307,39 @@ void test_cache_by_content() {
     CHECK(cache.find(ram, image).image == nullptr);
 }
 
+// Checks a font page loaded late, then recoloured in place without moving its glyphs.
+void test_glyph_reload() {
+    // Four 8-bit texels. Palette entries 1 and 2 light opposite ends of the cell.
+    std::vector<std::uint8_t> ram(0x800);
+    openrac_game_ui_image page{};
+    UiImageCache cache;
+    const float cell[] = {0, 0, 4, 1};
+    float ink[4]{};
+
+    page.pixels = 0x100;
+    page.width = 4;
+    page.height = 1;
+    page.bits = 8;
+    ram[page.pixels] = 1;
+    ram[page.pixels + 3] = 2;
+    CHECK(!cache.glyph_ink(ram, page, cell, ink));
+
+    // A blank glyph has no bounds until its palette arrives.
+    page.palette = 0x200;
+    CHECK(!cache.glyph_ink(ram, page, cell, ink));
+    ram[page.palette + 4 + 3] = 0x80;
+    cache.next_tick();
+    CHECK(cache.glyph_ink(ram, page, cell, ink));
+    CHECK(ink[0] == 0 && ink[2] == 1);
+
+    // Change only the two alphas. The same cell now has ink on the right.
+    ram[page.palette + 4 + 3] = 0;
+    ram[page.palette + 8 + 3] = 0x80;
+    cache.next_tick();
+    CHECK(cache.glyph_ink(ram, page, cell, ink));
+    CHECK(ink[0] == 3 && ink[2] == 4);
+}
+
 // What the game handed over at an address stands in for what memory holds there later
 // (openrac_game_image_keep: rac3's HUD bank, sent from a buffer it reuses); the indices and the
 // palette in index order are kept for a PCSX2-format pack's names.
@@ -403,6 +436,7 @@ int main() {
     test_tiled_pairs();
     test_thirty_two_bits_and_short_input();
     test_cache_by_content();
+    test_glyph_reload();
     test_kept_sources();
     test_boot_upload_survives_restore();
 

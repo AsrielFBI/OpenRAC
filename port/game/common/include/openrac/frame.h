@@ -279,6 +279,10 @@ void openrac_frame_strips_follow(const openrac_frame_follow_desc* follow);
  * natively; 0 (no window): the caller draws the game's way. */
 int openrac_frame_ui_item(const openrac_game_ui_item* item);
 
+/* Measures a glyph in a decoded font page. Both boxes are left, top, right, bottom in texels,
+ * `cell` from the page origin and `ink` from the cell origin. Returns 0 for missing or empty ink. */
+int openrac_frame_glyph_ink(const openrac_game_ui_image* page, const float cell[4], float ink[4]);
+
 /* A texture of the 2D layer: an 8-bit picture and its 256 colours in the game's memory, and the
  * blocks of texture memory the game gives them, which the quads after it name them by (TEX0). */
 typedef struct {

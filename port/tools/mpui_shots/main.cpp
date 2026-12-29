@@ -23,7 +23,9 @@
 #include <string>
 #include <vector>
 
+#include "common/c_boundary.h"
 #include "common/env.h"
+#include "game/common/glyph_ink.h"
 #include "game/rac4-ntsc/host/mp_front.h"
 #include "game/rac4-ntsc/host/mp_front_parts.h"
 #include "mpui/steel.h"
@@ -45,6 +47,7 @@ constexpr std::uint32_t kPackedImages = 0x10000000u;
 struct Image {
     int w = 0, h = 0;
     std::vector<std::uint8_t> rgba;  // Alpha 255 is full.
+    openrac::glyphs::PageInk ink;    // Measured on the drawing thread.
 };
 
 struct Place {
@@ -347,7 +350,7 @@ int picture(int id, openrac_game_ui_image* out) {
 }
 
 openrac_front_host g_host =
-    {glyph, kerning, page, picture, shape, nullptr, OPENRAC_FRONT_LOOK_DEADLOCKED, 0.0f};
+    {glyph, kerning, page, picture, shape, nullptr, OPENRAC_FRONT_LOOK_DEADLOCKED, 0.0f, nullptr};
 
 // The menus' own red page behind everything, as the title menu has it.
 void draw_background() {
@@ -385,6 +388,22 @@ int openrac_ui_draw_quad(const openrac_ui_quad* q) {
         (q->flags & OPENRAC_UI_FLAT) ? openrac_game_ui_image{} : q->image;
     draw(image, q->x, q->y, q->u, q->v, q->rgba, false);
     return 1;
+}
+
+// Measures a packed font page with the software canvas's full-range alpha.
+int openrac_frame_glyph_ink(const openrac_game_ui_image* page, const float cell[4], float ink[4]) {
+    // Only the pack's pages have decoded RGBA pixels.
+    if (!page || page->pixels < kPackedImages || page->pixels - kPackedImages >= g_images.size()) {
+        return 0;
+    }
+
+    Image& image = g_images[page->pixels - kPackedImages];
+    constexpr float kOpaque = 255.0f;
+
+    // Measuring a new glyph can grow the cache. Stop allocation errors at the C boundary.
+    return openrac::c_boundary::call("openrac_frame_glyph_ink", 0, [&]() -> int {
+        return image.ink.find(image.rgba, image.w, kOpaque, cell, ink);
+    });
 }
 
 int openrac_ui_draw_glyph(const openrac_ui_glyph* g) {

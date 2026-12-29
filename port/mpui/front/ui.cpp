@@ -6,6 +6,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <iterator>
+#include <numbers>
 #include <numeric>
 #include <tuple>
 #include <utility>
@@ -751,7 +753,7 @@ int Ui::tabs(const Area& area, std::span<const std::string_view> labels, int cur
             label,
             kHeadingStyle,
             mix(theme::kGold, theme::kBright, lit),
-            Align::CENTRE
+            Align::CapsCentre
         );
 
         if (over && m_input.pointer_released && !m_dragged && n != current) {
@@ -1338,12 +1340,8 @@ void Ui::draw_keys() {
             const char shown = letter && m_edit.capitals ? static_cast<char>(key - 'a' + 'A') : key;
             const Item it = item(make_id("key", static_cast<std::uint64_t>(line * 256 + key)), cap);
             m_painter->outline(cap, theme::kLine);
-            m_painter->text(
-                cap,
-                std::string_view(&shown, 1),
-                kBodyStyle,
-                text_colour(it, theme::kGold),
-                Align::CENTRE
+            m_painter->button_text(
+                cap, std::string_view(&shown, 1), kBodyStyle, text_colour(it, theme::kGold)
             );
 
             if (it.chosen) {
@@ -1366,7 +1364,7 @@ void Ui::draw_keys() {
             if (icon != Icon::NONE) {
                 m_painter->icon(icon, cap, 14.0f, tone);
             } else {
-                m_painter->text(cap, label, kSmallStyle, tone, Align::CENTRE);
+                m_painter->button_text(cap, label, kSmallStyle, tone);
             }
 
             return it.chosen;
@@ -1429,45 +1427,62 @@ void Ui::hints(std::vector<Hint> hints) {
 
 namespace {
 
-// What a press is called on a pad. The keyboard's names are in keys.h.
-struct PromptName {
-    std::uint32_t press;
-    const char* playstation;
-    const char* xbox;
+// The two pad labels for one command. A face button has both a symbol and an Xbox letter.
+struct PadButton {
+    std::uint32_t press;     // Command sent by the button.
+    std::string_view sony;   // PlayStation name for a button without a symbol.
+    std::string_view xbox;   // Xbox name, empty for an arrow.
+    Icon icon = Icon::NONE;  // PlayStation face symbol or shared arrow.
+    Colour shape{};          // Face symbol colour.
+    Colour letter{};         // Face letter colour.
 };
 
-constexpr PromptName kPromptNames[] = {
-    {PRESS_ACCEPT, "", "A"},
-    {PRESS_BACK, "", "Y"},
-    {PRESS_SQUARE, "", "X"},
-    {PRESS_CIRCLE, "", "B"},
-    {PRESS_L1, "L1", "LB"},
-    {PRESS_R1, "R1", "RB"},
-    {PRESS_L2, "L2", "LT"},
-    {PRESS_R2, "R2", "RT"},
-    {PRESS_START, "START", "MENU"},
-    {PRESS_SELECT, "SELECT", "VIEW"},
-    {PRESS_CHAT, "SELECT", "VIEW"},
-};
+// Returns the picture both the width and the draw use for this button.
+const PadButton& pad_button(std::uint32_t press) {
+    // The arrows use the same shape on both pads.
+    static constexpr PadButton kButtons[] = {
+        {PRESS_ACCEPT, "", "A", Icon::CROSS_BUTTON, {124, 178, 240}, {122, 206, 96}},
+        {PRESS_BACK, "", "Y", Icon::TRIANGLE_BUTTON, {72, 214, 172}, {246, 204, 72}},
+        {PRESS_SQUARE, "", "X", Icon::SQUARE_BUTTON, {232, 150, 212}, {104, 164, 246}},
+        {PRESS_CIRCLE, "", "B", Icon::CIRCLE_BUTTON, {246, 104, 116}, {240, 96, 84}},
+        {PRESS_LEFT, "", "", Icon::LEFT},
+        {PRESS_RIGHT, "", "", Icon::RIGHT},
+        {PRESS_UP, "", "", Icon::UP},
+        {PRESS_DOWN, "", "", Icon::DOWN},
+        {PRESS_L1, "L1", "LB"},
+        {PRESS_R1, "R1", "RB"},
+        {PRESS_L2, "L2", "LT"},
+        {PRESS_R2, "R2", "RT"},
+        {PRESS_START, "START", "MENU"},
+        {PRESS_SELECT, "SELECT", "VIEW"},
+        {PRESS_CHAT, "SELECT", "VIEW"},
+    };
+    static constexpr PadButton kUnknown{0, "?", "?"};
+    const auto found = std::ranges::find(kButtons, press, &PadButton::press);
 
-// Returns the name of `press` on `device`, or "" for one drawn as a shape.
+    // A command without a pad binding has no picture.
+    return found == std::end(kButtons) ? kUnknown : *found;
+}
+
+// Returns the name of a rectangular key or button in the player's language.
 std::string_view prompt_name(std::uint32_t press, Device device) {
+    // Keyboard names are translated, including the arrows.
     if (device == Device::KEYBOARD) {
         return say(key_name(press));
     }
 
-    for (const PromptName& name : kPromptNames) {
-        if (name.press == press) {
-            return device == Device::XBOX ? name.xbox : name.playstation;
-        }
-    }
+    const PadButton& button = pad_button(press);
 
-    return "?";
+    // Named pad buttons use the manufacturer's abbreviations.
+    return device == Device::XBOX ? button.xbox : button.sony;
 }
 
-// Returns whether `press` is one of the pad's four round buttons.
-bool is_round(std::uint32_t press) {
-    return (press & (PRESS_ACCEPT | PRESS_BACK | PRESS_SQUARE | PRESS_CIRCLE)) != 0;
+// Returns the plain style for key and shoulder labels, leaving room for the rim.
+TextStyle key_style(float height) {
+    // Share of the height inside the panel.
+    constexpr float kLabelHeight = 0.86f;
+
+    return {Font::PLAIN, height * kLabelHeight};
 }
 
 }  // namespace
@@ -1477,11 +1492,13 @@ float Ui::prompt_width(float height, std::uint32_t press) const {
     if (m_input.device == Device::TOUCH) {
         return 0.0f;
     }
-    if (m_input.device != Device::KEYBOARD && is_round(press)) {
+
+    // A pad's face and direction symbols take a square.
+    if (m_input.device != Device::KEYBOARD && pad_button(press).icon != Icon::NONE) {
         return height;
     }
 
-    const TextStyle style{Font::PLAIN, height * 0.86f};
+    const TextStyle style = key_style(height);
 
     return std::max(
         m_painter->width(prompt_name(press, m_input.device), style) + height * 0.6f, height
@@ -1491,6 +1508,7 @@ float Ui::prompt_width(float height, std::uint32_t press) const {
 float Ui::prompt(Point at, float height, std::uint32_t press, float alpha) {
     const float wide = prompt_width(height, press);
 
+    // Touch commands need no button.
     if (wide <= 0.0f) {
         return 0.0f;
     }
@@ -1500,41 +1518,33 @@ float Ui::prompt(Point at, float height, std::uint32_t press, float alpha) {
     constexpr Colour kRim{150, 140, 136, 0.8f};
     constexpr Colour kCap{58, 50, 50, 0.95f};
 
-    if (m_input.device != Device::KEYBOARD && is_round(press)) {
+    // Both pads use a disc for the four face buttons.
+    const PadButton& button = pad_button(press);
+    const bool symbol = m_input.device != Device::KEYBOARD && button.icon != Icon::NONE;
+
+    // Keyboard commands have rectangular keys even when bound to a face button.
+    if (symbol && !button.xbox.empty()) {
         const Point centre{area.middle_x(), area.middle_y()};
         const float radius = height * 0.5f;
+        // Both pads have the same rim thickness in picture units.
+        constexpr float kRimWidth = 0.9f;
+        const float inner = radius - std::min(kRimWidth, radius * 0.5f);
         m_painter->dot(centre, radius, kRim.faded(alpha));
-        m_painter->dot(centre, radius - 0.9f, kDisc.with_alpha(alpha));
+        m_painter->dot(centre, inner, kDisc.with_alpha(alpha));
 
-        struct Face {
-            std::uint32_t press;
-            Icon icon;
-            Colour shape;
-            Colour letter;
-        };
+        // The corners of a wide letter must fit inside the circle.
+        if (m_input.device == Device::XBOX) {
+            const float inset = radius - inner / std::numbers::sqrt2_v<float>;
 
-        constexpr Face kFaces[] = {
-            {PRESS_ACCEPT, Icon::CROSS_BUTTON, {124, 178, 240, 1.0f}, {122, 206, 96, 1.0f}},
-            {PRESS_BACK, Icon::TRIANGLE_BUTTON, {72, 214, 172, 1.0f}, {246, 204, 72, 1.0f}},
-            {PRESS_SQUARE, Icon::SQUARE_BUTTON, {232, 150, 212, 1.0f}, {104, 164, 246, 1.0f}},
-            {PRESS_CIRCLE, Icon::CIRCLE_BUTTON, {246, 104, 116, 1.0f}, {240, 96, 84, 1.0f}},
-        };
-
-        for (const Face& face : kFaces) {
-            if (face.press != press) {
-                continue;
-            }
-            if (m_input.device == Device::XBOX) {
-                m_painter->text(
-                    area,
-                    prompt_name(press, Device::XBOX),
-                    {Font::PLAIN, height * 0.95f},
-                    face.letter.faded(alpha),
-                    Align::CENTRE
-                );
-            } else {
-                m_painter->icon(face.icon, area, height * 0.78f, face.shape.faded(alpha));
-            }
+            m_painter->button_text(
+                area.inset(inset, inset),
+                button.xbox,
+                {Font::PLAIN, height * 0.95f},
+                button.letter.faded(alpha)
+            );
+        } else {
+            // The symbol has its own padding in the icon sheet.
+            m_painter->icon(button.icon, area, height * 0.78f, button.shape.faded(alpha));
         }
 
         return wide;
@@ -1542,13 +1552,19 @@ float Ui::prompt(Point at, float height, std::uint32_t press, float alpha) {
 
     m_painter
         ->panel(area, kCap.with_alpha(alpha * 0.95f), kRim.faded(alpha), CUT_ALL, height * 0.18f);
-    m_painter->text(
-        area,
-        prompt_name(press, m_input.device),
-        {Font::PLAIN, height * 0.86f},
-        theme::kBright.faded(alpha),
-        Align::CENTRE
-    );
+    const Colour ink = theme::kBright.faded(alpha);
+
+    // A keyboard names the arrow key in the player's language.
+    if (symbol) {
+        m_painter->icon(button.icon, area, height, ink);
+    } else {
+        // The panel's stroke straddles its outline.
+        constexpr float kInset = theme::kStroke * 0.5f;
+
+        m_painter->button_text(
+            area.inset(kInset, kInset), prompt_name(press, m_input.device), key_style(height), ink
+        );
+    }
 
     return wide;
 }
@@ -1596,8 +1612,10 @@ void Ui::draw_foot(const Area& area) {
         Area words = place;
         prompt({place.x, place.middle_y() - button * 0.5f}, button, hint.press, alpha);
         words.cut_left(cue + before);
-        m_painter
-            ->text(words, hint.label, style, (over ? theme::kBright : theme::kGold).faded(alpha));
+        // Highlight the command under the pointer.
+        const Colour ink = over ? theme::kBright : theme::kGold;
+
+        m_painter->text(words, hint.label, style, ink.faded(alpha), Align::CapsLeft);
 
         if (over && m_input.pointer_released && !m_dragged && reach.contains(m_pressed_at)) {
             m_injected |= hint.press;
@@ -1627,8 +1645,9 @@ bool Ui::draw_hints(const Area& left, const Area& middle, const Area& right) {
 
         prompt({line.x, line.middle_y() - kButton * 0.5f}, kButton, hint.press, alpha);
         line.cut_left(cue + gap);
-        m_painter
-            ->text(line, hint.label, style, (over ? theme::kBright : theme::kGold).faded(alpha));
+        // Highlight the command under the pointer.
+        const Colour ink = over ? theme::kBright : theme::kGold;
+        m_painter->text(line, hint.label, style, ink.faded(alpha), Align::CapsLeft);
 
         if (over && m_input.pointer_released && !m_dragged && area.contains(m_pressed_at)) {
             m_injected |= hint.press;

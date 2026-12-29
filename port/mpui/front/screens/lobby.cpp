@@ -147,7 +147,7 @@ void draw_lobby(Front& front, Area body) {
         head.cut_right(theme::kPad);
         ui.prompt({hold.x, hold.middle_y() - 7.5f}, 15.0f, PRESS_L2);
         hold.cut_left(cue + 6.0f);
-        paint.text(hold, label, kHeadingText, on ? theme::kFriend : theme::kGold);
+        paint.text(hold, label, kHeadingText, on ? theme::kFriend : theme::kGold, Align::CapsLeft);
     }
 
     // At 4:3 the room's name steps through the rooms, by the shoulder buttons or its arrows.

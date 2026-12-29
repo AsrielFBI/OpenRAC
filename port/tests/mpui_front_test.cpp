@@ -15,12 +15,14 @@
 #include <set>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <vector>
 
 #include "game/common/debug/online_settings.h"
 #include "mpui/front/chrome.h"
 #include "mpui/front/front.h"
+#include "mpui/front/icons.h"
 #include "mpui/front/keys.h"
 #include "mpui/front/look.h"
 #include "mpui/front/theme.h"
@@ -111,6 +113,22 @@ public:
         return characters * style.size * 0.5f * style.across;
     }
 
+    // Leaves unequal side bearings, room for accents and a deeper foot for descenders.
+    [[nodiscard]] Area text_ink(std::string_view text, TextStyle style) const override {
+        const float em = style.size * style.across;
+        // The two test fonts have different capital rows within the line.
+        const float top = style.font == Font::WIDE ? 0.04f : 0.12f;
+        // A Q or a lower-case descender reaches below the capitals.
+        const float foot = text.find_first_of("Qgjpqy") == text.npos ? 0.74f : 0.98f;
+
+        return {
+            0.03f * em,
+            top * style.size,
+            text_width(text, style) - 0.2f * em,
+            (foot - top) * style.size
+        };
+    }
+
     // Records the bounds of each printed line, including the separate shadow pass.
     void text(Point at, std::string_view text, TextStyle style, Colour) override {
         broken += std::isfinite(at.x) && std::isfinite(at.y) ? 0 : 1;
@@ -175,6 +193,320 @@ private:
     float m_width;
     std::optional<Area> m_clip;
 };
+
+// One hint on an empty canvas. Only its cap or disc draws quads, including the rim.
+class PromptRecorder : public Recorder {
+public:
+    using Recorder::Recorder;
+
+    void quad(const Point (&corners)[4], const Colour (&colours)[4]) override {
+        Recorder::quad(corners, colours);
+
+        // The cut corners and the round rim reach their extremes on different quads.
+        for (const Point point : corners) {
+            first.x = std::min(first.x, point.x);
+            first.y = std::min(first.y, point.y);
+            last.x = std::max(last.x, point.x);
+            last.y = std::max(last.y, point.y);
+        }
+    }
+
+    void icon(Icon icon, const Area& area, Colour colour) override {
+        Recorder::icon(icon, area, colour);
+        symbol = icon;
+    }
+
+    // Returns the printed ink in picture coordinates.
+    [[nodiscard]] Area ink(const Line& line) const {
+        Area box = text_ink(line.text, line.style);
+
+        box.x += line.at.x;
+        box.y += line.at.y;
+        return box;
+    }
+
+    Point first{width(), kPictureHeight};  // Top left of the cap.
+    Point last{};                          // Bottom right of the cap.
+    Icon symbol = Icon::NONE;              // The pad shape, if any.
+};
+
+// A prompt and its command as they appear in either footer.
+struct Prompt {
+    Press press;             // The key or button to draw.
+    const char* label;       // The expected letters, empty for a symbol.
+    Icon icon = Icon::NONE;  // The expected symbol.
+};
+
+// Measures the symbol's opaque strokes in the icon sheet and maps them to the recorded draw.
+Area symbol_ink(Icon icon, const Area& area) {
+    // The sheet is the same for every prompt in both looks.
+    static const std::vector<std::uint8_t> sheet = draw_icon_sheet();
+    const Area cell = icon_cell(icon);
+    int left = kIconCell;
+    int top = kIconCell;
+    int right = 0;
+    int bottom = 0;
+
+    // Scan the coverage inside this cell, including its transparent margins.
+    for (int y = 0; y < kIconCell; ++y) {
+        const int row = (static_cast<int>(cell.y) + y) * kIconSheet + static_cast<int>(cell.x);
+
+        // An edge can fall anywhere along a diagonal.
+        for (int x = 0; x < kIconCell; ++x) {
+            const int index = row + x;
+
+            // Count a pixel when the stroke covers at least half of it.
+            if (sheet[static_cast<std::size_t>(index)] >= 128) {
+                left = std::min(left, x);
+                top = std::min(top, y);
+                right = std::max(right, x + 1);
+                bottom = std::max(bottom, y + 1);
+            }
+        }
+    }
+
+    CHECK(left < right && top < bottom);
+
+    return {
+        area.x + static_cast<float>(left) * area.w / cell.w,
+        area.y + static_cast<float>(top) * area.h / cell.h,
+        static_cast<float>(right - left) * area.w / cell.w,
+        static_cast<float>(bottom - top) * area.h / cell.h
+    };
+}
+
+// Returns the foreground of the button, drawn after its shadow and before the command.
+Area button_ink(const PromptRecorder& canvas, const Prompt& prompt) {
+    CHECK(canvas.symbol == prompt.icon);
+
+    // A symbol has no text of its own.
+    if (prompt.icon != Icon::NONE) {
+        CHECK(!canvas.icons.empty());
+
+        // A missing draw must fail the checks without reading past the vector.
+        return canvas.icons.empty() ? Area{} : symbol_ink(prompt.icon, canvas.icons.back());
+    }
+
+    // A standalone button has just the label and its shadow.
+    CHECK(canvas.lines.size() >= 2);
+
+    // A missing label has no ink.
+    if (canvas.lines.size() < 2) {
+        return {};
+    }
+
+    CHECK(canvas.lines[1].text == prompt.label);
+
+    return canvas.ink(canvas.lines[1]);
+}
+
+// Checks both axes against the drawn rim and the height against the command's capitals.
+void check_prompt(Device device, const Prompt& prompt, float width, float height) {
+    PromptRecorder canvas(width);
+    Ui ui;
+    Input input;
+
+    input.device = device;
+    ui.begin(canvas, input);
+
+    // The footers choose their own size. Draw the other sizes on their own.
+    if (height > 0) {
+        const float wide = ui.prompt({12, 20}, height, prompt.press);
+
+        CHECK(wide == ui.prompt_width(height, prompt.press));
+    } else {
+        ui.hints({{prompt.press, "HOLD"}});
+        constexpr float kBandHeight = 32;
+        const Area row{0, kPictureHeight - kBandHeight, width, kBandHeight};
+
+        // Exercise the three plates and the single band with the same command.
+        if (width == kWideWidth) {
+            ui.draw_hints(row, row, row);
+        } else {
+            ui.draw_foot(row);
+        }
+    }
+
+    ui.end();
+    CHECK(canvas.last.x > canvas.first.x && canvas.last.y > canvas.first.y);
+    const float x = (canvas.first.x + canvas.last.x) * 0.5f;
+    const float y = (canvas.first.y + canvas.last.y) * 0.5f;
+    // Half a display pixel at 720p or 1080p, allowing half a sheet texel for symbols.
+    const float pixels = width == kWideWidth ? 720.0f : 1080.0f;
+    const float tolerance = std::max(0.5f * kPictureHeight / pixels, 0.5f * height / kIconCell);
+
+    // A footer adds the shadow and foreground of the command after the button.
+    if (height == 0) {
+        CHECK(
+            !canvas.lines.empty() && canvas.lines.back().text == "HOLD"
+            && std::abs(canvas.ink(canvas.lines.back()).middle_y() - y) <= tolerance
+        );
+    }
+
+    const Area label = button_ink(canvas, prompt);
+
+    CHECK(label.w > 0 && label.h > 0);
+    CHECK(label.w <= canvas.last.x - canvas.first.x && label.h <= canvas.last.y - canvas.first.y);
+    CHECK(std::abs(label.middle_x() - x) <= tolerance);
+    CHECK(std::abs(label.middle_y() - y) <= tolerance);
+}
+
+// The smaller prompts at both ends of a tab row line up with the tab's capitals.
+void test_tab_centres() {
+    PromptRecorder canvas(kWideWidth);
+    Ui ui;
+    Input input;
+
+    input.device = Device::KEYBOARD;
+    ui.begin(canvas, input);
+    constexpr std::string_view kTabs[] = {"VOICE"};
+    constexpr Area kRow{12, 20, 400, 28};
+
+    ui.tabs(kRow, kTabs, 0);
+    ui.end();
+
+    // Three labels, each with a shadow and foreground.
+    constexpr std::size_t kDraws = 6;
+
+    CHECK(canvas.lines.size() == kDraws);
+
+    // The positions below require all three labels.
+    if (canvas.lines.size() != kDraws) {
+        return;
+    }
+
+    const float middle = (canvas.first.y + canvas.last.y) * 0.5f;
+    constexpr float kTolerance = 0.5f * kPictureHeight / 720.0f;
+
+    // The shadow is the first draw of each pair.
+    for (std::size_t n = 1; n < kDraws; n += 2) {
+        CHECK(std::abs(canvas.ink(canvas.lines[n]).middle_y() - middle) <= kTolerance);
+    }
+}
+
+// The pad keyboard's character rows and wide space bar centre their ink inside each key.
+void test_screen_key_centres() {
+    PromptRecorder canvas(kNarrowWidth);
+    Ui ui;
+
+    ui.begin(canvas, {});
+    ui.edit("name");
+    ui.draw_keys();
+    ui.end();
+
+    // Ten keys per row at pitch 30. The keyboard starts 12 units inside the box, below the field.
+    constexpr float kPitch = 30;
+    constexpr float kHalf = 27 * 0.5f;
+    constexpr float kLeft = kNarrowWidth * 0.5f - 5 * kPitch;
+    constexpr float kTop = theme::kKeysTop + 12 + 26;
+    constexpr float kTolerance = 0.01f;
+
+    // Each foreground follows its shadow. The space bar follows two keys of width 1.5 pitches.
+    for (const auto& [name, x, y] : std::array{
+             std::tuple{"q", kLeft + kHalf, kTop + kPitch + kHalf},
+             std::tuple{"?", kLeft + 9 * kPitch + kHalf, kTop + 3 * kPitch + kHalf},
+             std::tuple{"Space", kLeft + 4.75f * kPitch - 1.5f, kTop + 4 * kPitch + kHalf},
+         }) {
+        const auto line = std::find_if(
+            canvas.lines.rbegin(), canvas.lines.rend(), [&](const Recorder::Line& item) {
+                return item.text == name;
+            }
+        );
+
+        CHECK(line != canvas.lines.rend());
+
+        // A missing draw has already failed above.
+        if (line == canvas.lines.rend()) {
+            continue;
+        }
+
+        const Area ink = canvas.ink(*line);
+
+        CHECK(std::abs(ink.middle_x() - x) < kTolerance);
+        CHECK(std::abs(ink.middle_y() - y) < kTolerance);
+    }
+
+    // Shift and Backspace are 1.5 pitches each. Allow half a texel at their drawn size.
+    CHECK(canvas.icons.size() == 4 && canvas.symbol == Icon::BACKSPACE);
+
+    // Each shadow is followed by the foreground.
+    if (canvas.icons.size() == 4) {
+        constexpr float kTexel = 14.0f / kIconCell;
+        const Area shift = symbol_ink(Icon::SHIFT, canvas.icons[1]);
+        const Area erase = symbol_ink(Icon::BACKSPACE, canvas.icons[3]);
+
+        CHECK(std::abs(shift.middle_x() - (kLeft + 0.75f * kPitch - 1.5f)) <= kTexel * 0.5f);
+        CHECK(std::abs(erase.middle_x() - (kLeft + 7.25f * kPitch - 1.5f)) <= kTexel * 0.5f);
+        CHECK(std::abs(shift.middle_y() - (kTop + 4 * kPitch + kHalf)) <= kTexel * 0.5f);
+        CHECK(std::abs(erase.middle_y() - shift.middle_y()) <= kTexel * 0.5f);
+    }
+}
+
+// Both pad layouts, including both ways to request View and Select.
+constexpr Prompt kXbox[] = {
+    {PRESS_ACCEPT, "A"},
+    {PRESS_CIRCLE, "B"},
+    {PRESS_SQUARE, "X"},
+    {PRESS_BACK, "Y"},
+    {PRESS_L1, "LB"},
+    {PRESS_R1, "RB"},
+    {PRESS_L2, "LT"},
+    {PRESS_R2, "RT"},
+    {PRESS_SELECT, "VIEW"},
+    {PRESS_START, "MENU"},
+    {PRESS_CHAT, "VIEW"},
+    {PRESS_LEFT, "", Icon::LEFT},
+    {PRESS_RIGHT, "", Icon::RIGHT},
+    {PRESS_UP, "", Icon::UP},
+    {PRESS_DOWN, "", Icon::DOWN},
+};
+
+constexpr Prompt kPlayStation[] = {
+    {PRESS_ACCEPT, "", Icon::CROSS_BUTTON},
+    {PRESS_BACK, "", Icon::TRIANGLE_BUTTON},
+    {PRESS_CIRCLE, "", Icon::CIRCLE_BUTTON},
+    {PRESS_SQUARE, "", Icon::SQUARE_BUTTON},
+    {PRESS_L1, "L1"},
+    {PRESS_R1, "R1"},
+    {PRESS_L2, "L2"},
+    {PRESS_R2, "R2"},
+    {PRESS_SELECT, "SELECT"},
+    {PRESS_START, "START"},
+    {PRESS_CHAT, "SELECT"},
+};
+
+// Key names, pad letters and shapes share the middle of their button at both window sizes.
+void test_prompt_centres() {
+    // A zero height uses the footer. The other prompts are smaller and larger than either footer.
+    constexpr std::pair<float, float> kSizes[] =
+        {{kWideWidth, 0}, {kNarrowWidth, 0}, {kNarrowWidth, 8}, {kWideWidth, 48}};
+
+    // Cover both window proportions.
+    for (const auto& [width, height] : kSizes) {
+        // Include spaces, descenders and every short name used on the tabs.
+        for (const MenuKey& key : kMenuKeys) {
+            // A second binding has no prompt.
+            if (*key.name) {
+                check_prompt(Device::KEYBOARD, {key.press, key.name}, width, height);
+            }
+        }
+
+        // Only the arrows use the same symbol on both pads.
+        for (const Prompt& prompt : kXbox) {
+            check_prompt(Device::XBOX, prompt, width, height);
+
+            // Xbox face buttons have letters.
+            if (prompt.icon != Icon::NONE) {
+                check_prompt(Device::PLAYSTATION, prompt, width, height);
+            }
+        }
+
+        // PlayStation has four coloured shapes and names for the rest.
+        for (const Prompt& prompt : kPlayStation) {
+            check_prompt(Device::PLAYSTATION, prompt, width, height);
+        }
+    }
+}
 
 // ---- The state ----
 
@@ -3740,6 +4072,9 @@ void test_settings_pointer() {
 
 // Runs every test in the look there is now.
 void test_all() {
+    test_tab_centres();
+    test_screen_key_centres();
+    test_prompt_centres();
     test_settings_leave_the_room_alone();
     test_settings_demos();
     test_setting_commands();

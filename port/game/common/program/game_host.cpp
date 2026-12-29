@@ -1431,6 +1431,21 @@ int openrac_frame_ui_item(const openrac_game_ui_item* item) {
     });
 }
 
+int openrac_frame_glyph_ink(const openrac_game_ui_image* page, const float cell[4], float ink[4]) {
+    return c_boundary::call("openrac_frame_glyph_ink", 0, [&]() -> int {
+#ifdef OPENRAC_FRONTEND
+        // Only a window has decoded font pages.
+        if (g_window && page != nullptr) {
+            return frontend::recorder::glyph_ink(game_ram(), *page, cell, ink);
+        }
+#endif
+        (void)page;
+        (void)cell;
+        (void)ink;
+        return 0;
+    });
+}
+
 int openrac_frame_ui_quad(const struct openrac_game_ui_rect* quad) {
     return c_boundary::call("openrac_frame_ui_quad", 0, [&]() -> int {
 #ifdef OPENRAC_FRONTEND
