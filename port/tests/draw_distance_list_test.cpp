@@ -49,6 +49,15 @@ void places_read() {
     CHECK(!rac4.has(1, {500.0f, 600.0f, 400.0f}));
     CHECK(!rac4.has(3, {500.0f, 600.0f, 512.0f}));
 
+    // Going Commando's: Siberius's truck hatches along their loop over the valley, not the ones in it.
+    const openrac::host::DrawDistancePlaces rac2{openrac::host::kRac2DrawDistancePlaces};
+
+    CHECK(rac2.errors().empty());
+    CHECK(rac2.has(7, {130.0f, 630.0f, 458.0f}));
+    CHECK(rac2.has(7, {471.0f, 797.0f, 459.0f}));
+    CHECK(!rac2.has(7, {525.0f, 329.0f, 216.0f}));
+    CHECK(!rac2.has(8, {130.0f, 630.0f, 458.0f}));
+
     const openrac::host::DrawDistancePlaces bad{
         "1\t0 0 0\t1 1\t3\nx\t0 0 0\t1 1 1\t3\n2\t0 0 0\t9 9 9\t3\n"
     };

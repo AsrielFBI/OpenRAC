@@ -902,19 +902,21 @@ add_library(openrac_game_moby_proc STATIC
 target_include_directories(openrac_game_moby_proc PRIVATE runtime/include)
 target_link_libraries(openrac_game_moby_proc PUBLIC openrac_scene_renderer)
 openrac_warnings(openrac_game_moby_proc)
-# Each game's draw_distance.tsv and Going Commando's draw_distance_ties.tsv, and Deadlocked's
+# Each game's draw_distance.tsv, Going Commando's draw_distance_ties.tsv, and its and Deadlocked's
 # draw_distance_places.tsv, as text in draw_distance_lists.h.
 set(draw_distance_rac1 "${CMAKE_CURRENT_SOURCE_DIR}/game/rac1/draw_distance.tsv")
 set(draw_distance_rac2 "${CMAKE_CURRENT_SOURCE_DIR}/game/rac2/draw_distance.tsv")
 set(draw_distance_rac2_ties "${CMAKE_CURRENT_SOURCE_DIR}/game/rac2/draw_distance_ties.tsv")
+set(draw_distance_rac2_places "${CMAKE_CURRENT_SOURCE_DIR}/game/rac2/draw_distance_places.tsv")
 set(draw_distance_rac4_places "${CMAKE_CURRENT_SOURCE_DIR}/game/rac4-ntsc/draw_distance_places.tsv")
+file(READ "${draw_distance_rac2_places}" draw_distance_rac2_places_text)
 file(READ "${draw_distance_rac4_places}" draw_distance_rac4_places_text)
 file(READ "${draw_distance_rac1}" draw_distance_rac1_text)
 file(READ "${draw_distance_rac2}" draw_distance_rac2_text)
 file(READ "${draw_distance_rac2_ties}" draw_distance_rac2_ties_text)
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${draw_distance_rac1}" "${draw_distance_rac2}" "${draw_distance_rac2_ties}" "${draw_distance_rac4_places}")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${draw_distance_rac1}" "${draw_distance_rac2}" "${draw_distance_rac2_ties}" "${draw_distance_rac2_places}" "${draw_distance_rac4_places}")
 file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/generated/draw_distance_lists.h"
-  CONTENT "#pragma once\nnamespace openrac::host { inline constexpr char kRac1DrawDistanceList[] = R\"tsv(${draw_distance_rac1_text})tsv\"; inline constexpr char kRac2DrawDistanceList[] = R\"tsv(${draw_distance_rac2_text})tsv\"; inline constexpr char kRac2DrawDistanceTies[] = R\"tsv(${draw_distance_rac2_ties_text})tsv\"; inline constexpr char kRac4DrawDistancePlaces[] = R\"tsv(${draw_distance_rac4_places_text})tsv\"; }\n" @ONLY)
+  CONTENT "#pragma once\nnamespace openrac::host { inline constexpr char kRac1DrawDistanceList[] = R\"tsv(${draw_distance_rac1_text})tsv\"; inline constexpr char kRac2DrawDistanceList[] = R\"tsv(${draw_distance_rac2_text})tsv\"; inline constexpr char kRac2DrawDistanceTies[] = R\"tsv(${draw_distance_rac2_ties_text})tsv\"; inline constexpr char kRac2DrawDistancePlaces[] = R\"tsv(${draw_distance_rac2_places_text})tsv\"; inline constexpr char kRac4DrawDistancePlaces[] = R\"tsv(${draw_distance_rac4_places_text})tsv\"; }\n" @ONLY)
 # What the effects on the sound are told of the world (game/common/sound_world.h).
 openrac_add_test(sound_world SOURCES tests/sound_world_test.cpp LIBS openrac_game_moby_proc)
 # Size Matters' profile: where it has its sounds and the level around them.

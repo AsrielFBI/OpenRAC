@@ -965,6 +965,15 @@ public:
         return list.has(class_id);
     }
 
+    // The place in game/rac2/draw_distance_places.tsv (the top of Siberius's mountain).
+    [[nodiscard]] bool keeps_game_draw_distance_at(
+        int level, const renderer::Vec3& at
+    ) const override {
+        static const host::DrawDistancePlaces places{host::kRac2DrawDistancePlaces};
+
+        return places.has(level, at);
+    }
+
     // The tie classes in game/rac2/draw_distance_ties.tsv (the arenas' trap bases).
     [[nodiscard]] const host::DrawDistanceList* game_distance_ties() const override {
         static const host::DrawDistanceList list{host::kRac2DrawDistanceTies};
