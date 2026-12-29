@@ -44,6 +44,17 @@ struct MobyPassStep {
     int opacity_split = 0;
 };
 
+// The static layers' passes: 0 the materials without a cutout, 1 the opaque texels of the cutout
+// ones, 2 their translucent texels, split as the mobys': the GS writes Z for those at or above the
+// layer's alpha reference, so what is drawn later behind a pane of glass stays hidden.
+inline constexpr int kStaticTranslucent = 2;
+inline constexpr std::array<MobyPassStep, 4> kStaticPassSteps{{
+    {0, 0, true},
+    {1, 0, true},
+    {kStaticTranslucent, 1, true},
+    {kStaticTranslucent, 2, false},
+}};
+
 // Whether `step` draws the mobys that lay their own depth first (kBlendDepthFirst): the one effects
 // step that writes depth and holds the part-transparent texels.
 constexpr bool draws_depth_first(const MobyPassStep& step) {

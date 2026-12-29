@@ -64,6 +64,7 @@ uniform int translucent_pass;
 // Mobys MobyProc blends (an explosion's flash, a fading pickup, one at its draw distance): every
 // face and texel, its alpha the texel's times the moby's (the tint), blended by the pass. Split by
 // glow_split at the moby's alpha reference (TEST_1 AREF: 0x60, or 0x08 fading), as the glow pass.
+// The translucent pass is split at its layer's (0x60, a shrub's 0x20).
 uniform int effect_pass;
 uniform float effect_reference;
 // The additive ones (mode bit 0x200, Cs * As + Cd): the shader weighs Cs by As itself, as the GS
@@ -999,10 +1000,11 @@ void main() {
         } else
 #endif
         {
-#ifndef OPENRAC_COLOUR_SPECIALISED
+#if !defined(OPENRAC_COLOUR_SPECIALISED) || defined(OPENRAC_STATIC_COLOUR)
             // Glow blends every texel at its alpha; the solid pass omits part-transparent texels,
             // which the mobys' translucent pass blends, split at the same reference.
-            int glow_half = c.a >= kWorldAlphaReference ? 1 : 2;
+            float reference = translucent_pass != 0 ? effect_reference : kWorldAlphaReference;
+            int glow_half = c.a >= reference ? 1 : 2;
             if ((glow_pass != 0 || translucent_pass != 0) && glow_split != 0
                 && glow_half != glow_split) {
                 discard;

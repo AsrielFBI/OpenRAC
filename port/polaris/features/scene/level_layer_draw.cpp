@@ -8,6 +8,7 @@
 #include <chrono>
 #include <functional>
 #include <optional>
+#include <span>
 #include <stdexcept>
 
 #include "common/stats.h"
@@ -19,6 +20,7 @@
 #include "polaris/features/scene/level_renderer.h"
 #include "polaris/features/scene/level_renderer_internal.h"
 #include "polaris/features/scene/moby_passes.h"
+#include "polaris/features/world/gs_pass.h"
 #include "polaris/gpu/draw_state.h"
 #include "polaris/gpu/slots.h"
 
@@ -109,17 +111,18 @@ void LevelScene::draw_visible_layer(
     // The mobys' glow pass runs twice (polaris/features/scene/moby_passes.h): its texels at or above the GS's alpha
     // reference first, writing depth, then the rest without.
     const auto moby_steps = moby_colour_steps(draw.input.opaque_effects);
-    const int steps = drawn.mobys ? static_cast<int>(moby_steps.size()) : 3;
+    const std::span<const MobyPassStep> steps =
+        drawn.mobys ? moby_steps : std::span<const MobyPassStep>(kStaticPassSteps);
 
     // Draw the layer's steps in order: the moby steps for mobys, else the solid, cutout and blended
-    // passes.
-    for (int step = 0; step < steps; ++step) {
+    // passes, the blended one in two.
+    for (std::size_t step = 0; step < steps.size(); ++step) {
         VisibleStep visible_step;
 
-        visible_step.moby_step =
-            drawn.mobys ? moby_steps[static_cast<std::size_t>(step)] : MobyPassStep{};
-        visible_step.pass = drawn.mobys ? visible_step.moby_step.pass : step;
-        visible_step.pass_bit = 1u << step;
+        visible_step.moby_step = steps[step];
+        visible_step.pass = visible_step.moby_step.pass;
+        // The mobys' passes are prepared by step, the static layers' by pass.
+        visible_step.pass_bit = 1u << (drawn.mobys ? static_cast<int>(step) : visible_step.pass);
         const StepStart start = start_visible_step(drawn, visible_step);
 
         // The depth prepass stops at its first step that is not opaque.
@@ -673,12 +676,20 @@ void LevelScene::set_step_state(const VisibleLayer& drawn, VisibleStep& step) co
     program.set("metal_pass", step.metal ? 1 : 0);
     program.set("glow_pass", mobys && pass == 1 ? 1 : 0);
     program.set("translucent_pass", step.translucent ? 1 : 0);
+
+    // The blended texels are split at the layer's TEST_1 reference; an effect group sets its own.
+    if (step.translucent) {
+        const int reference = drawn.draw.layer == Layer::Shrubs ? renderer::world::kArefShrub
+                                                                : renderer::world::kArefWorld;
+        program.set("effect_reference", static_cast<float>(reference) / 128.0f);
+    }
+
     program.set("effect_pass", step.effects ? 1 : 0);
 
     // Every moby step after the opaque one blends, as do the static layers' blended passes.
     if (mobys ? pass >= 1 : pass >= 2) {
         step.how.blend = renderer::gpu::kOver;
-        step.how.depth_write = mobys && step.moby_step.depth_write;
+        step.how.depth_write = step.moby_step.depth_write;
     }
 
     step.premultiplied = false;
@@ -724,7 +735,7 @@ void LevelScene::record_visible_step(VisibleLayer& drawn, VisibleStep& step) {
         renderer::colour_with_depth(
             true,
             drawn.mobys ? step.pass == kMobySolid || step.moby_step.depth_write
-                        : !step.reused && !step.translucent
+                        : !step.reused && step.moby_step.depth_write
         ),
         {.geometry = inputs.geometry,
          .raster_textures = inputs.textures,
