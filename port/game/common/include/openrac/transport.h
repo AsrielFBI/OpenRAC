@@ -30,8 +30,9 @@ openrac_transport* openrac_transport_connect(
     openrac_ticket** ticket
 );
 
-/* Like connect, with DNS and TCP on a worker. Reads and writes return -1 while connecting,
- * 0 on failure. Close cancels without waiting. The ticket stays on the caller's thread. */
+/* Like connect, with DNS, TCP and TLS negotiation on a worker. Takes the saved ticket at
+ * start. Reads and writes return -1 while connecting and 0 on failure. The caller checks the
+ * expected key and pin before any application bytes. Close cancels without waiting. */
 openrac_transport* openrac_transport_start(
     const char* host,
     const char* port,

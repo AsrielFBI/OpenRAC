@@ -19,6 +19,16 @@ enum openrac_login_result {
     OPENRAC_LOGIN_GUEST
 };
 
+/* Runs a launcher request on the single pipe worker. Copies a plain C record of `size` bytes.
+ * The worker only touches that copy. The game thread receives it in `finish` on a later pump.
+ * Returns 0 if the queue is full or the worker could not start. */
+int openrac_player_post(
+    void (*work)(void*), void (*finish)(void*), const void* record, size_t size
+);
+
+/* Delivers completed requests without waiting for the launcher. */
+void openrac_player_pump(void);
+
 /* Takes one exact-length server challenge. An unavailable signer fails closed. */
 enum openrac_login_result openrac_player_answer(
     int hub, const char* challenge, size_t length, char* answer, size_t capacity

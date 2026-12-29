@@ -1617,6 +1617,14 @@ void openrac_game_program_replaced(void) {
     });
 }
 
+void openrac_game_preload_level(int number) {
+#ifdef OPENRAC_FRONTEND
+    c_boundary::call("openrac_game_preload_level", [number] { frontend::preload_level(number); });
+#else
+    (void)number;
+#endif
+}
+
 void openrac_frame_picture_set(uint32_t id, const uint8_t* rgba, int width, int height) {
     OPENRAC_RECORD("openrac_frame_picture_set", picture_set(id, rgba, width, height));
     (void)id;

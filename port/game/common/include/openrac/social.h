@@ -6,6 +6,7 @@
 #ifndef OPENRAC_SOCIAL_H
 #define OPENRAC_SOCIAL_H
 
+#include <stddef.h>
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -85,6 +86,12 @@ typedef struct {
     char favourites[32][261], recent[32][261];
     openrac_social_voice voices[64];
 } openrac_social_profile;
+
+/* A launcher queue for passive reads and notifications. Games without a pump use direct calls. */
+typedef int (*openrac_social_post)(void (*)(void*), void (*)(void*), const void*, size_t);
+
+/* Uses the game's launcher queue until logout. A refresh then reports submission. */
+void openrac_social_background(openrac_social_post post);
 
 /* Copy the launcher's latest snapshot. No hub connection is needed. */
 int openrac_social_refresh(void);

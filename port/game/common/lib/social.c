@@ -316,17 +316,87 @@ static size_t pages(uint8_t* data) {
     return size;
 }
 
-/* All game callers run on the game thread. Keep large scratch buffers off its stack. */
-int openrac_social_refresh(void) {
-    static uint8_t bytes[SNAPSHOT_BYTES];
-    static openrac_social_profile next;
-    social_reader r = {bytes, pages(bytes), 0};
+/* One complete snapshot. The worker decodes its copy without touching the live profile. */
+typedef struct {
+    unsigned generation;            /* Retired by a foreground change or logout. */
+    int valid;                      /* Publish only a fully decoded profile. */
+    openrac_social_profile profile; /* Private until the game receives it. */
+} Snapshot;
+
+/* Only the game thread schedules and publishes reads. */
+static openrac_social_post background;
+static unsigned snapshot_generation;
+static int reading;
+
+void openrac_social_background(openrac_social_post post) {
+    background = post;
+}
+
+/* Reads the launcher's pages into worker-owned scratch space. */
+static void read_snapshot(void* record) {
+    Snapshot* snapshot = record;
+    uint8_t bytes[SNAPSHOT_BYTES];
+    social_reader reader = {bytes, pages(bytes), 0};
+
+    snapshot->valid = decode(&reader, &snapshot->profile);
+}
+
+/* A logout or an acknowledged change takes precedence over a pending refresh. */
+static void publish_snapshot(void* record) {
+    const Snapshot* snapshot = record;
+
+    /* A retired read does not own the next login's pending flag. */
+    if (snapshot->generation != snapshot_generation) {
+        return;
+    }
+
+    reading = 0;
+
+    /* A partial refresh leaves the last complete copy in place. */
+    if (snapshot->valid) {
+        current = snapshot->profile;
+    }
+}
+
+/* Keeps the large submission record off the game stack. The queue takes a copy. */
+static int refresh_snapshot(openrac_social_post post) {
+    static Snapshot next;
+
+    /* The chat and the menu can ask for the same profile in one tick. */
+    if (post && reading) {
+        return 1;
+    }
+
     memset(&next, 0, sizeof next);
-    if (!decode(&r, &next)) {
+    next.generation = ++snapshot_generation;
+
+    /* An explicit change needs its acknowledged snapshot before it returns. */
+    if (!post) {
+        read_snapshot(&next);
+        publish_snapshot(&next);
+        return next.valid;
+    }
+
+    reading = 1;
+
+    /* A full queue leaves the previous snapshot available. */
+    if (!post(read_snapshot, publish_snapshot, &next, sizeof next)) {
+        reading = 0;
         return 0;
     }
-    current = next;
+
     return 1;
+}
+
+int openrac_social_refresh(void) {
+    return refresh_snapshot(background);
+}
+
+/* Sends a passive update whose caller does not wait for confirmation. */
+static void notify_launcher(void* record) {
+    char answer[16];
+
+    (void)openrac_player_social(record, answer, sizeof answer);
 }
 
 /* A player name is always present after a successful read. */
@@ -336,6 +406,9 @@ const openrac_social_profile* openrac_social_read(void) {
 
 /* A subsequent guest must not see the previous player's profile. */
 void openrac_social_clear(void) {
+    ++snapshot_generation;
+    reading = 0;
+    background = NULL;
     memset(&current, 0, sizeof current);
     openrac_social_reset_peers();
 }
@@ -383,10 +456,15 @@ static int change(const char* action, const char* left, const char* right) {
     int len = snprintf(
         request, sizeof request, "change2 %s %s %s", action, a[0] ? a : "0", b[0] ? b : "0"
     );
+    /* Recording the last city needs no acknowledgement on the menu thread. */
+    if (background && !strcmp(action, "recent") && len > 0 && len <= COMMAND_BYTES) {
+        return background(notify_launcher, NULL, request, (size_t)len + 1);
+    }
+
     if (len <= 0 || len > COMMAND_BYTES || !openrac_player_social(request, answer, sizeof answer)) {
         return 0;
     }
-    (void)openrac_social_refresh();
+    (void)refresh_snapshot(NULL);
     return 1;
 }
 
@@ -437,6 +515,11 @@ int openrac_social_activity(
     if (len <= 0 || len > COMMAND_BYTES) {
         return 0;
     }
+    /* A presence update must not hold up a lobby frame. */
+    if (background) {
+        return background(notify_launcher, NULL, request, (size_t)len + 1);
+    }
+
     return openrac_player_social(request, answer, sizeof answer);
 }
 

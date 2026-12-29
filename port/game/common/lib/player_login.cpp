@@ -10,13 +10,20 @@
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
+#include <cstddef>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <list>
+#include <memory>
+#include <mutex>
+#include <optional>
 #include <random>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #ifdef _WIN32
 #define NOMINMAX
@@ -32,6 +39,8 @@
 #endif
 
 #include "assets/disc/checksum.h"
+#include "common/c_boundary.h"
+#include "common/joining_thread.h"
 #include "common/staged_file.h"
 #include "openrac/game_host.h"
 #include "openrac/host_env.h"
@@ -152,7 +161,135 @@ std::string reply(int fd, std::string_view ticket) {
     return {};
 }
 
+// One copy of a C request, transferred from the game to the pipe worker and back.
+struct Request {
+    void (*work)(void*);                  // Runs on the worker.
+    void (*finish)(void*);                // Runs on the game thread, or null for a notification.
+    std::unique_ptr<std::byte[]> record;  // All inputs and results.
+};
+
+// The launcher's single reader. Only the game thread posts requests and collects replies.
+class Requests {
+public:
+    Requests() = default;
+
+    // Serializes a whole request and reply, including explicit edits on the game thread.
+    std::mutex& pipe() { return m_pipe; }
+
+    // Stops after the outstanding pipe call. JoiningThread joins before the queues go away.
+    ~Requests() {
+        {
+            std::lock_guard lock(m_mutex);
+            m_stop = true;
+        }
+
+        m_changed.notify_one();
+    }
+
+    Requests(const Requests&) = delete;
+    Requests& operator=(const Requests&) = delete;
+    Requests(Requests&&) = delete;
+    Requests& operator=(Requests&&) = delete;
+
+    // Bounds the backlog when the launcher has stopped answering.
+    [[nodiscard]] int post(Request request) {
+        // Limit queued and undelivered requests when the launcher stops answering.
+        constexpr std::size_t kLimit = 32;
+
+        // Games using only the synchronous interface need no thread.
+        if (!m_thread) {
+            m_thread.emplace([this] { run(); });
+        }
+
+        {
+            std::lock_guard lock(m_mutex);
+
+            // A stalled launcher must not consume unbounded memory.
+            if (m_waiting.size() + m_ready.size() >= kLimit) {
+                return 0;
+            }
+
+            m_waiting.push_back(std::move(request));
+        }
+
+        m_changed.notify_one();
+        return 1;
+    }
+
+    // Runs callbacks outside the lock. A callback may post the next request.
+    void pump() {
+        std::unique_lock lock(m_mutex);
+
+        // Most ticks need neither an allocation nor a callback.
+        if (m_ready.empty()) {
+            return;
+        }
+
+        std::list<Request> ready;
+        ready.splice(ready.end(), m_ready);
+        lock.unlock();
+
+        // Deliver in order, including replies to a login the player has since cancelled.
+        for (const Request& request : ready) {
+            request.finish(request.record.get());
+        }
+    }
+
+private:
+    // Sleeps between requests. Only the worker touches a record while it is in flight.
+    void run() {
+        std::list<Request> active;
+
+        // Stop before picking up another request at shutdown.
+        for (;;) {
+            {
+                std::unique_lock lock(m_mutex);
+                m_changed.wait(lock, [this] { return m_stop || !m_waiting.empty(); });
+
+                // The game no longer needs replies.
+                if (m_stop) {
+                    return;
+                }
+
+                active.splice(active.end(), m_waiting, m_waiting.begin());
+            }
+
+            const Request& request = active.front();
+            // Leave the caller's failure defaults intact if a library throws.
+            openrac::c_boundary::call("launcher worker", [&] {
+                request.work(request.record.get());
+            });
+
+            // Notifications have no game state to update.
+            if (request.finish) {
+                std::lock_guard lock(m_mutex);
+                m_ready.splice(m_ready.end(), active);
+            } else {
+                active.clear();
+            }
+        }
+    }
+
+    std::mutex m_pipe;                  // Guards the launcher's input and output as a pair.
+    std::mutex m_mutex;                 // Guards both queues and the stop flag.
+    std::condition_variable m_changed;  // Wakes the worker for work or shutdown.
+    std::list<Request> m_waiting;       // Work in submission order.
+    std::list<Request> m_ready;         // Completed requests.
+    bool m_stop = false;                // Set only at shutdown.
+    std::optional<openrac::JoiningThread> m_thread;  // Destroyed first.
+};
+
+// The inherited pipe has one owner. Join its worker before the game's card path goes away.
+Requests& requests() {
+    static Requests owner;
+    return owner;
+}
+
+// Sends one line and reads its matching reply from the launcher.
 std::string ask(const char* signer, const std::string& request, std::string_view ticket = {}) {
+    // A reply without a ticket belongs to exactly one request, even across a cancelled login.
+    std::lock_guard lock(requests().pipe());
+
 #ifdef __ANDROID__
     // The app gives its :game process a socket in its private directory.
     sockaddr_un address{};
@@ -184,7 +321,22 @@ std::string ask(const char* signer, const std::string& request, std::string_view
     return reply(0, ticket);
 #endif
 }
+
 }  // namespace
+
+extern "C" int openrac_player_post(
+    void (*work)(void*), void (*finish)(void*), const void* record, size_t size
+) {
+    return openrac::c_boundary::call("launcher request", 0, [&] {
+        auto copy = std::make_unique<std::byte[]>(size);
+        std::memcpy(copy.get(), record, size);
+        return requests().post({work, finish, std::move(copy)});
+    });
+}
+
+extern "C" void openrac_player_pump(void) {
+    openrac::c_boundary::call("launcher replies", [] { requests().pump(); });
+}
 
 // A game name travels as hex. Never pass newlines or arbitrary server data to the signer.
 extern "C" int openrac_player_social(const char* command, char* answer, size_t capacity) {

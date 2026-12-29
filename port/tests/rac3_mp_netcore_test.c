@@ -129,13 +129,24 @@ void rac3_mp_playback_received(void) {}
 /* A local stream with an explicit retry, independent of the TLS loopback test. */
 struct openrac_transport {
     int socket, blocked, plain;
+    int dial;   /* Positive while connecting, negative after a late refusal. */
+    int closed; /* The caller released the connection. */
+    int sent;   /* Number of writes made by the game. */
 };
 
 int openrac_transport_write(openrac_transport* stream, const uint8_t* data, size_t size) {
+    /* No application write may race the dial worker. */
+    assert(!stream->dial && !stream->closed);
+    ++stream->sent;
     return stream->blocked == 1 ? -1 : (int)send(stream->socket, data, size, 0);
 }
 
 int openrac_transport_read(openrac_transport* stream, uint8_t* data, size_t size) {
+    /* A pending read must survive to a later pump. */
+    if (stream->dial) {
+        return stream->dial < 0 ? 0 : -1;
+    }
+
     if (stream->socket >= 0 && stream->blocked == 2) {
         return (int)recv(stream->socket, data, size > 3 ? 3 : size, 0);
     }
@@ -153,17 +164,18 @@ const char* openrac_transport_error(const openrac_transport* stream) {
 }
 
 const char* openrac_transport_protocol(const openrac_transport* stream) {
-    return stream->plain ? "plain" : "TLS";
+    return stream->dial ? NULL : stream->plain ? "plain" : "TLS";
 }
 
 void openrac_transport_close(openrac_transport* stream) {
+    stream->closed = 1;
     if (stream->socket >= 0) {
         close(stream->socket);
     }
 }
 
 int openrac_transport_secure(const openrac_transport* stream) {
-    return !stream->plain;
+    return !stream->dial && !stream->plain;
 }
 
 const char* openrac_transport_certificate(const openrac_transport* stream) {
@@ -255,7 +267,7 @@ openrac_transport* openrac_transport_connect(
 ) {
     (void)port;
 
-    if (wait == 1000 || (no_hub && !strcmp(host, HUB_DEFAULT_HOST))) {
+    if (wait == 1000) {
         return NULL;
     }
 
@@ -270,10 +282,29 @@ openrac_transport* openrac_transport_connect(
         return status.socket < 0 ? NULL : &status;
     }
 
+    /* Only the background ping and status probes may use the blocking API. */
     (void)plain;
     (void)ticket;
-    assert(expected_link);
+    assert(0);
+    return NULL;
+}
 
+/* Returns the test stream before its scripted dial result becomes available. */
+openrac_transport* openrac_transport_start(
+    const char* host, const char* port, int wait, const char* plain, openrac_ticket** ticket
+) {
+    (void)port;
+    (void)plain;
+    (void)ticket;
+    assert(wait == CONNECT_WAIT_MS);
+
+    /* Exercise immediate submission failure separately from a connection refusal. */
+    if (no_hub && !strcmp(host, HUB_DEFAULT_HOST)) {
+        return NULL;
+    }
+
+    assert(expected_link);
+    expected_link->closed = 0;
     return expected_link;
 }
 
@@ -518,6 +549,38 @@ const char* openrac_build_commit(void) {
 }
 
 static int signer, conflicts, asked;
+static int defer_proof;
+static LoginProof pending_proof;
+
+/* Normally complete immediately. Tests can hold a copied proof across logout. */
+int openrac_player_post(
+    void (*work)(void*), void (*finish)(void*), const void* record, size_t size
+) {
+    void* copy = malloc(size);
+
+    assert(copy);
+    memcpy(copy, record, size);
+    work(copy);
+
+    /* A deferred reply owns no pointer into the dispatcher's input. */
+    if (defer_proof && finish == send_proof) {
+        assert(size == sizeof pending_proof);
+        memcpy(&pending_proof, copy, size);
+    } else if (finish) {
+        finish(copy);
+    }
+
+    free(copy);
+    return 1;
+}
+
+/* Delivers a deferred reply on demand. */
+void openrac_player_pump(void) {
+    if (defer_proof) {
+        defer_proof = 0;
+        send_proof(&pending_proof);
+    }
+}
 
 const char* openrac_env_string(const char* name) {
     return signer && !strcmp(name, "OPENRAC_SIGNER") ? "pipe" : NULL;
@@ -1111,6 +1174,8 @@ static void hello(openrac_transport* stream) {
         assert(!r.n);
         link->out_len = 0;
         link->state = 1;
+        /* The room and heartbeat cases below use an authenticated stream. */
+        link->login = LOGIN_READY;
     }
 
     openrac_transport refused = {.socket = -1};
@@ -1140,7 +1205,16 @@ static void offer(net_link* link, int flags) {
 }
 
 static void challenge(net_link* link) {
-    assert(link->out_len == 6 && link->out[4] == PACKET_ACCOUNT && link->out[5] == ACCOUNT_BEGIN);
+    /* WATCH shares the challenge round trip and never runs on the game link. */
+    const size_t account = link->out_len - 6;
+
+    if (link == &hub) {
+        assert(account && link->out[4] == PACKET_SERVERS && link->out[5] == SERVERS_WATCH);
+    } else {
+        assert(!account);
+    }
+
+    assert(link->out[account + 4] == PACKET_ACCOUNT && link->out[account + 5] == ACCOUNT_BEGIN);
     link->out_len = 0;
     const uint8_t bytes[] = {ACCOUNT_CHALLENGE, 0, 1, link == &hub ? 'h' : 's'};
     reader r = {bytes, sizeof bytes};
@@ -1345,6 +1419,116 @@ static void addresses(void) {
     forget_servers();
     mp_servers_close();
     memset(&lobby, 0, sizeof lobby);
+}
+
+/* Leaves HELLO queued across multiple pumps, then sends it once the worker succeeds. */
+static void test_late_connect(void) {
+    int pair[2];
+    assert(!socketpair(AF_UNIX, SOCK_STREAM, 0, pair));
+    openrac_transport stream = {.socket = pair[0], .blocked = 1, .dial = 1};
+
+    expected_link = &stream;
+    assert(mp_net_srv_open("Nick"));
+    const size_t queued = srv.out_len;
+
+    assert(queued && !stream.sent && !srv.negotiated);
+    assert(!openrac_net_pulse_start(&pulse, srv.stream, 0) && !pulse.running);
+    mp_net_link_flush(&srv);
+    srv_pump();
+    assert(srv.stream == &stream && srv.out_len == queued && !stream.sent);
+    assert(!mp_net_srv_room(1));
+    stream.dial = 0;
+    srv_pump();
+    assert(srv.negotiated && stream.sent == 1 && srv.out_len == queued);
+    stream.blocked = 0;
+    srv_pump();
+    srv_pump();
+    assert(stream.sent == 2 && !srv.out_len);
+    mp_net_srv_close();
+    close(pair[1]);
+    expected_link = NULL;
+}
+
+/* A dial failure on the next pump falls back once. Cancelling its replacement never redials. */
+static void test_late_fallback(void) {
+    openrac_transport opening = {.socket = -1, .dial = 1};
+    openrac_transport city = {.socket = -1, .dial = 1};
+    uint8_t request[0x66] = {7};
+
+    assert(mp_servers_add("game.example:7770") >= 0);
+    memcpy(request + 0x26, "Nick", 5);
+    expected_link = &opening;
+    mp_net_lobby_request(1, 7, request, sizeof request);
+    assert(hub.stream == &opening && lobby.login_waiting && !net_login.hubless);
+    expected_link = &city;
+    opening.dial = -1;
+    mp_net_pump();
+    assert(opening.closed && !hub.stream && net_login.hubless);
+    assert(srv.stream == &city && lobby.login_waiting && !city.sent);
+    hub_logout();
+    expected_link = NULL;
+    mp_net_pump();
+    assert(city.closed && !srv.stream && !lobby.login_waiting && !net_login.hubless);
+    forget_servers();
+    lobby_queued = 0;
+}
+
+/* A slow refusal starts one retry interval when the city fails. */
+static void test_city_retry(void) {
+    openrac_transport city = {.socket = -1, .dial = 1};
+
+    expected_link = &city;
+    net_login.direct = 1;
+    strcpy(net_login.name, "Nick");
+    mp_net_srv_ensure();
+    assert(srv.stream == &city);
+    net_login.tried_ms -= SERVER_RETRY_MS;
+    expected_link = NULL;
+    mp_net_srv_ensure();
+    city.dial = -1;
+    srv_pump();
+    assert(!srv.stream && city.closed);
+    mp_net_srv_ensure();
+    assert(!srv.stream);
+    expected_link = &city;
+    city.dial = 1;
+    net_login.tried_ms -= SERVER_RETRY_MS;
+    mp_net_srv_ensure();
+    assert(srv.stream == &city && !city.sent);
+    hub_logout();
+    expected_link = NULL;
+}
+
+/* A launcher reply cannot authenticate a new stream even at the same address. */
+static void test_cancelled_proof(void) {
+    openrac_transport stream = {.socket = -1};
+    const uint8_t bytes[] = {ACCOUNT_CHALLENGE, 0, 1, 's'};
+    reader challenge_frame = {bytes, sizeof bytes};
+
+    expected_link = &stream;
+    assert(mp_net_srv_open("Nick"));
+    offer(&srv, FEATURE_KEYS);
+    defer_proof = 1;
+    on_account(&srv, &challenge_frame);
+    assert(srv.login == LOGIN_SIGNING);
+    mp_net_srv_close();
+    assert(mp_net_srv_open("Nick"));
+    offer(&srv, FEATURE_KEYS);
+    srv.login = LOGIN_SIGNING;
+    srv.out_len = 0;
+    openrac_player_pump();
+    assert(srv.login == LOGIN_SIGNING && !srv.out_len);
+    mp_net_srv_close();
+
+    /* A late profile must not complete a login after a write lost the hub. */
+    ProfileRead late_read = {.generation = stats.generation, .account = 42, .migrate = 1};
+    lobby.login_waiting = stats.loading = 1;
+    profile_ready(&late_read);
+    assert(!lobby.login_waiting && !stats.loading && !stats.count && lobby_queued == 1);
+    assert(get32(lobby_queue[0].bytes + 2 + M_STATUS) == M_LOGIN_FAILED);
+    lobby_queued = 0;
+    expected_link = NULL;
+    asked = 0;
 }
 
 /* Exercise a complete launcher login without any hub, then select the top filter bit. */
@@ -1721,12 +1905,25 @@ static void logins(void) {
     hub.session = 19;
     offer(&hub, FEATURE_SERVERS | FEATURE_KEYS);
     challenge(&hub);
-    assert(!lobby_queued && !lobby.watching);
+    assert(!lobby_queued && lobby.watching);
     accepted(&hub, 42, "Ratchet");
     assert(mp_net_hub_logged_in() && lobby.watching && stats.count == 1 && lobby_queued == 1);
     assert(!strcmp(net_login.name, "Ratchet"));
     assert(get32(lobby_queue[0].bytes + 2 + M_BODY) == 42 && !strcmp(lobby.name, "Ratchet"));
-    assert(hub.out[4] == PACKET_SERVERS && hub.out[5] == SERVERS_WATCH);
+    assert(hub.out[4] == PACKET_STATS && hub.out[5] == STATS_CAREER_READ);
+
+    /* The first account query shares the migration, including an empty answer. */
+    uint8_t info[0x2C] = {0};
+    put32(info + 0x28, 42);
+    const size_t queued = hub.out_len;
+
+    assert(mp_net_stats_request_from_game(1, 0x31, info, sizeof info));
+    assert(stats.count == 1 && hub.out_len == queued);
+    const uint8_t empty_career[8] = {[7] = 42};
+    reader career = {empty_career, sizeof empty_career};
+
+    mp_net_stats_answer(STATS_CAREER_READ, &career);
+    assert(!stats.count && stats.career_known && lobby_queued == 2);
 
     assert(mp_net_srv_open("Ratchet"));
     srv.session = 23;
@@ -1852,6 +2049,13 @@ static void logins(void) {
 
     /* A selected index answers here without writing to the current server. */
     selected_index = 1;
+    /* A selected ladder cannot answer a direct server's request for career bytes. */
+    srv.verified_index = 0;
+    assert(!mp_net_stats_request_from_game(
+        LOBBY_ACCOUNT_INFO_REQUEST >> 8, LOBBY_ACCOUNT_INFO_REQUEST & 255, query, sizeof query
+    ));
+    assert(!stats.count);
+    srv.verified_index = 1;
     social_answer = "00000000010000007b";
     assert(mp_net_stats_request_from_game(4, 0x0D, query, sizeof query));
     assert(!stats.count && !strcmp(social_command, "rank2 2 42 0 0 1 1"));
@@ -6185,7 +6389,24 @@ static void reconnect_test(void) {
     assert(!srv.party_full_ms);
     assert(openrac_voice_mute_seconds(mp_net_host_ms()) == -1);
     assert(mp_reconnect().reconnecting && mp_reconnect().seconds_left == 120 && room.in);
-    srv.stream = &stream;
+    /* A rebind stays pinned across a pending dial and a late failure. */
+    expected_link = &stream;
+    stream.dial = 1;
+    reconnect.retry = 0;
+    assert(mp_resume_pump() && srv.stream == &stream);
+    const unsigned attempt = srv.attempt;
+
+    reconnect.retry = 0;
+    srv_pump();
+    assert(srv.attempt == attempt && srv.session == 10 && !stream.sent);
+    stream.dial = -1;
+    srv_pump();
+    assert(mp_resume_active() && !srv.stream && room.in);
+    reconnect.retry = 0;
+    stream.dial = 0;
+    assert(mp_resume_pump() && srv.stream == &stream && srv.attempt != attempt);
+    expected_link = NULL;
+    srv.out_len = 0;
     srv.state = srv.rooms = 1;
     assert(mp_resume_hello(99) && mp_resume_offer((reader){token, 8}, 1));
     const uint8_t clear[] = {11, 0, 0, 0, 0};
@@ -7120,7 +7341,14 @@ static void city_order(void) {
     assert(mp_city_sorted(0) == 2 && mp_city_sorted(1) == 3);
     assert(mp_city_sorted(2) == 1 && mp_city_sorted(3) == 0 && mp_city_sorted(4) == -1);
     assert(mp_city_ping(2) == 25 && mp_city_ping(-1) == -1);
+    /* Model a sweep in progress before starting the real workers. */
+    probes.workers = 1;
+    probes.count = lobby.regions_count;
+    memcpy(probes.jobs, probes.results, sizeof probes.jobs);
+    assert(measuring_current_list());
     lobby.regions[2].port++;
+    assert(!measuring_current_list());
+    probes.workers = 0;
     assert(mp_city_ping(2) == -1);
     mp_city_open();
     mp_city_open();
@@ -7192,6 +7420,10 @@ int main(int argc, char** argv) {
 #endif
     overlay = 39;
     addresses();
+    test_late_connect();
+    test_late_fallback();
+    test_city_retry();
+    test_cancelled_proof();
     discovery();
     rules_flow();
     rules_that_fail();

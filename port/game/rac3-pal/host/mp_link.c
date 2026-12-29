@@ -38,9 +38,7 @@ int mp_net_log(void) {
 #define PARTY_BURST 5
 #define PARTY_REFILL_MS 1000
 
-/* The longest a connect may take for one of a name's addresses: the game's thread waits for it, so
- * an address that never answers (a firewall dropping the connect) stalls the menus this long at
- * most, not the system's minutes (the rac1/rac2 multiplayer mod's kConnectMs). */
+/* The worker gives each address this long. The pump bounds the whole login separately. */
 #define CONNECT_WAIT_MS 3000
 
 net_link srv, hub = {.paced = 1};
@@ -123,7 +121,8 @@ void mp_net_heartbeat_pause(void) {
 
 /* Start after the server assigns a room. A reconnect always gets a fresh worker. */
 void mp_net_heartbeat_start(void) {
-    if (srv.stream != NULL && !openrac_net_pulse_start(&pulse, srv.stream, srv.out_len != 0)) {
+    if (srv.stream && srv.login == LOGIN_READY
+        && !openrac_net_pulse_start(&pulse, srv.stream, srv.out_len != 0)) {
         rac3_mp_log("[warning] rac3: failed to start loading keepalive\n");
     }
 }
@@ -175,7 +174,7 @@ void mp_net_link_close(net_link* l) {
         l->state_relay = l->state_repeat = l->state_compact = 0;
     }
 
-    /* A link that never connected has no socket to close. */
+    /* Closing a pending dial cancels it without waiting for the worker. */
     if (l->stream != NULL) {
         l->failure = openrac_transport_error(l->stream);
 
@@ -298,12 +297,20 @@ void mp_net_srv_end(void) {
     }
 }
 
+/* A failed write during login must reach hub_pump or srv_pump, even after a short HELLO write. */
+void mp_net_link_flush(net_link* l) {
+    /* Only the login pump sends before admission. */
+    if (l->login == LOGIN_READY) {
+        mp_net_link_send(l);
+    }
+}
+
 /* Sends what L has queued: all of it, or on a paced link the whole frames its budget allows. What
  * the socket does not take now (its buffer full: a slow link) stays queued for the next call, so
  * the game's thread never waits on a server that has stopped reading; its frames already counted
  * against the budget are `head`. */
-void mp_net_link_flush(net_link* l) {
-    /* There is nothing to send on a link that is down or has nothing queued. */
+void mp_net_link_send(net_link* l) {
+    /* A handler may have closed the link or left nothing to send. */
     if (l->stream == NULL || l->out_len == 0) {
         return;
     }
@@ -374,7 +381,7 @@ int mp_net_srv_room(size_t n) {
         return 0;
     }
 
-    return srv.stream != NULL;
+    return srv.stream != NULL && srv.login == LOGIN_READY;
 }
 
 /* OPENRAC_SERVER's address: host:port, [v6]:port or [v6], a bare name or IPv4, or a bare IPv6
@@ -422,8 +429,7 @@ static int mods_loaded(const char* link) {
     return index != 0;
 }
 
-/* Connects L to HOST:PORT and says hello under NAME. The game thread waits for the TCP connection
- * (a local or LAN server answers at once), never for an answer. */
+/* Starts the dial and queues HELLO. Only the pump can report a successful connection. */
 int mp_net_link_open(net_link* l, const char* host, const char* port, const char* name) {
     const char* what = l == &hub ? "hub" : "game server";
     const char* plain = openrac_env_string("OPENRAC_PLAIN_SERVER");
@@ -431,6 +437,7 @@ int mp_net_link_open(net_link* l, const char* host, const char* port, const char
     l->failure = NULL;
     l->refusal[0] = 0;
     l->refusal_text = 0;
+    ++l->attempt;
     l->negotiated = 0;
     l->login = LOGIN_OFFER;
 
@@ -445,7 +452,7 @@ int mp_net_link_open(net_link* l, const char* host, const char* port, const char
 
     snprintf(l->host, sizeof l->host, "%s", host);
     l->port = atoi(port);
-    l->stream = openrac_transport_connect(host, port, CONNECT_WAIT_MS, plain, &l->ticket);
+    l->stream = openrac_transport_start(host, port, CONNECT_WAIT_MS, plain, &l->ticket);
 
     if (!l->stream) {
         rac3_mp_log("[warning] rac3: online: cannot connect to the %s\n", what);
@@ -453,7 +460,12 @@ int mp_net_link_open(net_link* l, const char* host, const char* port, const char
         return 0;
     }
 
+    /* Pin a rebind before the first read. A new city has no session until its greeting. */
     if (l == &srv) {
+        if (!mp_resume_active()) {
+            l->session = 0;
+        }
+
         mp_resume_endpoint(host, port);
         mp_custom_link_opened();
     }
@@ -471,7 +483,7 @@ int mp_net_link_open(net_link* l, const char* host, const char* port, const char
     l->features = 0;
     l->tokens_ms = 0; /* a new connection: a full budget */
     l->state = 2;
-    rac3_mp_log("[info] rac3: online: connected to the OpenRAC %s as %s\n", what, name);
+    rac3_mp_log("[info] rac3: online: connecting to the OpenRAC %s as %s\n", what, name);
     /* The initial address may itself be a locked standalone region. Request
      * the channel handshake there too, before checking FEATURE_SERVERS. */
     /* Discovery stays at 48. The game link adds structured notices (CLIENT_CHAT is always set). */
@@ -547,6 +559,8 @@ int mp_net_hub_open(const char* name) {
     }
 
     mp_servers_close();
+    /* A launcher refusal can close the old hub between pumps, after its watch started. */
+    lobby.watching = 0;
     net_login.hubless = net_login.hubless_session = net_login.direct = 0;
     snprintf(net_login.host, sizeof net_login.host, "%s", HUB_DEFAULT_HOST);
     snprintf(net_login.port, sizeof net_login.port, "%s", HUB_DEFAULT_PORT);
@@ -569,6 +583,7 @@ int mp_net_hub_open(const char* name) {
     return openrac_game_online_mod(0).id == NULL && mp_net_hubless_open();
 }
 
+/* Tries the newest saved city when the hub could not be reached. */
 int mp_net_hubless_open(void) {
     lobby.regions_count = 0;
     mp_net_own_cities(1);
@@ -578,6 +593,8 @@ int mp_net_hubless_open(void) {
     }
 
     rac3_mp_log("[warning] rac3: online: no hub, playing on the servers known here\n");
+    /* A late dial failure must leave the replacement its own login interval. */
+    lobby.login_ms = mp_net_host_ms();
     net_login.hubless = 1;
     net_login.picked = lobby.regions_count - 1; /* the newest */
     net_login.tried_ms = 0;
@@ -586,7 +603,7 @@ int mp_net_hubless_open(void) {
     return srv.stream != NULL;
 }
 
-/* A game server named directly in OPENRAC_SERVER (no hub): connected and greeted under NAME. */
+/* Starts a login under NAME on the game server named directly in OPENRAC_SERVER. */
 int mp_net_srv_open(const char* name) {
     /* The game server is connected once; a second call keeps the open link. */
     if (srv.stream != NULL) {

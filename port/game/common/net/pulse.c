@@ -109,12 +109,23 @@ void openrac_net_pulse_pause(openrac_net_pulse* pulse) {
 }
 
 int openrac_net_pulse_start(openrac_net_pulse* pulse, openrac_transport* stream, int queued) {
+    /* Only the stream that started a heartbeat may resume it. */
     if (pulse->running) {
+        /* A new connection needs its own worker after the previous one stops. */
+        if (stream != pulse->stream) {
+            return 0;
+        }
+
         openrac_net_pulse_lock(pulse);
         pulse->active = 1;
         pulse->last = openrac_net_ms();
         openrac_net_pulse_unlock(pulse);
         return 1;
+    }
+
+    /* Only the foreground may finish negotiation and check the peer before the first write. */
+    if (!stream || !openrac_transport_protocol(stream)) {
+        return 0;
     }
 
     pulse->stream = stream;

@@ -27,10 +27,10 @@
 #include "mp_menus.h"
 #include "mp_net_internal.h"
 #include "mp_room.h"
+#include "mp_rooms.h"
 #include "mp_ui_parts.h"
 #include "mpui/words.h"
 #include "openrac/host_env.h"
-#include "openrac/player_login.h"
 
 /* The profile each local player picked, -1 none, and the text of each skin's name (the table
  * func_L39_006C20B0 reads). */
@@ -101,8 +101,7 @@ static int g_owner = -1;
 static gaddr g_screen;
 static int g_room;
 
-static int g_social = -1; /* whether the launcher answers for friends and clans, -1 unasked */
-static int g_social_wait; /* the updates since it did not */
+static int g_social_wait; /* Updates since the last query about friends and clans. */
 static int g_press;       /* the event the front end pressed for the player, 0 none */
 
 /* ---- The screens ---- */
@@ -181,7 +180,7 @@ int mp_ui_room_open(gaddr mgr) {
 }
 
 void mp_ui_forget(void) {
-    g_social = -1;
+    g_social_wait = 0;
     g_owner = -1;
     g_screen = 0;
     g_room = 0;
@@ -406,14 +405,18 @@ int mp_func_L39_006C30A0(gaddr screen_object) {
 /* Returns whether the launcher answers for friends and clans (mp_social.c): it does not without an
  * account, or when the game was started alone. */
 static int social_available(void) {
-    if (g_social < 0 || (!g_social && ++g_social_wait >= SOCIAL_RETRY)) {
-        char answer[4096];
+    const int status = mp_contacts_status();
 
-        g_social = openrac_player_social("buddies", answer, sizeof answer) != 0;
-        g_social_wait = 0;
+    /* Use the same buddy list as the room. Retry an unavailable launcher occasionally. */
+    if (!status && (!g_social_wait || g_social_wait >= SOCIAL_RETRY)) {
+        mp_room_refresh();
+        g_social_wait = 1;
+    } else if (!status) {
+        ++g_social_wait;
     }
 
-    return g_social == 1;
+    /* A pending first read must not permanently grey the commands on this screen. */
+    return mp_contacts_status() != 0;
 }
 
 /* Returns whether widget `n` of the current screen can have the cursor. */

@@ -297,6 +297,10 @@ void savestate_restored(std::uint64_t tick);
 // guest memory (openrac_game_program_replaced), as savestate_restored does; `tick` is the tick now.
 void program_replaced(std::uint64_t tick);
 
+// Reads level `number`'s files on another thread for use_level to take when the level comes: the
+// flight between planets reads its destination's while it plays (frontend/world.cpp).
+void preload_level(int number);
+
 // Frames between the game's ticks: the window draws at the display's rate, the camera and mobys
 // moved from the last tick's to the latest's by when each frame is shown (OPENRAC_UNCAPPED or
 // OPENRAC_NO_BLEND: one frame a tick). set_tick: when the tick about to be drawn was due, and the

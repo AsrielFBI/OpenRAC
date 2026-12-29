@@ -9,16 +9,69 @@
 #if !defined(_WIN32) && !defined(__ANDROID__)
 #include <unistd.h>
 #endif
+#include <chrono>
 #include <string>
+#include <thread>
 
 #include "openrac/game_host.h"
 #include "openrac/host_env.h"
 #include "openrac/player_login.h"
+#include "tests/check.h"
 
 const char* openrac_game_card_dir = nullptr;
 
 namespace {
 bool has_signer;
+
+// Only the pumping thread receives the result. The worker gets its own copy of this record.
+struct Request {
+    std::thread::id caller;  // Thread that submitted the request.
+    int* result;             // Owned by the test until the callback.
+    int value;               // Input replaced with the worker's answer.
+};
+
+// An inline implementation would run on the caller and produce a different answer.
+void compute(void* record) {
+    auto& request = *static_cast<Request*>(record);
+
+    // Only the worker may advance the copied value.
+    if (std::this_thread::get_id() != request.caller) {
+        ++request.value;
+    }
+}
+
+// The pump delivers the copy back to the thread that posted it.
+void deliver(void* record) {
+    const auto& request = *static_cast<Request*>(record);
+
+    CHECK(std::this_thread::get_id() == request.caller);
+    *request.result = request.value;
+}
+
+// Posting owns a copy and callbacks run only when the caller pumps.
+void test_background_request() {
+    int result = 0;
+    Request request{std::this_thread::get_id(), &result, 1};
+
+    // An unavailable worker cannot deliver a callback.
+    if (!openrac_player_post(compute, deliver, &request, sizeof request)) {
+        CHECK(false);
+        return;
+    }
+
+    request.value = 0;
+    CHECK(result == 0);
+
+    // Bound the test if a regression loses the reply.
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (!result && std::chrono::steady_clock::now() < deadline) {
+        openrac_player_pump();
+        std::this_thread::yield();
+    }
+
+    CHECK(result == 2);
+    CHECK(request.value == 0);
+}
 }  // namespace
 
 extern "C" const char* openrac_env_string(const char* name) {
@@ -104,5 +157,6 @@ int main() {
         return 12;
     }
 #endif
-    return 0;
+    test_background_request();
+    return openrac::test::result();
 }

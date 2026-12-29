@@ -118,6 +118,8 @@ void rac3_mp_run(void) {
     memset(G(MP_CORE_BEGIN), 0, MP_MEMORY_END - MP_CORE_BEGIN);
     rac3_textures_forget();
     openrac_game_program_replaced();
+    /* Read the lobby scenery and hash its textures while the multiplayer executable boots. */
+    openrac_game_preload_level(MP_MENUS_LEVEL);
     openrac_guest_unregister_all();
     openrac_game_kernel_reset();
     rac3_sound_reset();

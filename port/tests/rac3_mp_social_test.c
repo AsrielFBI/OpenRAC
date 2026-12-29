@@ -16,6 +16,21 @@
     } while (0)
 
 struct openrac_online_session openrac_online;
+struct net_stats_state stats;
+
+/* Complete a copied request immediately to check the game's list replies. */
+int openrac_player_post(
+    void (*work)(void*), void (*finish)(void*), const void* record, size_t size
+) {
+    void* copy = malloc(size);
+
+    CHECK(copy);
+    memcpy(copy, record, size);
+    work(copy);
+    finish(copy);
+    free(copy);
+    return 1;
+}
 int lobby_queued;
 static const char* result;
 static char last[128];

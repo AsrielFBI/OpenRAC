@@ -198,6 +198,12 @@ const char* openrac_transport_peer_key(const openrac_transport* t) {
     return "";
 }
 
+/* The heartbeat starts only on a negotiated stream. */
+const char* openrac_transport_protocol(const openrac_transport* t) {
+    (void)t;
+    return "TLS";
+}
+
 int openrac_transport_secure(const openrac_transport* t) {
     (void)t;
     return 1;

@@ -88,8 +88,37 @@ static const char* probe_host(const net_city* city) {
     return city->host[0] ? city->host : net_login.host;
 }
 
+/* A repeated city list must not restart a sweep of the same destinations. Called under the lock. */
+static int measuring_current_list(void) {
+    /* New and removed cities both need a fresh sweep. */
+    if (!probes.workers || probes.count != lobby.regions_count) {
+        return 0;
+    }
+
+    /* A city id can survive a change of address. */
+    for (int i = 0; i < probes.count; ++i) {
+        const city_probe* job = &probes.jobs[i];
+        const net_city* city = &lobby.regions[i];
+
+        /* A replacement endpoint has no usable result in this sweep. */
+        if (job->id != city->id || job->port != city->port || strcmp(job->host, probe_host(city))) {
+            return 0;
+        }
+    }
+
+    return 1;
+}
+
+/* Measures cities on workers while the menu uses the last complete results. */
 void mp_city_open(void) {
     PROBE_LOCK();
+
+    /* Medius and the server browser can ask for the same list together. */
+    if (measuring_current_list()) {
+        PROBE_UNLOCK();
+        return;
+    }
+
     ++probes.generation;
     probes.next = probes.count = 0;
     memset(probes.jobs, 0, sizeof probes.jobs);
@@ -300,13 +329,8 @@ int mp_filters_profile(const char (*keys)[65], int count) {
     return 1;
 }
 
-void mp_filters_refresh_blocks(void) {
-    char answer[MP_POLICY_KEYS * 65 + 1];
-
-    if (!openrac_player_social("blockKeys", answer, sizeof answer)) {
-        return;
-    }
-
+/* Applies one complete list of public keys received from the launcher. */
+void mp_filters_read_blocks(const char* answer) {
     char keys[MP_POLICY_KEYS][65];
     size_t n = strlen(answer);
 
@@ -315,7 +339,8 @@ void mp_filters_refresh_blocks(void) {
         return;
     }
 
-    if (n % 65 != 64) {
+    /* Each key fills 64 hex characters, with one comma between successive keys. */
+    if (n % 65 != 64 || n >= sizeof keys) {
         return;
     }
 
@@ -329,6 +354,15 @@ void mp_filters_refresh_blocks(void) {
     }
 
     mp_filters_profile(keys, (int)((n + 1) / 65));
+}
+
+void mp_filters_refresh_blocks(void) {
+    char answer[MP_POLICY_KEYS * 65 + 1];
+
+    /* An explicit edit that failed must leave the previous blocks in place. */
+    if (openrac_player_social("blockKeys", answer, sizeof answer)) {
+        mp_filters_read_blocks(answer);
+    }
 }
 
 int mp_filters_secure(void) {
@@ -486,9 +520,16 @@ static int server_endpoint(char* hex, size_t size) {
     return 1;
 }
 
+/* Reports a batch of names without waiting for the launcher's acknowledgement. */
+static void send_names(void* record) {
+    char answer[16];
+
+    (void)openrac_player_social(record, answer, sizeof answer);
+}
+
 /* Keep display names in the launcher until a signed result confirms who played. */
 static void remember_names(void) {
-    char request[1201] = "met2", answer[16];
+    char request[1201] = "met2";
     size_t used = 4;
     int rows = 0;
 
@@ -502,7 +543,7 @@ static void remember_names(void) {
         }
 
         if (rows == 16 || used + 65 + 2 * n >= sizeof request) {
-            (void)openrac_player_social(request, answer, sizeof answer);
+            (void)openrac_player_post(send_names, NULL, request, used + 1);
             used = 4;
             rows = 0;
         }
@@ -522,7 +563,7 @@ static void remember_names(void) {
     }
 
     if (rows) {
-        (void)openrac_player_social(request, answer, sizeof answer);
+        (void)openrac_player_post(send_names, NULL, request, used + 1);
     }
 }
 
@@ -668,24 +709,50 @@ static int read_opened(const char* answer, mp_opened* out) {
     return 1;
 }
 
+/* The last invitation and its poll time belong to the game thread. */
+static mp_opened last_invitation;
+static int64_t asked_ms;
+
+/* One invitation check, including the login that can take it. */
+typedef struct {
+    unsigned generation; /* Logout retires any invitation still on the pipe. */
+    mp_opened result;    /* Zero serial when none was opened. */
+} InvitationRead;
+
+/* Checks the launcher or the scripted invitation file on the worker. */
+static void read_invitation(void* record) {
+    InvitationRead* request = record;
+    char answer[320];
+
+    /* Only a complete invitation may move the player to another server. */
+    if (ask_launcher("invitation", "", answer, sizeof answer)) {
+        (void)read_opened(answer, &request->result);
+    }
+}
+
+/* Ignores invitations addressed to a previous player. */
+static void publish_invitation(void* record) {
+    const InvitationRead* request = record;
+
+    /* The profile generation changes even when the next account has the same name. */
+    if (request->generation == stats.generation) {
+        last_invitation = request->result;
+    }
+}
+
 const mp_opened* mp_filters_invitation(void) {
-    static mp_opened opened;
-    static int64_t asked_ms;
     const int64_t now = mp_net_host_ms();
 
+    /* Check for a new invitation every five seconds. */
     if (!asked_ms || now - asked_ms >= 5000) {
-        char answer[320];
+        const InvitationRead request = {.generation = stats.generation};
 
         asked_ms = now ? now : 1;
-        memset(&opened, 0, sizeof opened);
-
-        if (ask_launcher("invitation", "", answer, sizeof answer)
-            && !read_opened(answer, &opened)) {
-            memset(&opened, 0, sizeof opened);
-        }
+        memset(&last_invitation, 0, sizeof last_invitation);
+        (void)openrac_player_post(read_invitation, publish_invitation, &request, sizeof request);
     }
 
-    return &opened;
+    return &last_invitation;
 }
 
 /* The world of the listed game whose room code is `code`, -1 for none. */
@@ -1216,6 +1283,8 @@ void mp_filters_delivered(int32_t sender, int32_t message) {
 }
 
 void mp_filters_logout(void) {
+    memset(&last_invitation, 0, sizeof last_invitation);
+    asked_ms = 0;
     mp_filters_profile(NULL, 0);
     openrac_social_clear();
     nblocks = nallowed = 0;

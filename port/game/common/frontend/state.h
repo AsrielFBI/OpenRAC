@@ -535,6 +535,8 @@ struct State {
     int loaded = -2;  // the level whose geometry is uploaded; -2 none
     // The level whose Enhanced pictures have all their shaders (frontend/prepare_draws.cpp).
     std::optional<int> pictures_ready;
+    // The window thread polls the menu's outstanding driver work once per tick.
+    bool preparing_menu = false;
     // The next window frame's number.
     std::uint64_t index = 0;
     // Images sent outside the display list, kept for each renderer made by use_level.
@@ -871,10 +873,6 @@ void load_prop_meshes();
 
 // Configures the level shadow passes on the thread that owns the renderer.
 void configure_level_shadows(SceneRenderState& owner, int level);
-
-// Reads level `number`'s files on another thread for use_level to take when the level comes: the
-// flight between planets reads its destination's while it plays (frontend/world.cpp).
-void preload_level(int number);
 
 // The sky sprites the game drew since the last frame, as effect quads seen from `state`'s camera,
 // put first among the frame's effect quads: drawn behind everything (frontend/world.cpp).

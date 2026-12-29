@@ -1540,6 +1540,9 @@ void openrac_game_images_forget(void);
  * over the old program's last world. Game thread only. */
 void openrac_game_program_replaced(void);
 
+/* Read the next world's files ahead during a program change. Called on the game thread. */
+void openrac_game_preload_level(int number);
+
 /* World-space explosion; optional visual water response, with no gameplay side effects. */
 void openrac_game_water_explosion(const float position[3], float radius, float strength);
 

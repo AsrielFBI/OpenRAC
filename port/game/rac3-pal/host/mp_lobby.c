@@ -1470,6 +1470,12 @@ void mp_net_lobby_request(int cls, int type, const uint8_t* req, size_t size) {
              * The launcher's signing device is the same across local disc profiles. */
             memcpy(lobby.login, req, sizeof lobby.login);
 
+            /* A repeated MessageID must still wait for this account's profile. */
+            if (stats.loading) {
+                lobby.login_waiting = 1;
+                return;
+            }
+
             if ((net_login.direct || net_login.hubless) ? srv.login == LOGIN_READY
                                                         : mp_net_hub_logged_in()) {
                 mp_net_lobby_reply_login(M_SUCCESS);
@@ -1579,7 +1585,7 @@ void mp_net_lobby_request(int cls, int type, const uint8_t* req, size_t size) {
             /* The game server's description (its lobby text) may still be on the way: the answer
              * waits for it a little (mp_net_lobby_give_up), as the lobby's own requests wait. */
             if (srv.stream != NULL && !srv.ui_answered
-                && (srv.state != 1 || (srv.features & FEATURE_UI))) {
+                && (srv.login == LOGIN_OFFER || (srv.features & FEATURE_UI))) {
                 lobby.news_waiting = 1;
                 lobby.news_ms = mp_net_host_ms();
                 return;
@@ -1606,7 +1612,8 @@ void mp_net_lobby_request(int cls, int type, const uint8_t* req, size_t size) {
 
                 if (mp_net_host_ms() - lobby.watched_ms < wait) {
                     lobby.locations_waiting = 1;
-                    lobby.locations_ms = mp_net_host_ms();
+                    /* The watch already ran during login. Count that time on an empty list. */
+                    lobby.locations_ms = lobby.watched_ms;
                     return;
                 }
 

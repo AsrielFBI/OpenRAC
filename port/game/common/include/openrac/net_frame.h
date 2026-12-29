@@ -126,7 +126,7 @@ void openrac_net_pulse_lock(openrac_net_pulse* pulse);
 void openrac_net_pulse_unlock(openrac_net_pulse* pulse);
 
 /* Starts the worker on `stream`, or wakes it. `queued`: the foreground has bytes it did not send.
- * Returns 0 when no thread could be made. */
+ * Returns 0 during negotiation or when no thread could be made. */
 int openrac_net_pulse_start(openrac_net_pulse* pulse, openrac_transport* stream, int queued);
 
 /* Lets the worker rest. It still finishes a frame it began. */

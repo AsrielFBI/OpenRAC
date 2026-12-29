@@ -154,6 +154,8 @@ static inline int mp_advert_valid(
 int mp_filters_profile(const char (*keys)[65], int count);
 /* Refresh once on login and after changing the launcher's block list. */
 void mp_filters_refresh_blocks(void);
+/* Applies the launcher's complete list of blocked keys on the game thread. */
+void mp_filters_read_blocks(const char* answer);
 /* Resolve a current roster session to its blocked state. */
 int mp_filters_blocked(int32_t session);
 /* Return a short explanation, empty for an open seat. A password prompt is joinable. */

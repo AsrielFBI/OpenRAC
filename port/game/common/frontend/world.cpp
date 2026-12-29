@@ -494,7 +494,12 @@ void preload_level(int number) {
         return;
     }
 
-    // A read of another level still under way is waited for here (its future ends with it).
+    // Replacing the last future of a running read would join its worker on the window thread.
+    if (g_preload.read.valid()
+        && g_preload.read.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
+        return;
+    }
+
     crash::level_breadcrumb("level preload requested", number);
     g_preload.level = number;
     g_preload.generation = openrac_game_mods_generation;

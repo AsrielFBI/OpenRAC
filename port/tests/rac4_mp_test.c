@@ -216,6 +216,12 @@ const char* openrac_transport_peer_key(const openrac_transport* t) {
     return key;
 }
 
+/* The heartbeat starts only on a negotiated stream. */
+const char* openrac_transport_protocol(const openrac_transport* t) {
+    /* Pending connections cannot be used for keep-alives. */
+    return t->connecting ? NULL : "TLS";
+}
+
 int openrac_transport_secure(const openrac_transport* t) {
     (void)t;
     return 1;

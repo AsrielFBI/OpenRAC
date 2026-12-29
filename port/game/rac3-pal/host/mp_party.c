@@ -151,7 +151,7 @@ static void party_end(int error) {
 /* Refused admission must not leave early relays or a wide table active. */
 void mp_net_party_cancel(void) {
     if (!room.in) {
-        if (pending.count && srv.stream != NULL) {
+        if (pending.count && srv.login == LOGIN_READY && srv.stream != NULL) {
             mp_net_srv_begin(PACKET_PARTY, PARTY_LEAVE);
             mp_net_srv_end();
         }
@@ -162,7 +162,7 @@ void mp_net_party_cancel(void) {
 
 /* Cancel a reservation even if the party snapshot has not arrived yet. */
 void mp_net_party_cancel_match(void) {
-    if (!room.in && !pending.count && srv.stream) {
+    if (!room.in && !pending.count && srv.login == LOGIN_READY && srv.stream) {
         mp_net_srv_begin(PACKET_PARTY, PARTY_LEAVE);
         mp_net_srv_end();
     }
@@ -187,7 +187,7 @@ void mp_net_party_gone(void) {
 
 /* Also used by the presence update when the lobby exits before DME has connected. */
 void mp_net_party_leave(void) {
-    if (room.in && srv.stream != NULL) {
+    if (room.in && srv.login == LOGIN_READY && srv.stream != NULL) {
         mp_net_srv_begin(PACKET_PARTY, PARTY_LEAVE);
         mp_net_srv_end();
     }
@@ -300,7 +300,8 @@ static void publish_match(void) {
 /* Flush the start before the blocking loader. The heartbeat covers older servers
  * and a rate-limited request. TIME alone does not end every server's override. */
 void mp_net_loading(int active) {
-    if (!room.in || !srv.stream || room.loading == active) {
+    /* A held room may still be dialling its replacement connection. */
+    if (!room.in || !srv.stream || srv.login != LOGIN_READY || room.loading == active) {
         return;
     }
 

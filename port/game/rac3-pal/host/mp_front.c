@@ -22,6 +22,7 @@
 #include "mp_front_parts.h"
 #include "mp_hud_panel.h"
 #include "mp_menus.h"
+#include "mp_net_internal.h"
 #include "mpui/edit.h"
 #include "openrac/frame.h"
 #include "openrac/game_host.h"
@@ -209,6 +210,7 @@ static const uint32_t EVENT_PRESSES[17] = {
 #define PAD_MENU_PRESSED 0x1C4u
 
 static int g_shown;
+static int g_tour;    /* Keep a running map tour through later changes of city. */
 static int g_loading; /* LOADING is up */
 static openrac_front_state g_state;
 
@@ -309,6 +311,7 @@ void rac3_front_draw_loading(void) {
     g_state.stage = OPENRAC_FRONT_STAGE_LOADING;
     rac3_front_fill_loading(&g_state);
     rac3_front_shapes_kept(1);
+    rac3_front_picture_tick();
     openrac_front_frame(&g_state, &NOTHING);
     rac3_front_shapes_kept(0);
     openrac_frame_anchor(0);
@@ -342,6 +345,7 @@ int rac3_front_draw(void) {
     }
 
     if (!g_shown) {
+        g_tour = 0;
         rac3_front_install();
         rac3_front_pictures_reset();
         rac3_front_shapes_reset();
@@ -351,10 +355,21 @@ int rac3_front_draw(void) {
     const int own_map = g_state.map_picture == RAC3_FRONT_CUSTOM_PHOTO;
     const int shown_map = own_map ? g_state.match.map : g_state.map_picture - RAC3_FRONT_MAP_PHOTO;
 
-    rac3_backdrop_draw(g_state.map_picture ? RAC3_BACKDROP_FIRST + shown_map : -1);
+    /* A rules panel can open and close before the menus. Keep their own world during login. */
+    if (demo || g_state.local
+        || (g_state.stage != OPENRAC_FRONT_STAGE_NONE && !g_state.rules.id
+            && (!srv.stream || srv.login == LOGIN_READY))) {
+        g_tour = 1;
+    }
+
+    /* Stopping a tour on a city change would reload the lobby scenery between maps. */
+    if (g_tour) {
+        rac3_backdrop_draw(g_state.map_picture ? RAC3_BACKDROP_FIRST + shown_map : -1);
+    }
 
     const openrac_front_input input =
         openrac_front_read_input(LOBBY_OVERLAY, read_pad, rac3_front_local_keys_taken());
+    rac3_front_picture_tick();
     const uint32_t sounds = openrac_front_frame(&g_state, &input);
 
     openrac_frame_anchor(0);

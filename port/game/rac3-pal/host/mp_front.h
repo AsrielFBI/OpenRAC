@@ -56,6 +56,9 @@ void rac3_front_spread(int on);
  * Returns 1 when the front end has the input, so the lobby must see none. */
 int rac3_front_event(gaddr pad, int event);
 
+/* Gives this frame one cold picture read. Other misses can retry on the next draw. */
+void rac3_front_picture_tick(void);
+
 /* Fills `out` with the lobby's picture `id`, read from the disc when it is first shown. Returns 0
  * when there is none. */
 int rac3_front_picture(int id, openrac_game_ui_image* out);

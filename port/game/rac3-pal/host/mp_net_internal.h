@@ -251,6 +251,7 @@ static inline void put_text(uint8_t* p, const char* s, size_t size) {
 enum login_phase {
     LOGIN_OFFER,
     LOGIN_CHALLENGE,
+    LOGIN_SIGNING,
     LOGIN_PROOF,
     LOGIN_GUEST,
     LOGIN_BOT,
@@ -259,7 +260,8 @@ enum login_phase {
 
 /* A connection to the hub or to a game server. */
 typedef struct {
-    openrac_transport* stream;
+    openrac_transport* stream; /* Owned from dial through close, including negotiation. */
+    unsigned attempt;          /* Rejects launcher replies for an earlier stream. */
     openrac_ticket* ticket;
     const char* failure; /* Static transport message retained after close. */
     char refusal[768];   /* Refusal to keep past the session reset: the port's line, */
@@ -268,8 +270,8 @@ typedef struct {
     char host[254]; /* where it goes, or went */
     int port;
     enum login_phase login;
-    int64_t login_ms; /* when HELLO went out, independent of keep-alives */
-    int state;        /* 0 not tried, 1 connected and greeted, 2 hello sent, -1 failed */
+    int64_t login_ms; /* Start of the dial, independent of keep-alives. */
+    int state;        /* 0 not tried, 1 greeted, 2 dialing or awaiting HELLO, -1 failed. */
     int32_t session;
     int32_t account;    /* This peer's confirmed id. A city may be behind the hub's name feed. */
     int verified_index; /* The authenticated peer announced signed-result schema 1. */
@@ -506,6 +508,8 @@ enum stats_source {
  * rest unanswered, so they go out within its budget, and what the hub already has (the row and the
  * bytes this console wrote or read last) is answered here. */
 typedef struct {
+    unsigned launcher;        /* A pending selected ladder request, zero for a network request. */
+    int migration;            /* A Medius read also imports the missing profile. */
     int op;                   /* STATS_* */
     int sent;                 /* gone to the hub, else waiting for the budget */
     int cls, type;            /* class zero reads belong to the port, with type 1 for clan pages */
@@ -519,11 +523,14 @@ typedef struct {
 
 struct net_stats_state {
     unsigned generation; /* changes on login and logout, even for the same account */
+    unsigned next_read;  /* Matches a launcher reply after the queue moves. */
     stats_request wait[STATS_WAITS];
     int count;
     double budget;
     int64_t budget_ms;
     uint8_t career[CAREER_BYTES]; /* this account's career bytes, once read or written */
+    int saving;  /* Outstanding uploads must finish before the cached career is current. */
+    int loading; /* Medius waits for the encrypted profile before its first read. */
     int career_known;
     int profile; /* 1 local career, 0 legacy, -1 failed to open the profile. */
     uint8_t ladder[4 * LADDER_VALUES]; /* this account's ladder row as last written */
@@ -783,10 +790,13 @@ void mp_net_srv_close(void);
 /* Read while excluding the blocking-load worker from the TLS context. */
 int mp_net_link_read(net_link* l);
 
-/* Sends what a link has queued, as far as the socket (and a paced link's budget) takes it. */
+/* Flushes admitted links at frame boundaries. The login pump owns all earlier writes. */
 void mp_net_link_flush(net_link* l);
 
-/* Connects a link to `host`:`port` and says hello under `name`. */
+/* Sends queued frames up to the socket and pacing limits. The caller observes any close. */
+void mp_net_link_send(net_link* l);
+
+/* Starts a dial to `host`:`port`. A nonzero result means HELLO is queued. */
 int mp_net_link_open(net_link* l, const char* host, const char* port, const char* name);
 
 /* Connects to the hub (or, when OPENRAC_SERVER names a game server, to it) as `name`. */
@@ -1089,6 +1099,8 @@ int mp_net_obj_receive(int kind, int32_t from, reader* r);
 /* Local account and guest blocks, also applied while an update is in flight. */
 int mp_contacts_blocked(int32_t session, uint64_t account);
 void mp_contacts_close(void);
+/* Returns 1 for a buddy list, -1 for a pending read and 0 for none. */
+int mp_contacts_status(void);
 
 /* mp_chat.c */
 void mp_chat_open(void);

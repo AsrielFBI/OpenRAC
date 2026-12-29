@@ -301,13 +301,35 @@ void prepare_draws() {
     Wait wait;
 
     wait.link_programs(kLinked);
-    wait.finish_draws(kLinked, 1.0f);
+
+    // The menu keeps taking input while the driver makes the rest of its pipelines.
+    g->preparing_menu = g->backdrop.drawing || g->render.profile->level_is_menus(g->loaded);
+
+    // A playable world still covers its first draws with the loading screen.
+    if (!g->preparing_menu) {
+        wait.finish_draws(kLinked, 1.0f);
+    }
+
     wait.finish();
     g->pictures_ready.reset();
+
+    // The visible menu frames exercise first draws without rendering three extra copies.
+    if (g->preparing_menu && enhanced()) {
+        g->pictures_ready = g->loaded;
+    }
 }
 
 void prepare_picture() {
-    // Classic: its draws are ready since the load. Enhanced turned on later has its work to do.
+    // Vulkan polls its workers at zero budget. OpenGL rehearses at most one draw.
+    if (g->preparing_menu) {
+        const auto wanted =
+            enhanced() ? renderer::gpu::Prepare::Everything : renderer::gpu::Prepare::Drawable;
+        run_graphics([wanted] {
+            g->preparing_menu = renderer::gpu::prepare_draws(0.0, wanted) < 1.0f;
+        });
+    }
+
+    // Classic needs no unseen pictures. Enhanced turned on later has its work to do.
     if (!settings::get().enhanced_graphics) {
         // Turned off just now.
         if (g->pictures_ready) {

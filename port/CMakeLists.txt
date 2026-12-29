@@ -1132,8 +1132,8 @@ add_library(rac3_mp_login_host OBJECT EXCLUDE_FROM_ALL
 target_include_directories(rac3_mp_login_host PRIVATE
   . tests/rac3_host game/rac3-pal/host game/common/include runtime/include)
 openrac_add_test(player_login
-  SOURCES tests/player_login_test.cpp game/common/lib/player_login.cpp assets/disc/checksum.cpp common/staged_file.cpp
-  INCLUDES . game/common/include runtime/include LIBS openrac_words)
+  SOURCES tests/player_login_test.cpp game/common/lib/player_login.cpp assets/disc/checksum.cpp
+  INCLUDES . game/common/include runtime/include LIBS openrac_words openrac_common)
 add_dependencies(player_login_test rac3_mp_login_host)
 # Native buddy, ignore and clan replies on the inherited launcher pipe.
 openrac_add_c_test(rac3_mp_social
