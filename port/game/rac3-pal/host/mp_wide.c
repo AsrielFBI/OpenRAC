@@ -42,6 +42,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "mp_core.h"
 #include "mp_log.h"
 #include "openrac/game_host.h"
 #include "openrac/guest.h"
@@ -1404,6 +1405,56 @@ static gaddr winner_name(gaddr address) {
  * frame. Only take the tail when the node has exactly the negotiated width. */
 static gaddr damage_counts;
 
+/* Logs the result the core will apply after reading its credits. A pending event can contain
+ * several hits, so the float belongs to the event and each byte to one attacker. */
+static void log_core_hit(gaddr event, int cursor, int count) {
+    /* The target is the third word of the header (seen in game code: guber_event_deliver). */
+    const uint32_t uid = GREF(uint32_t, event + 8);
+    const gaddr vars = mp_core_vars(wide_base(WIDE_MAP_PLAYERS), uid);
+    if (!vars) {
+        return;
+    }
+
+    /* A terminal event consumes all remaining HP. A delta must be newer than the last reset
+     * and the core must still be alive (seen in game code: base_core_net_event). */
+    const float before = GREF(float, vars + 0x30);
+    float hp = before;
+
+    /* The reader has already taken the float for a delta. */
+    if (!cursor) {
+        hp = 0;
+    } else if (!GREF(int, vars + 0x80) && GREF(int, vars + 0x84) < GREF(int, event + 4)) {
+        /* The game clamps at zero. */
+        hp = fmaxf(0, before - GREF(float, event + MP_CORE_HEADER));
+    }
+
+    /* A terminal event can have no credit, including a short packet with high credits to follow. */
+    int credited = 0;
+
+    /* Include every credited slot once, or -1 when the event carries none. */
+    for (int slot = count - 1; slot >= -1; slot--) {
+        /* The sentinel has no byte in the array. */
+        const int credit = slot < 0 ? 0 : GREF(uint8_t, event + MP_CORE_HEADER + cursor + slot);
+
+        /* Skip empty bytes unless the whole array was empty. */
+        if (credit || (slot < 0 && !credited)) {
+            rac3_mp_log(
+                "[info] rac3: wide core uid=%08x sender=%u slot=%d credit=%d "
+                "damage=%.2f hp=%.2f kind=%d\n",
+                uid,
+                event_sender,
+                slot,
+                credit,
+                before - hp,
+                hp,
+                cursor != 0
+            );
+            credited = 1;
+        }
+    }
+}
+
+/* Redirects the original stack array and merges or applies the tail of a pending event. */
 static gaddr damage_address(gaddr address, int table) {
     if (!damage_counts) {
         damage_counts = openrac_guest_static(WIDE_MAX);
@@ -1422,6 +1473,12 @@ static gaddr damage_address(gaddr address, int table) {
     const int length = (GREF(uint32_t, address) >> 4) & 63;
     const int cursor = GREF(uint8_t, address + 0x54);
     const int count = length - cursor;
+
+    /* A wide peer may send the original eight credits in its destruction event. */
+    if (table == WIDE_DAMAGE_APPLY && (count == WIDE_GAME || count == wide_slots)
+        && rac3_mp_wide_log() && program_row() > 0) {
+        log_core_hit(address, cursor, count);
+    }
 
     if (count == WIDE_GAME) {
         return address;

@@ -1165,10 +1165,10 @@ openrac_add_c_test(rac3_mp_fairplay NO_STRICT_ALIASING MATH
   INCLUDES tests/rac3_host game/common/include runtime/include game/rac3-pal/host)
 # The players' numbers past 16, replicated fields and per-program table reset.
 openrac_add_c_test(rac3_mp_wide NO_STRICT_ALIASING MATH
-  INCLUDES game/common/include runtime/include game/rac3-pal/host)
+  INCLUDES tests/rac3_host game/common/include runtime/include game/rac3-pal/host)
 # The same with NTSC-U's addresses (rac3_version.h of its folder); the file names no function of the game.
 openrac_add_c_test(rac3_mp_wide_ntsc NO_STRICT_ALIASING MATH
-  INCLUDES tests game/common/include runtime/include game/rac3-ntsc/host game/rac3-pal/host)
+  INCLUDES tests tests/rac3_host game/common/include runtime/include game/rac3-ntsc/host game/rac3-pal/host)
 openrac_add_test_run(rac3_mp_wide_24 rac3_mp_wide 24)
 openrac_add_test_run(rac3_mp_wide_ntsc_24 rac3_mp_wide_ntsc 24)
 # The names over 24 players' heads are kept apart, and what moves for them is put back.

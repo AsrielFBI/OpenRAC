@@ -13,6 +13,7 @@
 #include "../../common/lib/mp_text.h"
 #include "mp_bot.h"
 #include "mp_bot_link.h"
+#include "mp_core.h"
 #include "mp_hits.h"
 #include "mp_late.h"
 #include "mp_net_internal.h"
@@ -2567,8 +2568,8 @@ int mp_func_0012E3E8(int ticks, int handler, int argument) {
     return id;
 }
 
-/* DME's send of one message (kind, conn, dest, class, id, len, data), through the server (0x0014CAB8)
- * or to a peer (0x0014C950): its internal messages and the net objects' too. To the room. */
+/* Sends one DME message to the room, including internal messages and net objects
+ * (seen in game code: func_0014CAB8 and func_0014C950). */
 int mp_net_dme_send_one(int flags, int dest, int cls, int id, int len, int data) {
     static gaddr buf;
 
@@ -2594,6 +2595,29 @@ int mp_net_dme_send_one(int flags, int dest, int cls, int id, int len, int data)
     /* The game has four bits for the player pushed, and leaves the last byte unset. */
     if (cls == 2 && id == CHANNEL_KNOCKBACK && len == 16 && GAME_CLIENTS > 16) {
         GREF(uint8_t, buf + 2 + 15) = (uint8_t)rac3_mp_wide_push_slot();
+    }
+
+    /* Only the wire copy changes. The owner runs its original wide event once. */
+    if (cls == 2 && id == CHANNEL_DELAYED_DIRECTED_MESSAGE) {
+        /* Two maximum credit vectors and one damage float fit in the DME copy. */
+        _Static_assert(
+            2 * (MP_CORE_PACKET + RAC3_ROOM_MAX) + sizeof(float) <= DME_PACKET_MAX,
+            "DME buffer must fit both core events"
+        );
+        const unsigned size = (unsigned)len + 2;
+        const int packets = mp_core_packets(mp_net_map_players(), G(buf), size, GAME_CLIENTS);
+
+        /* Put destruction first so the light can announce the winner even if credit is lost. */
+        if (packets) {
+            const int result = dme_relay(flags, dest, buf, MP_CORE_PACKET + MP_CORE_RETAIL);
+
+            /* The second event adds a float to the original size. */
+            if (!result && packets == 2) {
+                return dme_relay(flags, dest, buf + size, (int)(size + sizeof(float)));
+            }
+
+            return result;
+        }
     }
 
     return dme_relay(flags, dest, buf, len + 2);

@@ -221,9 +221,8 @@ static int slot_message(const uint8_t* p) {
     }
 }
 
-/* func_L39_006625A8 stores an event and a target guber. Vehicles
- * carry a word, players two bytes. Level scripts include an objective
- * credit vector of either eight bytes or the negotiated width. */
+/* Checks the payload length for the event kind and target guber.
+ * Level scripts may end in one credit byte per attacker (seen in game code: base_core_net_event). */
 static int directed_size(const uint8_t* p, unsigned count, unsigned width) {
     const int type = p[11] & 15, event = p[0] & 15;
 
@@ -239,6 +238,12 @@ static int directed_size(const uint8_t* p, unsigned count, unsigned width) {
         || count == 7 || count == 8 || count == 12 || count == 13 || count == 16 || count == 28
         || count == 40) {
         return 1;
+    }
+
+    /* A destroyed core sends only the credits, with no damage float. Its guber is type 7
+     * (seen in game code: base_core_think, moby_guber_event_send_block). */
+    if (type == 7 && event == 0) {
+        return width > 8 && count == width;
     }
 
     return (event == 1 || event == 2) && width > 8 && (count == width || count == width + 4);

@@ -331,17 +331,67 @@ Channel 5 +0x12 copies eight objective owners from +0x88 (`func_L39_0066F948`,
 `func_L39_0066FA90`). Only the end message's scores, suicides and three columns have
 a per-player companion.
 
-Channel 12 objective damage on the ten maps with `func_L40_004250A0` (kinds
-1 and 2) and `00431568` (kinds 0 and 1) ends in one unsigned byte per
-attacker. The terminal event has just the counts. The delta first carries
-a damage float. Preserve the original eight bytes at the same offsets.
-Wide writers append slots 8 through width - 1 and use `00662AA0` to set
-the six-bit payload length. Old receivers copy the first eight and skip the
-rest via the length. New receivers accept either eight or the negotiated
-count after the cursor, dropping inconsistent credit arrays. The two
-pending-event readers merge the high bytes before the next hit. Each
-handler leaves its original stack and loop at eight and adds high credits
-to MODE_SHARE separately.
+#### Siege core damage
+
+`base_core_think` and `base_core_net_event` are in overlays 40-45 and 50-53 on PAL,
+also 54-55 on NTSC-U. Overlays 46-49 have neither function. The level 40 addresses
+are 00431768 and 00431568 on PAL, 00430CA0 and 00430AA0 on NTSC-U. The sites in
+`wide.json` and `wide_c.tsv` cover the pending read, write, credit and application.
+
+A shot has a gameplay slot. For the second local player this is the second slot on
+the same client (`hero_spawn_local_mp`). Channel 14 checks the slot against that
+client's settings. SHOT_SEEN and SHOT_SLOT recover it in `net_msg_weapon_event_mp`.
+`hero_spawn_remote_mp` gets the remote slot and team from player data. A player UID
+lookup in `guber_find_player` scans the widened table and compares the whole UID.
+For example, `mp_blast_update` reads the shooter's team through MAP_PLAYERS, checks
+collision and queues damage. The port's player and vehicle hit claims leave cores
+alone. The core's controller can be the host or a guest. `guber_type7_elect_client`
+chooses who decides, and `guber_type7_find_controller` looks up the chosen player's
+client. Other consoles can play hit effects in `base_structure_take_hit`.
+
+The controller reads the hit with `damage_queue_get` and `moby_hit_damage`. It asks
+the attacker's guber (`moby_owner_guber`) whether it belongs to the base team.
+For a player, `hero_is_team_mp` compares the team at +0x2548. A hostile player's
+slot at +0x2544 indexes its credit byte. Damage uses the full float. The repeat
+check in `moby_hit_damage` compares the last attacker and counts frames.
+`damage_event_take` merges the unsent kind 1 for this UID. `damage_event_add`
+writes the float and credits, sending immediately at a tenth of maximum HP or
+after 250 ticks for a smaller hit. `guber_event_write` copies the bytes before
+another object can reuse the scratch array. A lethal hit sets state 2 locally and
+`moby_guber_event_send_block` replaces pending damage with kind 0, credits only.
+
+`guber_events_send` leaves the owner its own record. Other consoles need channel 12
+and `guber_event_receive`. The sender field carries three bits. The event's spare
+byte +0x56 keeps the full client for dispatch. On both paths `guber_events_run_due`
+delivers the event to the core. The original eight credits and the extra MODE_SHARE
+entries are added separately. The six-bit length covers both 24 credits and
+the 28 bytes with a float. A bad credit count loses credits. A rejected packet
+loses the whole event. Kind 1 reduces HP at +0x30 only while +0x80 is clear and the
+event is newer than +0x84. Kind 0 zeros HP, sets +0x80 and enters state 2.
+
+Older `directed_size` checks allow wide kinds 1 and 2. A kind 0 with one byte per
+slot passes only at fixed script sizes (12, 13 and 16 in wide rooms). At other
+widths the sender now puts the first eight credits in kind 0 and any remaining
+credits in a zero-damage kind 1. Either delivery order gives the same HP and
+credits. The extra kind 1 can also trigger the game's rate-limited attack warning.
+Receivers also accept a type 7 kind 0 of the negotiated width. A relay
+or peer with the older check can still drop an unpatched sender's wide kind 0.
+Gatling turrets use kinds 1 and 2. Node turrets, posts, doors, vehicles and flag
+events do not send this kind 0 credit array. The core fix follows the object
+class in any mode. In CTF the match ends through the capture check.
+
+The base light (0x0CBE) has its own controller. With the light in state 2 and
+its group cleared (light event 0 sets +0x40), `mp_node_send_events` checks for
+the linked core (0x1C57) in state 2 in Siege. Light event 1 carries the winning
+team. `mp_node_handle_event` keeps the earliest one at mode +0x10. The host's
+`mp_match_update` calls `mp_match_end_broadcast(3)`. Guests finish on channel 5
+command 0x82 in `mp_match_state_receive`. A lost core event can therefore stall
+the win when the two controllers differ, regardless of the attacker's slot.
+
+With `OPENRAC_RAC3_NET_LOG=1`, compare `wide core` lines by UID and sender. Each
+slot's byte is its credit. Damage and projected remaining HP describe the whole
+event at the read hook. Slot -1 means no credit in this packet. A short kind 0
+can be followed by a high slot's credit with zero damage.
 
 ### 4.5 Hero, client and profile walks
 

@@ -1,10 +1,14 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
  * Copyright (c) 2026 the OpenRAC contributors
  *
- * Run mp_wide.c against guest memory without loading the game. See MP_ROOMS.md section 5. */
+ * Exercises mp_wide.c and the objective packet checks against guest memory without loading
+ * the game. Expected layouts come from MP_ROOMS.md sections 4 and 5. */
+#include <rac3_version.h>
 #include <stdarg.h>
 #include <stdlib.h>
 
+#include "../game/rac3-pal/host/mp_map_tables.c"
+#include "../game/rac3-pal/host/mp_validate.c"
 #include "../game/rac3-pal/host/mp_wide.c"
 
 #define CHECK(condition)                                                                           \
@@ -18,6 +22,30 @@
 static uint8_t memory[GUEST_RAM_SIZE];
 uint8_t* openrac_guest_base = memory;
 static int overlay = 40;
+
+/* The channel 12 validator needs only the room width. Other channels have no peers or claims. */
+struct net_room_state room;
+struct net_dme_state dme;
+net_link srv;
+
+int mp_net_match_locked(void) {
+    return 0;
+}
+
+int rac3_room_after_match(void) {
+    return 0;
+}
+
+member* mp_net_room_member_at(int index) {
+    (void)index;
+    return NULL;
+}
+
+int rac3_mp_hits_valid(const uint8_t* body, size_t length) {
+    (void)body;
+    (void)length;
+    return 0;
+}
 
 /* Put the guest statics above all the game's tables in this small address space. */
 gaddr openrac_guest_static(uint32_t bytes) {
@@ -565,23 +593,23 @@ static void check_voice(void) {
     GREF(gaddr, GS_POINTER) = 0;
 }
 
-/* Check all five channel 5 arrays before and after a short companion. */
+/* Checks all five channel 5 arrays before and after a short companion. */
 static void check_end(void) {
-    uint8_t room[9 * 16], snapshot[sizeof room];
+    uint8_t scores[9 * 16], snapshot[sizeof scores];
     const uint32_t size = 9u * (uint32_t)(room_size - 8);
 
     overlay = 40;
     rac3_mp_wide_program_reset(overlay);
 
     for (uint32_t i = 0; i < size; i++) {
-        room[i] = (uint8_t)(i + 1);
+        scores[i] = (uint8_t)(i + 1);
     }
 
-    rac3_mp_wide_end_unpack(room, (int)size);
+    rac3_mp_wide_end_unpack(scores, (int)size);
     memset(snapshot, 0, sizeof snapshot);
     rac3_mp_wide_end_unpack(snapshot, (int)size - 1);
     CHECK(rac3_mp_wide_end_pack(snapshot, sizeof snapshot) == (int)size);
-    CHECK(!memcmp(room, snapshot, size));
+    CHECK(!memcmp(scores, snapshot, size));
 
     const gaddr settings = openrac_guest_static(0x1A4);
 
@@ -713,6 +741,244 @@ static void check_damage(void) {
     GREF(int, event) = 9 << 4;
     CHECK(rac3_mp_wide_address(event, WIDE_DAMAGE_APPLY) != event);
     CHECK(GREF(float, share) == 10.0f);
+}
+
+/* A synthetic type 7 UID and a whole hit whose damage and byte credit agree.
+ * Channel 12 has two DME bytes then three words (seen in game code: guber_event_receive). */
+#define DIRECTED_HEADER 14
+#define TEST_CORE_UID 0xF7801001u
+#define TEST_HIT 5
+
+/* Writes the attacker's byte to a pending core event, as the game does before sending it.
+ * A delta has a damage float ahead of the bytes (seen in game code: base_core_think). */
+static void core_hit(gaddr event, gaddr stack, int slot, int owner, int delta) {
+    /* Only a delta has a float before the credits. */
+    const unsigned cursor = delta ? sizeof(float) : 0;
+    const unsigned length = cursor + wide_slots;
+
+    /* Clear the original frame and use the redirected byte for the actual slot. */
+    memset(G(stack), 0, WIDE_GAME);
+    rac3_mp_wide_address(stack, WIDE_DAMAGE_CLEAR);
+    GREF(uint8_t, rac3_mp_wide_scratch(stack + slot, slot)) += TEST_HIT;
+
+    /* Pack kind, length, sender and the 250 tick delay
+     * (seen in game code: guber_events_send, moby_guber_event_send_block). */
+    GREF(uint32_t, event) = delta | (length << 4) | ((owner & 7) << 10) | (250u << 13);
+    GREF(int, event + 4) = 1;
+    GREF(uint32_t, event + 8) = TEST_CORE_UID;
+    GREF(uint8_t, event + 0x54) = (uint8_t)cursor;
+    GREF(float, event + MP_CORE_HEADER) = TEST_HIT;
+    memcpy(
+        G(event + MP_CORE_HEADER + cursor),
+        G(rac3_mp_wide_address(stack, WIDE_DAMAGE_WRITE)),
+        wide_slots
+    );
+}
+
+/* Checks local and relayed credit independently, including the sender bits shared by clients. */
+static void check_core_delivery(gaddr event, int slot, int owner) {
+    uint8_t packet[DIRECTED_HEADER + sizeof(float) + WIDE_MAX] =
+        {2, CHANNEL_DELAYED_DIRECTED_MESSAGE};
+    const size_t size = DIRECTED_HEADER + wide_slots + GREF(uint8_t, event + 0x54);
+    const gaddr total = wide_extension(WIDE_MODE_SHARE) + sizeof(float) * (slot - WIDE_GAME);
+    const gaddr remote = openrac_guest_static(EVENT_RECORD);
+
+    /* The owner also delivers its pending record to itself. */
+    GREF(int, NET_LOCAL_CLIENT) = owner;
+    rac3_mp_wide_address(event, WIDE_EVENT_LOCAL);
+    rac3_mp_wide_address(event, WIDE_EVENT_DISPATCH);
+    CHECK(rac3_mp_wide_address(0, WIDE_EVENT_CLIENT) == (unsigned)owner);
+    GREF(float, total) = 0;
+    CHECK(rac3_mp_wide_address(event, WIDE_DAMAGE_APPLY) == event);
+    CHECK(GREF(float, total) == TEST_HIT);
+
+    /* The remote path passes inbox and delivery checks with either host role.
+     * The two DME bytes precede the game event (seen in game code: dme_send_app). */
+    memcpy(packet + 2, G(event), size - 2);
+    CHECK(mp_validate_any(RELAY_ROOM_PACKET, 0, packet, size));
+    CHECK(mp_validate_sender(RELAY_ROOM_PACKET, packet, size, owner, 0));
+    CHECK(mp_validate_sender(RELAY_ROOM_PACKET, packet, size, owner, 1));
+    CHECK(!mp_validate_sender(RELAY_ROOM_PACKET, packet, size, owner ^ 1, 0));
+    /* The other console must have a different client to enter guber_event_receive. */
+    GREF(int, NET_LOCAL_CLIENT) = owner ^ 1;
+    memcpy(G(remote), packet + 2, size - 2);
+    rac3_mp_wide_address(owner, WIDE_EVENT_SENDER);
+    rac3_mp_wide_address(remote, WIDE_EVENT_RECEIVE);
+    rac3_mp_wide_address(remote, WIDE_EVENT_DISPATCH);
+    CHECK(rac3_mp_wide_address(0, WIDE_EVENT_CLIENT) == (unsigned)owner);
+
+    /* The game's reader has consumed only the optional float at this point. */
+    GREF(uint8_t, remote + 0x54) = GREF(uint8_t, event + 0x54);
+    GREF(float, total) = 0;
+    CHECK(rac3_mp_wide_address(remote, WIDE_DAMAGE_APPLY) == remote);
+    CHECK(GREF(float, total) == TEST_HIT);
+}
+
+/* Checks the two compatible packets against the original fixed-size and delta rules. */
+static void check_core_wire(gaddr event, gaddr moby) {
+    uint8_t packet[2 * (DIRECTED_HEADER + WIDE_MAX) + sizeof(float)] =
+        {2, CHANNEL_DELAYED_DIRECTED_MESSAGE};
+    const gaddr players = wide_base(WIDE_MAP_PLAYERS);
+    const unsigned size = DIRECTED_HEADER + WIDE_MAX;
+    uint8_t* extra = packet + size;
+
+    /* The pending hit has a high attacker. Add a low attacker to check for double credit. */
+    memcpy(packet + 2, G(event), size - 2);
+    packet[DIRECTED_HEADER] = 3;
+    CHECK(!mp_validate_body(RELAY_ROOM_PACKET, 0, packet, size, WIDE_MAX - 1));
+    CHECK(!mp_validate_body(RELAY_ROOM_PACKET, 0, packet, size, WIDE_MAX - sizeof(float)));
+
+    /* Other guber types and other type 7 scripts do not acquire a new wire format. */
+    packet[DIRECTED_HEADER - 1] ^= 1;
+    CHECK(!mp_validate_any(RELAY_ROOM_PACKET, 0, packet, size));
+    packet[DIRECTED_HEADER - 1] ^= 1;
+    GREF(uint16_t, moby + 0xAA) = 0x0CBE;
+    CHECK(!mp_core_packets(players, packet, size, WIDE_MAX));
+    GREF(uint16_t, moby + 0xAA) = 0x1C57;
+    CHECK(mp_core_packets(players, packet, size, WIDE_MAX) == 2);
+
+    /* The short terminal event must still name the same core and client. */
+    CHECK(mp_validate_sender(RELAY_ROOM_PACKET, packet, DIRECTED_HEADER + WIDE_GAME, 23, 0));
+    CHECK((relay_le(packet + 2) & 0x3FF) == (WIDE_GAME << 4));
+    CHECK((relay_le(packet + 2) >> 10) == (GREF(uint32_t, event) >> 10));
+    CHECK(relay_le(packet + DIRECTED_HEADER - 4) == TEST_CORE_UID);
+    CHECK(packet[DIRECTED_HEADER] == 3);
+
+    /* The second event adds only the tail. Both events pass without a wide kind 0. */
+    CHECK(mp_validate_sender(RELAY_ROOM_PACKET, extra, size + sizeof(float), 23, 0));
+    CHECK((extra[2] & 15) == 1 && relay_le(extra + DIRECTED_HEADER) == 0);
+    CHECK((relay_le(extra + 2) >> 10) == (GREF(uint32_t, event) >> 10));
+    CHECK(!memcmp(extra + 6, packet + 6, DIRECTED_HEADER - 6));
+    CHECK(!memcmp(extra + DIRECTED_HEADER + sizeof(float), G(event + MP_CORE_HEADER), WIDE_MAX));
+
+    /* The first packet leaves the high score alone. The delta credits it exactly once. */
+    const gaddr received = openrac_guest_static(EVENT_RECORD);
+    const gaddr total = wide_extension(WIDE_MODE_SHARE) + sizeof(float) * (WIDE_EXTRA - 1);
+    GREF(float, total) = 0;
+    memcpy(G(received), packet + 2, MP_CORE_HEADER + WIDE_GAME);
+    GREF(uint8_t, received + 0x54) = 0;
+    CHECK(rac3_mp_wide_address(received, WIDE_DAMAGE_APPLY) == received);
+    CHECK(GREF(float, total) == 0);
+    memcpy(G(received), extra + 2, MP_CORE_HEADER + sizeof(float) + WIDE_MAX);
+    GREF(uint8_t, received + 0x54) = sizeof(float);
+    CHECK(rac3_mp_wide_address(received, WIDE_DAMAGE_APPLY) == received);
+    CHECK(GREF(float, total) == TEST_HIT);
+
+    /* No tail means no second event. */
+    memcpy(packet + 2, G(event), size - 2);
+    memset(packet + DIRECTED_HEADER + WIDE_GAME, 0, WIDE_EXTRA);
+    CHECK(mp_core_packets(players, packet, size, WIDE_MAX) == 1);
+
+    /* A legacy script size already passes unchanged, even with a high credit. */
+    const unsigned fixed = 16;
+    packet[2] = (uint8_t)(fixed << 4);
+    packet[3] |= fixed >> 4;
+    packet[DIRECTED_HEADER + fixed - 1] = TEST_HIT;
+    CHECK(!mp_core_packets(players, packet, DIRECTED_HEADER + fixed, fixed));
+    CHECK(mp_validate_body(RELAY_ROOM_PACKET, 0, packet, DIRECTED_HEADER + fixed, fixed));
+}
+
+/* Checks two pending events written in one frame, then another hit on the first object. */
+static void check_pending_cores(gaddr event, gaddr stack) {
+    const gaddr other = openrac_guest_static(EVENT_RECORD);
+    const int first = 8, second = 15;
+    const unsigned counts = MP_CORE_HEADER + sizeof(float);
+
+    core_hit(event, stack, first, 0, 1);
+    core_hit(other, stack, second, 0, 1);
+    GREF(uint32_t, other + 8) = TEST_CORE_UID + 1;
+
+    /* The pending read restores the first object's high credits after the second clear. */
+    rac3_mp_wide_address(stack, WIDE_DAMAGE_CLEAR);
+    rac3_mp_wide_address(event, WIDE_DAMAGE_MERGE);
+    GREF(uint8_t, rac3_mp_wide_scratch(stack + first, first)) += 1;
+    memcpy(G(event + counts), G(rac3_mp_wide_address(stack, WIDE_DAMAGE_WRITE)), WIDE_MAX);
+    CHECK(GREF(uint8_t, event + counts + first) == TEST_HIT + 1);
+    CHECK(GREF(uint8_t, event + counts + second) == 0);
+    CHECK(GREF(uint8_t, other + counts + first) == 0);
+    CHECK(GREF(uint8_t, other + counts + second) == TEST_HIT);
+}
+
+/* Checks host and guest core controllers separately from the player who fired. */
+static void check_core(void) {
+    const gaddr stack = openrac_guest_static(WIDE_GAME);
+    const gaddr event = openrac_guest_static(EVENT_RECORD);
+    const gaddr extra = openrac_guest_static(rac3_mp_wide_object_storage());
+    const int slots[] = {8, 15, 23};
+    uint8_t shot[2 + 36] = {2, CHANNEL_WEAPON_FIRE};
+
+    room.capacity = WIDE_MAX;
+    rac3_mp_wide_set_slots(room.capacity);
+    GREF(gaddr, GS_POINTER) = openrac_guest_static(0x1A4);
+    rac3_mp_wide_object_clear(extra);
+    rac3_mp_wide_object(extra);
+
+    /* Set up one type 7 object and the HP and timestamp fields read by base_core_net_event. */
+    const gaddr object = openrac_guest_static(0x20);
+    const gaddr moby = openrac_guest_static(MP_MOBY_BYTES);
+    const gaddr vars = openrac_guest_static(0x90);
+    GREF(uint32_t, object) = TEST_CORE_UID;
+    GREF(gaddr, object + 0x18) = moby;
+    GREF(uint16_t, moby + 0xAA) = 0x1C57;
+    GREF(gaddr, moby + 0x68) = vars;
+    GREF(float, vars + 0x30) = 100.0f;
+
+    /* Check every map's list address, including the split-screen programs starting at 50. */
+    for (overlay = 40; overlay <= PROGRAM_LAST; overlay++) {
+        const int split = overlay >= 50;
+        const struct mp_map_tables* map = mp_map_tables_of(overlay);
+        rac3_mp_wide_program_reset(overlay);
+        CHECK(map && map->lists == wide_base(WIDE_MAP_PLAYERS) + WIDE_GAME * sizeof(gaddr));
+        GREF(gaddr, map->lists + 7 * sizeof(gaddr)) = object;
+        CHECK(mp_core_vars(wide_base(WIDE_MAP_PLAYERS), TEST_CORE_UID) == vars);
+
+        /* Maps 46 through 49 have the lists but no base_core_think in either catalogue. */
+        if (overlay >= 46 && overlay <= 49) {
+            continue;
+        }
+
+        /* Include both sides of the four-bit shot slot boundary. */
+        for (unsigned i = 0; i < sizeof slots / sizeof slots[0]; i++) {
+            const int slot = slots[i];
+            const int client = slot - split;
+            GREF(int16_t, rac3_mp_wide_settings(SETTINGS_CLIENT, client)) = (int16_t)client;
+            GREF(int16_t, rac3_mp_wide_settings(SETTINGS_CLIENT, slot)) = (int16_t)client;
+            shot[4] = (uint8_t)slot;
+            CHECK(mp_validate_sender(RELAY_ROOM_PACKET, shot, sizeof shot, client, 0));
+            CHECK(mp_validate_sender(RELAY_ROOM_PACKET, shot, sizeof shot, client, 1));
+
+            /* The wire carries a gameplay slot even for the client's second player. */
+            rac3_mp_wide_address(shot[4], WIDE_SHOT_SEEN);
+            CHECK(rac3_mp_wide_address(slot & 15, WIDE_SHOT_SLOT) == (unsigned)slot);
+
+            /* The controller can be the shooter or a different console. */
+            const int owners[] = {0, client};
+
+            /* Send both kinds of event from each controller. */
+            for (unsigned role = 0; role < sizeof owners / sizeof owners[0]; role++) {
+                const int owner = owners[role];
+
+                /* A delta removes five HP and a terminal event removes the rest. */
+                for (int delta = 1; delta >= 0; delta--) {
+                    core_hit(event, stack, slot, owner, delta);
+                    trace = 1;
+                    check_core_delivery(event, slot, owner);
+                    trace = 0;
+                    char expected[64];
+                    snprintf(expected, sizeof expected, "slot=%d credit=%d ", slot, TEST_HIT);
+                    CHECK(strstr(last_log, expected));
+
+                    /* The log reports the damage after the timestamp and HP checks. */
+                    CHECK(strstr(last_log, delta ? "damage=5.00 hp=95.00" : "hp=0.00 kind=0"));
+                }
+            }
+        }
+
+        /* A guest controller with high and low credits needs both compatibility packets. */
+        core_hit(event, stack, 23, 23, 0);
+        check_core_wire(event, moby);
+        check_pending_cores(event, stack);
+    }
 }
 
 /* Exercise the sorted HUD rows without letting a header take widget 17. */
@@ -987,8 +1253,7 @@ static void check_spawns(void) {
     GREF(gaddr, GS_POINTER) = before;
 }
 
-/* Exercise the storage. The argument is the room's size, 16 by default: smaller and larger rooms
- * keep a player's number differently. */
+/* Exercises both slot encodings. The argument sets the initial room size, 16 by default. */
 int main(int argc, char** argv) {
     room_size = argc > 1 ? atoi(argv[1]) : room_size;
     CHECK(rac3_mp_wide_object_size() == 0x2E0 && rac3_mp_wide_object_storage() == 0x2E8);
@@ -1027,6 +1292,7 @@ int main(int argc, char** argv) {
     check_ids();
     check_offline();
     check_spawns();
+    check_core();
 
     return 0;
 }
