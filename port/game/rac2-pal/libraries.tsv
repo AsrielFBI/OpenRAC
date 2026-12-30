@@ -208,7 +208,8 @@ func_001336A0	989snd	snd_StreamSafeCdBreak	host	symbol_addrs.txt CdStopRead; que
 func_001336E8	989snd	snd_StreamSafeCdGetError	host	symbol_addrs.txt CdGetLoadStatus; the stream's error, else sceCdGetError (0x00125588)
 func_00133730	989snd	snd_StreamSafeCdCallback	host	same opening as rac4's; installs the callback or forwards to sceCdCallback (0x001245D0); catalogue place 0x001336C0
 func_0027BD40	graphics	StartFrameList	wrap	the frame's first packets: a picture written straight to the frame buffer is drawn after them (host/picture.c)
-func_00276098	collision	CollLine	wrap	CollLine (hand-written): its gather of the cells a line crosses bounded to the scratchpad's 16 KB (host/coll_line.c)	int (int, int, int, int, int)
+func_00276098	collision	CollLine	wrap	CollLine (hand-written): its gather of the cells a line crosses bounded to the scratchpad's 16 KB (host/coll_line.c); under the camera's water probe a hit on a solid moby is no water (host/camera_water.c)	int (int, int, int, int, int)
+func_00271D28	camera	cam_update_grounded	wrap	whether the camera's eye is under water: with fix_camera_water on, a solid moby whose triangles read as water does not count (host/camera_water.c)	void (void)
 func_002EDA88	graphics	ShipGlassDraw	wrap	the ship's cockpit glass, drawn as world quads: gives them ids so that a frame between ticks moves them with the hull (host/ship_glass.c)
 func_L15_0043E258	graphics	GornMistDraw	wrap	Gorn's mist, four grey world quads 0.5 units in front of the camera: gives them ids so that a frame between ticks moves them with the camera (host/gorn_mist.c)
 func_00277DE8	collision	CollProcessHit	wrap	a blast, told to the effects on the sound (host/blast_sound.c); gameplay unchanged

@@ -935,6 +935,8 @@ openrac_add_c_test(rac2_hero_attachments INCLUDES game/rac2/host)
 # Every moby of the hero, for photo mode's Ratchet: Hidden (openrac/hero_mobys.h).
 openrac_add_c_test(hero_mobys INCLUDES game/common/include)
 openrac_add_c_test(rac2_gh_fixes MATH)
+# Which hits of Going Commando's camera probe are water (camera_water.h).
+openrac_add_c_test(rac2_camera_water)
 openrac_add_c_test(rac2_bolt_totals)
 # Going Commando's bolt pickup limit as a level's copy of moby_spawn_bolt_pickups forms it.
 openrac_add_c_test(rac2_bolt_limit)

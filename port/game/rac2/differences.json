@@ -80,6 +80,26 @@
       ]
     },
     {
+      "id": "camera-water",
+      "kind": "fix",
+      "group": "gameplay",
+      "name": "Blue screen at walls",
+      "discs": [
+        "ntsc",
+        "ntsc2",
+        "pal"
+      ],
+      "original": "Two solid objects by the glass room in the first level are marked as water. When the camera goes through one, the picture turns blue and the sound goes dull as under water, and it stays so while there is no floor under the camera.",
+      "port": "The camera counts an object as water only when the game's own type for it says water. Real water does not change. Original keeps the console's blue picture.",
+      "setting": {
+        "key": "fix_camera_water",
+        "default": true
+      },
+      "refs": [
+        "port/game/rac2/host/camera_water.c"
+      ]
+    },
+    {
       "id": "pal-megaturret",
       "kind": "fix",
       "group": "gameplay",
