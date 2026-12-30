@@ -297,6 +297,15 @@
       "original": "With two players on one screen the game draws 30 pictures a second and runs two ticks for each.",
       "port": "The port draws a picture for every tick, as with one player, and more between the ticks when the frame rate allows. The game's speed is the same.",
       "refs": ["port/game/rac3-pal/host/mp_maps.c", "port/game/common/frontend/split_views.cpp"]
+    },
+    {
+      "id": "sly-2-demo",
+      "kind": "port",
+      "name": "Hidden Sly 2 demo",
+      "discs": ["pal", "ntsc"],
+      "original": "L1, L2, R1 and R2 held on the main menu start a playable demo of Sly 2, a separate PS2 program on the disc.",
+      "port": "The port does not have that program. The screen says so, and the main menu comes back.",
+      "refs": ["port/game/rac3-pal/host/sly_demo.c"]
     }
   ]
 }

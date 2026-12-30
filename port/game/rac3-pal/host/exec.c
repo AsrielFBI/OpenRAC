@@ -76,7 +76,8 @@ void rac3_load_exec(gaddr path, int argc, gaddr argv) {
         openrac_load_exec_go();
     }
 
-    /* Another program of the disc (the Sly 2 demo, the network settings): not part of the port, which
-     * goes on in the program that asked (as before LoadExecPS2 was answered). */
+    /* Another program of the disc (the network settings): not part of the port, which goes on in the
+     * program that asked (as before LoadExecPS2 was answered). The Sly 2 demo does not get here
+     * (sly_demo.c). */
     fprintf(stderr, "[info] rac3: %s is not one of the game's programs: not started\n", name);
 }

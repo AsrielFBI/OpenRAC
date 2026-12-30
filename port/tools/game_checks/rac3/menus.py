@@ -227,7 +227,9 @@ def routes(version: str = "pal") -> list[Route]:
                            Step("English", "cross", 60, expect=["LANGUAGE", "ENGLISH"]),
                            Step("back", "triangle", 90, expect=back_to_main)]),
         Route("sly2-demo", [main, Step("hold L1 L2 R1 R2", "l1+l2+r1+r2", 60, expect=["Sly 2"], hold=60),
-                            Step("the demo starts", None, 300, allow_empty=True, changes=False)]),
+                            # The port does not have the demo: its screen says so, then the menu is back.
+                            Step("back to the main menu", None, 150, expect=back_to_main, absent=["Sly 2"]),
+                            *pad_checks()]),
         Route("idle", [main, Step("idle on the main menu", None, 6300, allow_empty=True, changes=False),
                        Step("press after the attract", "cross", 300, allow_empty=True, changes=False),
                        Step("back to the main menu", "triangle", 200, allow_empty=True, changes=False)]),

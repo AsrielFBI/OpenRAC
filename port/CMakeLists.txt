@@ -1213,6 +1213,10 @@ openrac_add_c_test(rac3_crate_debris NO_STRICT_ALIASING
 openrac_add_c_test(rac3_returning_crates NO_STRICT_ALIASING
   SOURCES tests/rac3_returning_crates_test.c game/rac3-pal/host/returning_crates.c
   INCLUDES tests/rac3_host runtime/include game/common/include)
+# The hidden Sly 2 demo, which the port does not have: its screen says so and gives the menu back.
+openrac_add_c_test(rac3_sly_demo NO_STRICT_ALIASING
+  SOURCES tests/rac3_sly_demo_test.c game/rac3-pal/host/sly_demo.c
+  INCLUDES tests/rac3_host runtime/include game/common/include game/rac3-pal/host)
 # The strips that carry the Flux Rifle's scope on to a wide picture's sides.
 openrac_add_c_test(rac3_scope_sides
   SOURCES tests/rac3_scope_sides_test.c
