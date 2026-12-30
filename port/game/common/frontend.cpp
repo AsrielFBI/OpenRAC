@@ -636,9 +636,6 @@ void use_profile(const std::string& game_id) {
     scene::set_moby_anim_fields(g->render.profile->moby_anim_fields());
     scene::set_moby_layer_records(g->render.profile->moby_layer_records());
     scene::set_moby_built_joints(g->render.profile->moby_built_joints());
-    const auto [inner, span] = g->render.profile->stick_dead_zone();
-    const auto [camera_inner, camera_span] = g->render.profile->camera_stick_dead_zone();
-    g->input.set_stick_dead_zones({{inner, span}, {camera_inner, camera_span}});
 }
 
 // Names the program to the desktop and starts SDL's video, pads and sound. False, with `error`

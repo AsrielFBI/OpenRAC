@@ -730,6 +730,21 @@ const std::optional<std::string>& press_of(int port) {
     return port >= 0 && port < platform::kPadPorts ? scripts[static_cast<std::size_t>(port)] : none;
 }
 
+// Whether the player plays a level now: mode 0 in every game, menus, vendors and scenes have others.
+// A level without a mode word counts as play.
+bool in_play() {
+    const int level = openrac_game_loaded_level();
+
+    // The title and a front end that is a level of its own are menus.
+    if (!openrac_game_has_level(level) || g->render.profile->level_is_menus(level)) {
+        return false;
+    }
+
+    std::uint32_t mode = 0;
+
+    return openrac_game_mode == nullptr || openrac_game_mode(&mode) == 0 || mode == 0;
+}
+
 }  // namespace
 
 int player_input(int port, std::string& name) {
@@ -788,9 +803,24 @@ void drop_mod_motors(const void* owner) {
     }
 }
 
+void choose_stick_dead_zones() {
+    // Out of play the game reads the sticks as the console's: its menus step on any axis past the
+    // dead zone, so a push up made to keep its lean would step sideways too.
+    if (!in_play()) {
+        g->input.set_stick_dead_zones({});
+        return;
+    }
+
+    const auto [inner, span] = g->render.profile->stick_dead_zone();
+    const auto [camera_inner, camera_span] = g->render.profile->camera_stick_dead_zone();
+
+    g->input.set_stick_dead_zones({{inner, span}, {camera_inner, camera_span}});
+}
+
 void refresh_pads() {
     // Only with "responsive controls" on: the pads are read again right before the tick.
     if (g && g->window && settings::get().responsive_controls) {
+        choose_stick_dead_zones();
         g->input.refresh_pads();
         input_latency::sampled(g->input.pad(0).buttons);  // [debug tools] OPENRAC_INPUT_LATENCY
     }

@@ -167,6 +167,12 @@ out past that dead zone (`stick_pair_bytes`), so the game reads a diagonal in
 its own direction and as long as a straight push. Straight pushes and the
 corners give the same bytes as before.
 
+That is only while a level is played (`choose_stick_dead_zones`,
+`frontend/input.cpp`). A menu steps on every axis past the dead zone, so a
+push up that leans a few degrees would also step sideways: in the menus, the
+vendor and the quick select that stops the game, the sticks give the
+console's plain bytes, where a full push may lean about 20 degrees.
+
 A button pressed and let go between two of the game's reads of the pad (a
 quick tap while the frames are slow) still reads as held once
 (`platform/input.cpp`, `tapped`); one the game never asked about (a pause,

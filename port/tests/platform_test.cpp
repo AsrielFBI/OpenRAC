@@ -297,6 +297,12 @@ void sticks_past_the_dead_zone() {
     const auto [ox, oy] = game_read(0.495f, 0.495f, StickDeadZone{});
     const auto [nx, ny] = game_read(0.495f, 0.495f, rac1_dead_zone());
     CHECK(std::hypot(ox, oy) < 0.3f && std::hypot(nx, ny) > 0.5f);
+    // A full push up that leans 10 degrees: straight up through no dead zone, as the console's (what
+    // the menus are given), and with its lean through the game's (play).
+    const auto [mx, my] = game_read(0.17f, -0.98f, StickDeadZone{});
+    const auto [px, py] = game_read(0.17f, -0.98f, rac1_dead_zone());
+    CHECK(mx == 0.0f && my < -0.9f);
+    CHECK(px > 0.1f && py < -0.9f);
     // The same bytes as before along an axis, inside the dead zone, and in the corner; left and
     // up a step or two further out, as far as right and down are.
     CHECK(same_bytes(0.8f, 0.0f));

@@ -907,6 +907,10 @@ void draw_touch_pad(int window_width, int window_height);
 // (frontend/input.cpp).
 void apply_mouse_capture();
 
+// Gives the input the game's stick dead zones to push the sticks out past while a level is played,
+// and none in a menu (frontend/input.cpp). Before each read of the pads.
+void choose_stick_dead_zones();
+
 // Hands each waiting window event to the window's own keys, the debug overlay, the debug menu or
 // the game's input, then applies the mouse capture. False once the window was closed, and then the
 // capture is left as it is (frontend/frame.cpp).
