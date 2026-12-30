@@ -193,11 +193,19 @@ the player's team, position, health and equipment. The game recounts heroes and 
 late spawn. Messages that need the sender's hero can then leave the queue. The host sends the
 late console the running match on channel 5, including the start time, scores and node owners.
 
-The relay can replay the settings and player objects. There is no full replay of map objects.
-Missing events can leave node upgrades and timers, flag carriers or drops, vehicle occupants
-and damage, or pickup availability and respawn times out of date. Older builds have no spawn
-pass during play and can miss a late hero. A silent host cannot send current scores or settle
-the match until it returns or another host takes over.
+The relay can replay the settings and player objects. The match's other messages that arrive during
+the load wait in the client's queue (`mp_client_deliver`) and reach the map in its first frames, so
+a late player gets the captured nodes, the flags and the vehicles as the others have them. Two
+things would undo a part of that, so the map's events (channel 12) wait for both, at most 3 seconds
+(`events_wait` in `mp_net.c`):
+
+- The map's objects set themselves up in its first frame, and a node is nobody's then.
+- A player's spawn takes him out of any vehicle. The game applies a spawn only with his next
+  movement, so that goes past the waiting events.
+
+Events that never reached this console, as while its link was lost, are still missing. Older builds
+have no spawn pass during play and can miss a late hero. A silent host cannot send current scores or
+settle the match until it returns or another host takes over.
 
 `rac4_mp_net` exercises the wait, deferred messages, failed starts and joining again.
 `rac4_mp_match` checks the score columns. Both use in-memory rooms of 2, 10 and 24 players.

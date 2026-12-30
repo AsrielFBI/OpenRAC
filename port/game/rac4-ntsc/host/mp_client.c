@@ -1379,7 +1379,8 @@ static enum mp_takes takes(const struct mp_client* c, const struct mp_queued* q,
         return MP_TAKES_NEVER;
     }
 
-    if (waiting >> m->client & 1) {
+    /* His movement goes past an event that waits: the game spawns him only with it. */
+    if ((waiting >> m->client & 1) && q->channel != CHANNEL_PLAYER_STATE_STREAM) {
         return MP_TAKES_LATER;
     }
 

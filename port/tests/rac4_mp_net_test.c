@@ -948,6 +948,7 @@ static void test_guest(void) {
      * are beside the pools the map fills, not in the method table at 0x003D37A0. */
     GREF(gaddr, 0x00220D88u) = 0x00500000u;
     GREF(gaddr, 0x00500000u + 0x58u) = 0x00500100u;
+    GREF(uint32_t, 0x0022218Cu) += 2; /* the map's objects are set up */
     GREF(int32_t, 0x003D37A0u + 6 * 4) = 512;
     event_from(c, 100, 0xF600000Du);
     func_01E9E798();
@@ -1560,6 +1561,8 @@ enum {
     kRecordPresent = 0xA,
     kRecordSpawned = 0xE,
     kRecordHeader = 0x10,
+    kRecordNoted = 0x14,
+    kNotedSpawn = 2,
     kLoadedMs = 0x1C,
     kHeroLink = 0x2F28,
     kMatchStart = MATCH_STATE + 4,
@@ -2594,6 +2597,49 @@ static void test_live_packet(void) {
     end_wait();
 }
 
+/* Checks that a map which loaded late takes its events only when its objects are set up and the noted
+ * spawns are applied, all players' in their order, and that movement goes past them. */
+static void test_late_events(void) {
+    struct mp_client* c = begin_wait(MP_DISC_SLOTS, 1);
+    const int32_t first = c->room.member[2].session, second = c->room.member[3].session;
+    const gaddr record = load_player(2, kFirstMs);
+
+    for (int kind = 0; kind < 7; kind++) {
+        GREF(int32_t, 0x004B4998u + kind * 4) = 512;
+    }
+
+    GREF(gaddr, 0x00220D88u) = 0x00500000u;
+    GREF(gaddr, 0x00500000u + 0x58u) = 0x00500100u;
+    put_hero(record);
+    put_hero(load_player(3, kFirstMs));
+
+    /* The map has not set up its objects yet. The first player's movement comes after his event. */
+    event_from(c, first, 0xF600000Du);
+    event_from(c, second, 0xF600000Eu);
+    message_from(c, first, CHANNEL_PLAYER_STATE_STREAM, 0x20);
+    const int before = game.got;
+
+    mp_client_deliver(c);
+    CHECK(game.got == before + 1 && game.channel == CHANNEL_PLAYER_STATE_STREAM);
+
+    /* It has now, but the first hero's spawn is only noted. */
+    GREF(uint32_t, kFrames) += 2;
+    GREF(uint32_t, record + kRecordNoted) = kNotedSpawn;
+    mp_client_deliver(c);
+    CHECK(game.got == before + 1);
+
+    /* The spawn is applied: both events, the first player's first. */
+    GREF(uint32_t, record + kRecordNoted) = 0;
+    mp_client_deliver(c);
+    CHECK(game.got == before + 3 && game.channel == CHANNEL_GUBER_EVENT && game.client == 3);
+
+    /* From here on nothing waits. */
+    event_from(c, first, 0xF600000Du);
+    mp_client_deliver(c);
+    CHECK(game.got == before + 4 && game.client == 2);
+    end_wait();
+}
+
 static void test_last_scores(void) {
     kills_counted = scores_taken = 0;
     memset(G(REQUEST), 0, 0x10);
@@ -3048,6 +3094,7 @@ int main(void) {
     test_start_other_modes();
     test_load_report();
     test_live_packet();
+    test_late_events();
     free(openrac_guest_base);
     printf("rac4_mp_net: ok\n");
 

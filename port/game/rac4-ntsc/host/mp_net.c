@@ -84,6 +84,7 @@ gaddr mp_net_words(int32_t a, int32_t b, int32_t c) {
 #define MOBY_MOST 0x4000
 /* The size of each category's pool (L00_006AA5F8), by the multiplayer menu's address for it. */
 #define GUBER_COUNTS OPENRAC_LDATA(0, 0x004B4998u)
+#define HERO_LINK 0x2F28u
 #define EVENT_FREE 0x00220D88u
 #define EVENT_NEXT 0x58u
 #define KILLS_QUEUED 0x00220E4Cu
@@ -102,7 +103,7 @@ int mp_hero_live(int slot) {
         return 0;
     }
 
-    const gaddr link = GREF(gaddr, hero + 0x2F28);
+    const gaddr link = GREF(gaddr, hero + HERO_LINK);
 
     return link && GREF(int32_t, link + 4) != 0;
 }
@@ -149,6 +150,59 @@ static const struct mp_world* world_now(void* user) {
     return w;
 }
 
+/* ---- A map that loaded late ---- */
+
+/* It gets all that happened at once, in its first frame. Two things undo a part of that:
+ * - The map's objects set themselves up in their first frame. A node is nobody's then.
+ * - The game notes a spawn and applies it in the hero's next update that has his movement, where he
+ *   leaves any vehicle (seen in game code: L00_00703218, hero_net_apply_remote_state).
+ * So the map's events wait for both. */
+#define FRAMES OPENRAC_LDATA(0, 0x0022218Cu)
+#define NOTED 0x14u
+#define NOTED_SPAWN 2u
+#define SETUP_FRAMES 2
+#define SPAWN_MS 500     /* no longer than this: his movement can stay away */
+#define CATCH_UP_MS 3000 /* from the first message in the map */
+
+static struct {
+    int64_t since;              /* the map takes messages, 0 while it doesn't */
+    int64_t spawn[MP_ROOM_MAX]; /* by slot: his spawn is noted */
+    uint32_t frame;             /* the map's at `since` */
+} catching;
+
+/* Whether the player in this slot still has to spawn here. */
+static int spawn_waits(int slot, int64_t now) {
+    if (!mp_hero_live(slot)
+        || !(GREF(uint32_t, GREF(gaddr, mp_hero(slot) + HERO_LINK) + NOTED) & NOTED_SPAWN)) {
+        catching.spawn[slot] = 0;
+        return 0;
+    }
+
+    if (catching.spawn[slot] == 0) {
+        catching.spawn[slot] = now;
+    }
+
+    return now - catching.spawn[slot] < SPAWN_MS;
+}
+
+/* Whether the map's events wait. Those of all players wait together, as one can build on another's: a
+ * player gets into the vehicle that another left. */
+static int events_wait(void) {
+    const int64_t now = openrac_net_ms();
+
+    if (now - catching.since >= CATCH_UP_MS) {
+        return 0;
+    }
+
+    int waits = GREF(uint32_t, FRAMES) - catching.frame < SETUP_FRAMES;
+
+    for (int i = 0; i < mp_wide_slots(); i++) {
+        waits |= spawn_waits(i, now);
+    }
+
+    return waits;
+}
+
 /* A match's message is for a map that is loaded, whose sender has his hero. */
 static enum mp_takes takes(void* user, int client, int channel) {
     const uint8_t* slots = net.client->slot_client;
@@ -165,12 +219,18 @@ static enum mp_takes takes(void* user, int client, int channel) {
     }
 
     if (!in_match()) {
+        memset(&catching, 0, sizeof catching);
         return MP_TAKES_LATER;
+    }
+
+    if (catching.since == 0) {
+        catching.since = openrac_net_ms();
+        catching.frame = GREF(uint32_t, FRAMES);
     }
 
     for (int i = 0; i < mp_wide_slots(); i++) {
         if (slots[i] == client && mp_hero_live(i)) {
-            return MP_TAKES_NOW;
+            return channel == CHANNEL_GUBER_EVENT && events_wait() ? MP_TAKES_LATER : MP_TAKES_NOW;
         }
     }
 
