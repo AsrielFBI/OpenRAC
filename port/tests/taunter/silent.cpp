@@ -34,6 +34,15 @@ std::unique_ptr<Engine> silent_engine() {
     return make_engine(host);
 }
 
+// Checks that the frame limiter can absorb a tick's work in a silent copy too.
+void test_silent_tick_budget() {
+    const std::unique_ptr<Engine> silent = silent_engine();
+    const auto plays = std::make_unique<PlayingEngine>(test::disc_host());
+
+    CHECK(silent->stall_ns() > 0);
+    CHECK(silent->stall_ns() == plays->stall_ns());
+}
+
 // Checks that it loads and refuses the same banks as the engine that plays, under the same numbers, from memory and
 // from the disc.
 void the_same_banks(std::span<const std::uint8_t> bank) {
@@ -127,6 +136,7 @@ int main() {
         assets::encode_adpcm(test::sounds::sine(450.0, 44'100, 4'410, 0.4), false), 44'100
     );
 
+    test_silent_tick_budget();
     the_same_banks(bank);
     nothing_plays(bank, recording);
     its_save_state(bank);

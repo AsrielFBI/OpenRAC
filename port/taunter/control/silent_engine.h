@@ -10,6 +10,7 @@
 #include <span>
 
 #include "taunter/api/engine.h"
+#include "taunter/control/hold.h"
 
 namespace openrac::taunter {
 
@@ -66,9 +67,9 @@ public:
 
     void hold(bool /*held*/) override {}
 
-    void ticked() override {}
+    void ticked() override { m_hold.ticked(); }
 
-    std::int64_t stall_ns() override { return 0; }
+    std::int64_t stall_ns() override { return m_hold.stall_ns(); }
 
     std::int64_t take_held_ns() override { return 0; }
 
@@ -88,6 +89,8 @@ private:
     struct Answers;
 
     std::unique_ptr<Answers> m_answers;
+    // The frame limiter needs the same catch-up time even when there is no mix.
+    Hold m_hold;
 };
 
 }  // namespace openrac::taunter
