@@ -60,6 +60,11 @@ python3 tools/sources.py init
 Run `init` after every pull: a pull can move a pin or change a patch, and `init` brings every
 decomp folder back in line. `python3 tools/sources.py status` shows where each one is.
 
+Don't pull inside the decomp folders, as an editor's "pull all repositories" does: OpenRAC's tables
+fit the pinned commit only. A build puts the decomps it reads back at their pins, but leaves one
+with edits or unpublished commits as it is and says so. `tools/build_port.py --keep-decomps` leaves
+them all.
+
 ## Changing a decomp
 
 A match, a name, a build fix: anything that belongs to the decompilation itself goes to the

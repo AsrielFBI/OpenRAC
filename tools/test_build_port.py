@@ -37,6 +37,40 @@ def tearDownModule():
     _priority.stop()
 
 
+def setUpModule():
+    """No test's build may move this checkout's decomps."""
+    patcher = mock.patch.object(build_port, "align_decomps")
+    patcher.start()
+    unittest.addModuleCleanup(patcher.stop)
+
+
+class Decomps(unittest.TestCase):
+    def build(self, *more, **aligned):
+        run, err = mock.Mock(return_value=mock.Mock(returncode=1)), io.StringIO()
+        with mock.patch.object(build_port, "read_cache", return_value={}), \
+                mock.patch.object(build_port, "prepare", return_value=({}, Path("cmake"), None)), \
+                mock.patch.object(build_port, "align_decomps", **aligned) as align, \
+                mock.patch.object(build_port.proc, "run", run), \
+                contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+            self.assertEqual(build_port.main(["rac3-pal", *more]), 1)
+        return align, run, err.getvalue()
+
+    def test_a_build_first_puts_its_decomp_at_the_commit_it_needs(self):
+        align, run, _ = self.build()
+        align.assert_called_once_with([build_port.ROOT / "games/rac3/decomp"])
+        run.assert_called()
+
+    def test_a_decomp_that_cannot_be_put_there_stops_the_build(self):
+        _, run, said = self.build(side_effect=build_port.BuildError("no network"))
+        run.assert_not_called()
+        self.assertIn("no network", said)
+
+    def test_the_decomps_are_kept_when_asked(self):
+        align, run, _ = self.build("--keep-decomps")
+        align.assert_not_called()
+        run.assert_called()
+
+
 class Reading(unittest.TestCase):
     def test_build_jobs_leave_threads_free_unless_told(self):
         with mock.patch.dict(os.environ, {}, clear=False), mock.patch("os.cpu_count", return_value=8):

@@ -34,6 +34,7 @@ To change a patch: `edit`, then work with git in the submodule (commit, `git com
 to the decomp itself (a match, a name) goes to its own repository instead (docs/SOURCES.md).
 """
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -148,6 +149,19 @@ def do_unapply(tree: Tree) -> None:
     tree.write_state(None)
 
 
+def patches_digest(tree: Tree) -> str:
+    """The patches and files that apply puts into TREE, in one hash."""
+    h = hashlib.sha256()
+    for path in [*tree.patch_list(), *(tree.patches / "files" / rel for rel in tree.file_list())]:
+        h.update(path.relative_to(tree.patches).as_posix().encode() + b"\0" + path.read_bytes() + b"\0")
+    return h.hexdigest()
+
+
+def diff_digest(tree: Tree) -> str:
+    """What TREE's tracked files differ in from its commit, in one hash."""
+    return hashlib.sha256(proc.git(tree.dir, "diff", "--binary", "HEAD", binary=True)).hexdigest()
+
+
 def do_apply(tree: Tree) -> None:
     """Apply TREE's patches, then copy its files, on the commit checked out."""
     need(tree)
@@ -172,7 +186,8 @@ def do_apply(tree: Tree) -> None:
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(tree.patches / "files" / rel, dest)
         touched.append(rel)
-    tree.write_state({"files": sorted(set(touched))})
+    tree.write_state({"files": sorted(set(touched)), "digest": patches_digest(tree),
+                      "diff": diff_digest(tree)})
     print(f"{tree.key}: {len(tree.patch_list())} patches and {len(tree.file_list())} files applied")
 
 
@@ -335,6 +350,52 @@ def ahead_of_pin(tree: Tree) -> bool:
     return bool(pinned and tree.checked_out() and on_branch(tree) == tree.source.get("branch")
                 and not tree.patch_list() and not tree.file_list()
                 and tree.run("merge-base", "--is-ancestor", pinned, "HEAD").returncode == 0)
+
+
+def left_alone(tree: Tree) -> str | None:
+    """Why TREE, not at its pin, is someone's work that a build must not move; None when it only
+    holds published commits, as after a pull of every repository at once."""
+    if in_edit(tree):
+        return "its patches are being edited"
+    state = tree.state() or {}
+    changed = set(tree.git("diff", "--name-only", "HEAD").splitlines())
+    if changed - set(state.get("files") or ()) or (changed and state.get("diff", "") not in ("", diff_digest(tree))):
+        return "it has changes of its own"
+    # A shallow clone's oldest commit was fetched, though no branch there may hold it.
+    shallow = Path(tree.git("rev-parse", "--path-format=absolute", "--git-path", "shallow"))
+    fetched = shallow.read_text(encoding="utf-8").split() if shallow.exists() else []
+    if (tree.git("rev-parse", "HEAD") not in fetched
+            and not tree.git("branch", "-r", "--contains", "HEAD", check=False)):
+        return "it has commits that are not published"
+    return None
+
+
+def align(tree: Tree) -> str | None:
+    """Put TREE at its pin with its patches applied, for a build: what to tell the player, or None
+    when it was so already. The port's tables fit the pinned commit only, and a newer one stops the
+    translation or makes all of it again. Work in it is never touched (left_alone)."""
+    pinned = tree.pinned()
+    if not pinned:
+        return None  # not a git checkout (an installed launcher's copy)
+    if not tree.checked_out():
+        moved = f"checked out at {pinned[:10]}"
+    elif (head := tree.git("rev-parse", "HEAD")) != pinned:
+        if why := left_alone(tree):
+            return f"{tree.key} is at {head[:10]}, not at {pinned[:10]} which OpenRAC needs, but {why}: built as it is"
+        moved = f"put back at {pinned[:10]}, which OpenRAC needs (it was at {head[:10]})"
+        do_unapply(tree)
+    else:
+        if in_edit(tree) or not (tree.patch_list() or tree.file_list()):
+            return None
+        if (tree.state() or {}).get("digest") == patches_digest(tree):
+            return None
+        if left_alone(tree) == "it has changes of its own":
+            return f"{tree.key} has changes of its own: built as it is"
+        do_apply(tree)
+        return f"{tree.key}: OpenRAC's patches applied"
+    proc.git(ROOT, "-c", "core.autocrlf=false", "submodule", "update", "--init", "--depth", "1", "--", tree.rel)
+    do_apply(tree)
+    return f"{tree.key} {moved}"
 
 
 def do_status() -> None:

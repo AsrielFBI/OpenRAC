@@ -11,7 +11,10 @@ git clone https://git.openrac.dev/OpenRAC/OpenRAC.git && cd OpenRAC
 python3 tools/sources.py init      # each game's decomp at its pinned commit, with OpenRAC's patches
 ```
 
-Run `python3 tools/sources.py init` again after every pull. The decomps are git submodules under
+Run `python3 tools/sources.py init` again after every pull. A build (`tools/build_port.py`, the
+launcher's Build) also does it for the games it builds: it puts their decomps back at the pin and
+applies the patches, unless there is work of yours in them. `--keep-decomps` builds them as they
+are. The decomps are git submodules under
 `games/`; what they are, how to change one and how to move a pin: [SOURCES.md](SOURCES.md).
 
 Put images of your own discs in `baserom/` ([baserom/README.md](../baserom/README.md)

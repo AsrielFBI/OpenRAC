@@ -74,6 +74,7 @@ import time
 import urllib.request
 from pathlib import Path
 
+import sources
 from openrac_common import background, digest, paths, proc
 from build_port_tools import (
     BuildError, MissingTool, NO_CLANG, NO_NINJA, find_clang, find_cmake, find_program,
@@ -192,6 +193,23 @@ def default_source(game: str) -> Path:
     name = "hostgen.trial.json" if game in trials() else "hostgen.json"
     config = json.loads((PORT / "game" / game / name).read_text(encoding="utf-8"))
     return ROOT / config["source"]
+
+
+def align_decomps(folders: list[Path]) -> None:
+    """Puts each decomp of this checkout that is built from at the commit OpenRAC needs
+    (sources.align). Raises BuildError when it can't."""
+    if not (ROOT / ".git").exists():
+        return  # an installed launcher's copy: it comes with the right ones, and there may be no git
+    for tree in sources.trees(ROOT).values():
+        if not any(same_path(folder, tree.dir) for folder in folders):
+            continue
+        try:
+            told = sources.align(tree)
+        except (SystemExit, subprocess.CalledProcessError, OSError) as e:
+            why = (getattr(e, "stderr", None) or b"").decode(errors="replace").strip() or str(e)
+            raise BuildError(f"{tree.key} could not be put at the commit that OpenRAC needs: {why}") from e
+        if told:
+            say(told)
 
 
 def targets(names: list[str], more: list[str] | None = None) -> list[str]:
@@ -670,6 +688,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--clean", action="store_true",
                         help="delete what the build folder holds first and build everything again (its --source "
                              "and --disc kept, and the dependencies it downloaded)")
+    parser.add_argument("--keep-decomps", action="store_true",
+                        help="build each decompilation at the commit it is at, even if OpenRAC needs another one")
     parser.add_argument("--no-install-deps", action="store_true",
                         help="report missing Windows build tools without installing them through WinGet")
     args = parser.parse_args(argv)
@@ -710,10 +730,18 @@ def main(argv: list[str] | None = None) -> int:
         print(f"error: {e}", file=sys.stderr, flush=True)
         return 1
 
+    decompilations = []
     for name in names:
         decompilation = (source if name == names[0] and source
                          else cache.get(source_variable(name)) or kept.get(source_variable(name)) or default_source(name))
         say(f"{name}: from {decompilation}")
+        decompilations.append(Path(decompilation))
+    if not args.keep_decomps:
+        try:
+            align_decomps(decompilations)
+        except BuildError as e:
+            print(f"error: {e}", file=sys.stderr, flush=True)
+            return 1
     python = plain_path(sys.executable).as_posix()
     more = list(args.target)
     defines: dict[str, str] = {}
