@@ -1,7 +1,7 @@
 {
  "about": "Names and the addresses the decompilation's own build derived for them from the retail bytes. Written by port/trespasser/translator/catalogue/derived.py; do not edit.",
  "source": {
-  "commit": "8f68ea99e011015d9c5cb0a9850c29e322ea911b",
+  "commit": "b20a88c5cd551ed96494f5d2345ac1f6e5a24875",
   "program": "boot",
   "table": "build/boot/placed.json"
  },

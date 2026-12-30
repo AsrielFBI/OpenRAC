@@ -370,7 +370,7 @@ index 256737898..b3f161792 100644
          load_disc_table_entry_for_draw_pal(g_ship_parts_shown[0] & 3);
      RunLevelTransition_pal();
 diff --git a/src/pal/game/ui/menus/shop_run_menu_input.c b/src/pal/game/ui/menus/shop_run_menu_input.c
-index 5f3e355fb..f9263afc8 100644
+index c76c239da..580801c3d 100644
 --- a/src/pal/game/ui/menus/shop_run_menu_input.c
 +++ b/src/pal/game/ui/menus/shop_run_menu_input.c
 @@ -1,4 +1,11 @@
@@ -528,7 +528,7 @@ index ccd545cf2..11e565f3e 100644
          load_disc_table_entry_for_draw(g_ship_parts_shown[0] & 3);
      RunLevelTransition_us2();
 diff --git a/src/us2/game/ui/menus/shop_run_menu_input.c b/src/us2/game/ui/menus/shop_run_menu_input.c
-index 97a652a66..9516a8ea2 100644
+index 3d8701faf..44b823560 100644
 --- a/src/us2/game/ui/menus/shop_run_menu_input.c
 +++ b/src/us2/game/ui/menus/shop_run_menu_input.c
 @@ -1,4 +1,11 @@
@@ -590,7 +590,7 @@ index ff3eef90f..d011e5c78 100644
                      --state->selected;
                      moved = 1;
 diff --git a/src/us2/levels/shared/gameplay/level/run_level_loop.c b/src/us2/levels/shared/gameplay/level/run_level_loop.c
-index 0e45be1e5..a77fdabaf 100644
+index 48e5603d6..adf810032 100644
 --- a/src/us2/levels/shared/gameplay/level/run_level_loop.c
 +++ b/src/us2/levels/shared/gameplay/level/run_level_loop.c
 @@ -1,4 +1,11 @@

@@ -6,11 +6,11 @@
   "function: changed": 109,
   "function: found": 28,
   "function: near": 159,
-  "function: same": 810,
+  "function: same": 817,
   "global: aligned": 6,
   "global: between": 6,
   "global: exact": 162,
-  "global: the release's build": 115
+  "global: the release's build": 117
  },
  "functions": {
   "func_001158F8": [

@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "source_commit": "8f68ea99e011015d9c5cb0a9850c29e322ea911b",
+  "source_commit": "b20a88c5cd551ed96494f5d2345ac1f6e5a24875",
   "points": {
     "RESET_MOBY_FUNCS": {
       "ntsc": {
@@ -435,8 +435,8 @@
       "pal": {
         "symbol": "func_L18_003FD180",
         "source": "src/pal/levels/18_damosel/L18_003FD180-sw-g8.c",
-        "definition": "group_encounter_controller_update_l18_pal",
-        "definition_sha256": "698fad47f73b7eaab498890604924f16645222d67b43e4d90e6ec0ba84ddbef4"
+        "definition": "UpdateDamoselGroupTriggerController_pal",
+        "definition_sha256": "fa5b7b9775e9cfb8096d273a9ff7fe42a2583d3504f93d751396f5c8edf664d4"
       },
       "ntsc2": {
         "symbol": "func_L18_003FA510",

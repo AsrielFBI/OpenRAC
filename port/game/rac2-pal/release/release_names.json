@@ -1,7 +1,7 @@
 {
  "about": "The release view of the decompilation: each v1.01 address name and the release's name for it, and the values the release's build derived, in those names. Written by port/trespasser/translator/catalogue/release.py build; do not edit.",
  "source": {
-  "commit": "8f68ea99e011015d9c5cb0a9850c29e322ea911b",
+  "commit": "b20a88c5cd551ed96494f5d2345ac1f6e5a24875",
   "version": "pal",
   "table": "build/pal/*/placed.json"
  },
@@ -29616,16 +29616,16 @@
   "src/jp/levels/shared/hero/hero_try_grab_object.c": {
    "fade_reduce_value": "func_L00_00381328"
   },
-  "src/jp/levels/shared/hero/movement/hero_action_state_update.c": {
+  "src/jp/levels/shared/hero/movement/hero_decide_state.c": {
    "hero_record_death": "func_L00_002B3000"
   },
-  "src/jp/levels/shared/hero/movement/hero_decide_state.c": {
+  "src/jp/levels/shared/hero/movement/hero_decide_state_2.c": {
    "hero_record_death": "func_L00_002B3000"
   },
   "src/jp/levels/shared/hero/movement/hero_start_turn_sway_anim.c": {
    "fade_reduce_value": "func_L00_00381328"
   },
-  "src/jp/levels/shared/hero/movement/hero_update_move_decider.c": {
+  "src/jp/levels/shared/hero/movement/hero_update_actions.c": {
    "hero_record_death": "func_L00_002B3000"
   },
   "src/jp/levels/shared/moby/target_follower_update_l00.c": {
@@ -30045,16 +30045,16 @@
   "src/kr/levels/shared/hero/hero_try_grab_object.c": {
    "fade_reduce_value": "func_L00_00381328"
   },
-  "src/kr/levels/shared/hero/movement/hero_action_state_update.c": {
+  "src/kr/levels/shared/hero/movement/hero_decide_state.c": {
    "hero_record_death": "func_L00_002B3000"
   },
-  "src/kr/levels/shared/hero/movement/hero_decide_state.c": {
+  "src/kr/levels/shared/hero/movement/hero_decide_state_2.c": {
    "hero_record_death": "func_L00_002B3000"
   },
   "src/kr/levels/shared/hero/movement/hero_start_turn_sway_anim.c": {
    "fade_reduce_value": "func_L00_00381328"
   },
-  "src/kr/levels/shared/hero/movement/hero_update_move_decider.c": {
+  "src/kr/levels/shared/hero/movement/hero_update_actions.c": {
    "hero_record_death": "func_L00_002B3000"
   },
   "src/kr/levels/shared/moby/target_follower_update.c": {
@@ -194545,7 +194545,7 @@
    "src/jp/game/render/cheats_page_draw.c"
   ],
   "func_JP_002D4258": [
-   "src/jp/game/ui/menus/menu_draw_five_row_progress.c"
+   "src/jp/game/ui/menus/skill_points_page_draw.c"
   ],
   "func_JP_002D46A8": [
    "src/jp/game/ui/menus/movies_page_update.c"
@@ -194674,7 +194674,7 @@
    "src/jp/game/ui/menus/ship_page_draw.c"
   ],
   "func_JP_002D8A90": [
-   "src/jp/game/render/model_preview_menu_init.c"
+   "src/jp/game/render/ship_page_enter.c"
   ],
   "func_JP_002D8F98": [
    "src/jp/game/ui/menus/moves_page_draw.c"
@@ -195418,7 +195418,7 @@
    "src/jp/game/ui/menus/small_list_menu_init.c"
   ],
   "func_JP_00346390": [
-   "src/jp/game/ui/menus/list_menu_selected_row_address.c"
+   "src/jp/game/ui/menus/small_list_menu_get_selected_record.c"
   ],
   "func_JP_003463E8": [
    "src/jp/game/ui/menus/small_list_menu_set_rows.c"
@@ -195709,22 +195709,22 @@
    "src/jp/levels/shared/hero/hero_play_voice_line_for_progress.c"
   ],
   "func_JP_L00_002B6298": [
-   "src/jp/levels/shared/hero/hero_update_zapper.c"
+   "src/jp/levels/shared/hero/hero_update_lock_on_weapon_fire.c"
   ],
   "func_JP_L00_002B6C60": [
    "src/jp/levels/shared/hero/hero_try_grab_object.c"
   ],
   "func_JP_L00_002BE770": [
-   "src/jp/levels/shared/hero/movement/hero_update_move_physics.c"
+   "src/jp/levels/shared/hero/movement/hero_update_state_machine_2.c"
   ],
   "func_JP_L00_002C83F0": [
    "src/jp/levels/shared/hero/movement/hero_set_move_state.c"
   ],
   "func_JP_L00_002CD560": [
-   "src/jp/levels/shared/hero/hero_select_context_action.c"
+   "src/jp/levels/shared/hero/ProcessHeroEquippedItemInput.c"
   ],
   "func_JP_L00_002CF4E0": [
-   "src/jp/levels/shared/hero/movement/hero_update_move_decider.c"
+   "src/jp/levels/shared/hero/movement/hero_decide_state_2.c"
   ],
   "func_JP_L00_002DA0E8": [
    "src/jp/levels/shared/hero/update_hero_held_object.c"
@@ -196111,7 +196111,7 @@
    "src/jp/levels/shared/gameplay/level/level_copy_data_blocks_to_objects.c"
   ],
   "func_JP_L00_00379428": [
-   "src/jp/levels/shared/ui/menus/shop_update_purchase_menu_and_preview.c"
+   "src/jp/levels/shared/ui/menus/UpdatePurchaseMenuAndPreview.c"
   ],
   "func_JP_L00_0037A2A8": [
    "src/jp/levels/shared/ui/menus/shop_draw_vendor_item_select_list_l00.c"
@@ -197344,7 +197344,7 @@
    "src/jp/levels/shared/hero/movement/hero_set_move_state_3.c"
   ],
   "func_JP_L22_002D4DD8": [
-   "src/jp/levels/shared/hero/movement/hero_action_state_update.c"
+   "src/jp/levels/shared/hero/movement/hero_update_actions.c"
   ],
   "func_JP_L22_0038A898": [
    "src/jp/levels/22_dobbo_orbit/moby_wait_no_active_trigger_event.c"
@@ -197461,7 +197461,7 @@
    "src/jp/levels/30_insomniac_museum/update_museum_explosion_tester.c"
   ],
   "func_JP_L30_0041B558": [
-   "src/jp/levels/30_insomniac_museum/museum_exhibit_display_update.c"
+   "src/jp/levels/30_insomniac_museum/museum_exhibit_update.c"
   ],
   "func_JP_L30_0041C280": [
    "src/jp/levels/30_insomniac_museum/update_museum_particle_tester.c"
@@ -198046,7 +198046,7 @@
    "src/kr/game/render/cheats_page_draw.c"
   ],
   "func_KR_002D4F18": [
-   "src/kr/game/ui/menus/menu_draw_five_row_progress.c"
+   "src/kr/game/ui/menus/skill_points_page_draw.c"
   ],
   "func_KR_002D5368": [
    "src/kr/game/ui/menus/movies_page_update.c"
@@ -198175,7 +198175,7 @@
    "src/kr/game/ui/menus/ship_page_draw.c"
   ],
   "func_KR_002D9750": [
-   "src/kr/game/render/model_preview_menu_init.c"
+   "src/kr/game/render/ship_page_enter.c"
   ],
   "func_KR_002D9C58": [
    "src/kr/game/ui/menus/moves_page_draw.c"
@@ -198922,7 +198922,7 @@
    "src/kr/game/ui/menus/small_list_menu_init.c"
   ],
   "func_KR_00346EF8": [
-   "src/kr/game/ui/menus/list_menu_selected_row_address.c"
+   "src/kr/game/ui/menus/small_list_menu_get_selected_record.c"
   ],
   "func_KR_00346F50": [
    "src/kr/game/ui/menus/small_list_menu_set_rows.c"
@@ -199213,28 +199213,28 @@
    "src/kr/levels/shared/hero/update_hero_held_items_and_orientation.c"
   ],
   "func_KR_L00_002B5430": [
-   "src/kr/levels/shared/hero/hero_update_item_slot.c"
+   "src/kr/levels/shared/hero/ApplyHeroEquipmentRequest.c"
   ],
   "func_KR_L00_002B6338": [
    "src/kr/levels/shared/hero/hero_play_voice_line_for_progress.c"
   ],
   "func_KR_L00_002B6470": [
-   "src/kr/levels/shared/hero/hero_update_zapper.c"
+   "src/kr/levels/shared/hero/hero_update_lock_on_weapon_fire.c"
   ],
   "func_KR_L00_002B6E38": [
    "src/kr/levels/shared/hero/hero_try_grab_object.c"
   ],
   "func_KR_L00_002BE948": [
-   "src/kr/levels/shared/hero/movement/hero_update_move_physics.c"
+   "src/kr/levels/shared/hero/movement/hero_update_state_machine_2.c"
   ],
   "func_KR_L00_002C85C8": [
    "src/kr/levels/shared/hero/movement/hero_set_move_state.c"
   ],
   "func_KR_L00_002CD738": [
-   "src/kr/levels/shared/hero/hero_select_context_action.c"
+   "src/kr/levels/shared/hero/ProcessHeroEquippedItemInput.c"
   ],
   "func_KR_L00_002CF6B8": [
-   "src/kr/levels/shared/hero/movement/hero_update_move_decider.c"
+   "src/kr/levels/shared/hero/movement/hero_decide_state_2.c"
   ],
   "func_KR_L00_002DA2C0": [
    "src/kr/levels/shared/hero/update_hero_held_object.c"
@@ -199618,7 +199618,7 @@
    "src/kr/levels/shared/gameplay/level/level_copy_data_blocks_to_objects.c"
   ],
   "func_KR_L00_0037A378": [
-   "src/kr/levels/shared/ui/menus/shop_update_purchase_menu_and_preview.c"
+   "src/kr/levels/shared/ui/menus/UpdatePurchaseMenuAndPreview.c"
   ],
   "func_KR_L00_0037AF58": [
    "src/kr/levels/shared/text/text_draw_scrolling_help.c"
@@ -199639,7 +199639,7 @@
    "src/kr/levels/shared/ui/menus/shop_draw_purchase_action_prompts.c"
   ],
   "func_KR_L00_0037DA88": [
-   "src/kr/levels/shared/ui/menus/shop_draw_item_purchase_button_labels.c"
+   "src/kr/levels/shared/ui/menus/DrawItemPurchaseButtonLabels.c"
   ],
   "func_KR_L00_0037DC60": [
    "src/kr/levels/shared/ui/menus/shop_draw_buy_back_labels.c"
@@ -199654,7 +199654,7 @@
    "src/kr/levels/shared/ui/display/shop_draw_selected_item_info_panel.c"
   ],
   "func_KR_L00_0037E740": [
-   "src/kr/levels/shared/ui/menus/shop_draw_selected_item_limit_status.c"
+   "src/kr/levels/shared/ui/menus/DrawSelectedItemLimitStatus.c"
   ],
   "func_KR_L00_0037E7F0": [
    "src/kr/levels/shared/ui/display/shop_draw_item_limit_text_box.c"
@@ -200881,7 +200881,7 @@
    "src/kr/levels/shared/hero/movement/hero_set_move_state_3.c"
   ],
   "func_KR_L22_002D4FB0": [
-   "src/kr/levels/shared/hero/movement/hero_action_state_update.c"
+   "src/kr/levels/shared/hero/movement/hero_update_actions.c"
   ],
   "func_KR_L22_0038B558": [
    "src/kr/levels/22_dobbo_orbit/moby_wait_no_active_trigger_event.c"
@@ -200977,7 +200977,7 @@
    "src/kr/levels/30_insomniac_museum/update_museum_explosion_tester.c"
   ],
   "func_KR_L30_0041C018": [
-   "src/kr/levels/30_insomniac_museum/museum_exhibit_display_update.c"
+   "src/kr/levels/30_insomniac_museum/museum_exhibit_update.c"
   ],
   "func_KR_L30_0041CD40": [
    "src/kr/levels/30_insomniac_museum/update_museum_particle_tester.c"

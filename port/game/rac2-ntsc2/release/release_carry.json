@@ -5,12 +5,12 @@
   "function: called": 31,
   "function: changed": 104,
   "function: found": 28,
-  "function: near": 76,
+  "function: near": 82,
   "function: not found": 3,
-  "function: same": 887,
+  "function: same": 890,
   "global: aligned": 6,
   "global: between": 8,
-  "global: exact": 120,
+  "global: exact": 122,
   "global: the release's build": 156
  },
  "functions": {
@@ -414,6 +414,11 @@
    "changed",
    "libraries.tsv Arena_MaktarWin"
   ],
+  "func_L02_004002E0": [
+   "func_L02_00401A20",
+   "near",
+   "host C"
+  ],
   "func_L03_002AD540": [
    "func_L03_002AD640",
    "near",
@@ -513,6 +518,11 @@
    "func_L11_00444008",
    "changed",
    "libraries.tsv Arena_JobaWin"
+  ],
+  "func_L11_00445B30": [
+   "func_L11_00447550",
+   "near",
+   "host C"
   ],
   "func_L11_004618C0": [
    "func_L11_00463368",
