@@ -112,6 +112,126 @@
       "refs": ["port/game/rac3-pal/host/mp_fixes.c", "port/game/rac3-pal/host/mp_standins.c"]
     },
     {
+      "id": "mp-dead-shooting",
+      "kind": "always",
+      "group": "gameplay",
+      "name": "Shooting while dead",
+      "discs": ["pal", "ntsc"],
+      "original": "In multiplayer a player with no health left can still fire: the weapon's update does not look at the health.",
+      "port": "A dead player's fire button does nothing.",
+      "refs": ["port/game/rac3-pal/host/mp_fixes.c"]
+    },
+    {
+      "id": "mp-dead-jumping",
+      "kind": "always",
+      "group": "gameplay",
+      "name": "Jumping while dead",
+      "discs": ["pal", "ntsc"],
+      "original": "In multiplayer a player whose health runs out while walking or attacking can still jump: only some of the hero's states look at the health before the jump.",
+      "port": "A dead player cannot jump or crouch.",
+      "refs": ["port/game/rac3-pal/host/mp_fixes.c"]
+    },
+    {
+      "id": "mp-kill-credit",
+      "kind": "always",
+      "group": "gameplay",
+      "name": "Kill credit",
+      "discs": ["pal", "ntsc"],
+      "original": "A hit on a multiplayer player who has no health left, but has not fallen yet, replaces the attacker the kill is counted for.",
+      "port": "The kill stays with the player whose hit took the last health.",
+      "refs": ["port/game/rac3-pal/host/mp_fixes.c"]
+    },
+    {
+      "id": "mp-flux-light",
+      "kind": "always",
+      "group": "gameplay",
+      "name": "Flux Rifle's light",
+      "discs": ["pal", "ntsc"],
+      "original": "In multiplayer the Flux Rifle's red muzzle light lasts 25 ticks. A shot within that time forgets the light still lit, which then never goes out.",
+      "port": "The light still lit is put out before the next shot makes its own.",
+      "refs": ["port/game/rac3-pal/host/mp_fixes.c"]
+    },
+    {
+      "id": "mp-mine-landing",
+      "kind": "always",
+      "group": "gameplay",
+      "name": "Mines",
+      "discs": ["pal", "ntsc"],
+      "original": "Each console flies its own copy of a thrown mine. One that lies more than about 3.9 units from where the thrower's landed blows up, and an event for a mine not thrown there yet is lost, so mines explode early or lie elsewhere for other players.",
+      "port": "Every copy goes to where the thrower's mine landed. An event that comes before its mine is kept for it.",
+      "refs": ["port/game/rac3-pal/host/mp_fixes.c"]
+    },
+    {
+      "id": "mp-morph-sound",
+      "kind": "always",
+      "group": "gameplay",
+      "name": "Morph-o-Ray's sound",
+      "discs": ["pal", "ntsc"],
+      "original": "The sound of a finished morph starts again on every tick while the ray still holds a player.",
+      "port": "The sound plays once a target.",
+      "refs": ["port/game/rac3-pal/host/mp_fixes.c"]
+    },
+    {
+      "id": "mp-shot-queue",
+      "kind": "always",
+      "group": "gameplay",
+      "name": "Lost shots online",
+      "discs": ["pal", "ntsc"],
+      "original": "A multiplayer weapon event put between others in a player's queue cuts off those after it. They are never played and keep their places, ten in all.",
+      "port": "The event is put in without losing the ones after it.",
+      "refs": ["port/game/rac3-pal/host/mp_fixes.c"]
+    },
+    {
+      "id": "mp-weapon-change",
+      "kind": "always",
+      "group": "gameplay",
+      "name": "Changing weapon early",
+      "discs": ["pal", "ntsc"],
+      "original": "In multiplayer, changing weapon after a shot on the run with a weapon such as the mine glove can leave the hero firing with nothing in hand. The game then reads in front of its weapon table for his animation.",
+      "port": "The shot ends when its weapon leaves the hand.",
+      "refs": ["port/game/rac3-pal/host/mp_fixes.c"]
+    },
+    {
+      "id": "mp-droid-owner",
+      "kind": "always",
+      "group": "gameplay",
+      "name": "Shock Droid's owner",
+      "discs": ["pal", "ntsc"],
+      "original": "When a Shock Droid attacks a player, that player's console takes charge of it. The code that tells the other consoles never runs, because it tests for 8 after a loop that ends at 4, so two consoles can both steer the droid.",
+      "port": "Every console gives the droid to the attacked player's console.",
+      "refs": ["port/game/rac3-pal/host/mp_fixes.c"]
+    },
+    {
+      "id": "mp-unit-freeze",
+      "kind": "always",
+      "group": "gameplay",
+      "name": "Unknown online units",
+      "discs": ["pal", "ntsc"],
+      "original": "A network message that creates a unit whose class the map does not have yet is tried again without end, and the game freezes.",
+      "port": "The message waits for a later tick while the others go on, and is dropped in the end if the class never comes.",
+      "refs": ["port/game/rac3-pal/host/mp_fixes.c"]
+    },
+    {
+      "id": "mp-metropolis-base",
+      "kind": "always",
+      "group": "gameplay",
+      "name": "Jumping in a base",
+      "discs": ["pal", "ntsc"],
+      "original": "On Metropolis the bases lie below the height at which a player dies. After a respawn in a base the game does not know that the player is in one, and a jump there kills.",
+      "port": "A player below that height with ground in reach counts as in a base. A fall off the map still kills.",
+      "refs": ["port/game/rac3-pal/host/mp_fixes.c"]
+    },
+    {
+      "id": "mp-camera-start",
+      "kind": "always",
+      "group": "gameplay",
+      "name": "Camera's first frame",
+      "discs": ["pal", "ntsc"],
+      "original": "When a multiplayer match starts, the camera follows the player's feet, because its own direction is not set yet. In Aquatos Sewers the feet can be under a puddle, and the picture then stays blue.",
+      "port": "The camera starts at the head.",
+      "refs": ["port/game/rac3-pal/host/mp_fixes.c"]
+    },
+    {
       "id": "centred-bars",
       "kind": "always",
       "group": "hud",
