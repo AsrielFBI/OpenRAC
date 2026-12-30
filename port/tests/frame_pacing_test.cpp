@@ -115,6 +115,31 @@ void test_next_due() {
     );
 }
 
+// Frames that are drawn before they are due, as a menu draws every tick under a cap below the tick
+// rate, do not push the schedule ahead: however long the menu was open, play is held back for a
+// frame or two. 59: a 60 Hz cap on a display that says 59.
+void test_early_frames_do_not_hold_the_next_ones() {
+    using namespace std::chrono;
+    const auto tick = microseconds(16683);
+
+    for (const double cap : {30.0, 59.0}) {
+        const auto step = duration_cast<steady_clock::duration>(duration<double>(1.0 / cap));
+
+        // A second in a menu and ten minutes: the wait after it does not grow with the time inside.
+        for (const int ticks : {60, 36000}) {
+            auto now = steady_clock::time_point{} + seconds(1);
+            steady_clock::time_point due{};
+
+            for (int i = 0; i < ticks; ++i) {
+                due = next_due(due, now, now + milliseconds(2), step);
+                now += tick;
+            }
+
+            CHECK(due <= now + 2 * step);
+        }
+    }
+}
+
 }  // namespace
 
 // One frame a tick with vsync on or adaptive asks for mailbox (tear-free, non-blocking);
@@ -143,6 +168,7 @@ int main() {
     test_frames_between_ticks();
     test_quick_presents_reach_the_cap();
     test_next_due();
+    test_early_frames_do_not_hold_the_next_ones();
     test_swap_interval();
 
     return openrac::test::result();

@@ -65,8 +65,11 @@ inline std::chrono::steady_clock::time_point next_due(
     std::chrono::steady_clock::duration step
 ) {
     // The first frame, or one more than two steps late, restarts the schedule from this frame's
-    // start instead of rushing frames to catch up.
+    // start instead of rushing frames to catch up. So does one more than a step early: a menu's
+    // ticks are all drawn, due or not, and under a cap below the tick rate each would push the
+    // schedule further ahead, holding play's frames back for as long as the menu was open.
     return previous.time_since_epoch().count() == 0 || finished > previous + 2 * step
+                   || started + step < previous
                ? started + step
                : previous + step;
 }
