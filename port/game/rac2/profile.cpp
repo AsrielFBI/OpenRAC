@@ -953,6 +953,10 @@ public:
         return owner;
     }
 
+    // RenderFrame sends TEST_1 0x5380B (vu1_gs_regs_alt) before PartProc, whose passes sort by the
+    // depth's quarter unit (z in 1/4096 units >> 10), each step a list that new slots join in front.
+    [[nodiscard]] bool particles_write_depth() const override { return true; }
+
     // A particle made for a moby names it at +0x24 (the owner, as a moby's own sparks and fades set
     // it: func_L00_003C3D90's), an attached halo (type 89, func_002C6B80) at +0x20.
     [[nodiscard]] std::array<std::uint32_t, 2> particle_owners(

@@ -349,6 +349,8 @@ openrac_add_test(sleeping_mobys INCLUDES .)
 # A mod's energy material on the effects a moby makes: their colour, brightness and size
 # (game/common/frontend/energy_effects.h).
 openrac_add_test(energy_effects INCLUDES . "${PROJECT_SOURCE_DIR}/../sdk/include")
+# Which particles hide those drawn after them, and their order (game/common/frontend/particle_depth.h).
+openrac_add_test(particle_depth INCLUDES .)
 # Where a menu's mobys drawn with a camera of their own go, alone and over a level's world drawn
 # under it (game/common/frontend/menu_layers.h).
 openrac_add_test(menu_layers INCLUDES .)

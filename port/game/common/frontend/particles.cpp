@@ -23,6 +23,7 @@
 #include "game/common/frontend/effects_dump.h"
 #include "game/common/frontend/energy_effects.h"
 #include "game/common/frontend/geometry.h"
+#include "game/common/frontend/particle_depth.h"
 #include "game/common/frontend/state.h"
 #include "game/common/frontend/ui_images.h"
 #include "game/common/mods.h"
@@ -385,6 +386,7 @@ std::span<const std::uint8_t> texture_bytes(
 // A particle texture made for the pool (make_particle_texture).
 struct MadeParticle {
     renderer::TextureHandle handle = 0;  // Its texture.
+    std::uint8_t highest_alpha = 0;      // The highest alpha of its texels (0x80 = opaque).
     bool waiting = false;                // A pack's picture of it is still being read.
 };
 
@@ -425,7 +427,7 @@ MadeParticle make_particle_texture(
     // After set_replacement, which sets the pack's blocks and would clear these.
     g->render.renderer->textures().set_drawn(h, drawn);
 
-    return {h, waiting};
+    return {h, particle_depth::highest_alpha(indices, palette), waiting};
 }
 
 // A particle texture's pool key: its PSMT8 pixels, 1 << log2_side a side and its 16 x 16 CSM1 palette (both in game
@@ -454,6 +456,7 @@ std::uint32_t particle_texture(
     if (g->particle_textures_for
         != g->render.renderer.get()) {  // a new renderer (a level loaded): a new pool
         g->particle_textures.clear();
+        g->particle_alphas.clear();
         g->particle_waits = {};
         g->particle_keys = 0;
         g->particle_textures_for = g->render.renderer.get();
@@ -481,6 +484,7 @@ std::uint32_t particle_texture(
 
     g->render.renderer->textures().place(key, made.handle);
     g->particle_textures.emplace(id, key);
+    g->particle_alphas.emplace(key, made.highest_alpha);
 
     // A picture still being read: the original is drawn, and the texture is made again later.
     if (made.waiting) {
@@ -1092,6 +1096,12 @@ public:
             // A line with no width adds nothing.
             if (auto item = line_particle(p, state, m_coverage)) {
                 item->quad.view = p.view;
+
+                // Untextured: the vertices' alpha is the pixels'.
+                if (item->quad.rgba[0] >> 24 >= particle_depth::kOpaque) {
+                    write_depth(item->quad);
+                }
+
                 m_items.push_back(*item);
             }
 
@@ -1126,6 +1136,14 @@ public:
         q.owners = g->render.profile->particle_owners(p.record);
         q.rigid = kind != 3;
 
+        const auto alpha = g->particle_alphas.find(q.key);
+
+        // Every corner has colour 1's alpha.
+        if (alpha != g->particle_alphas.end()
+            && particle_depth::writes(q.rgba[0] >> 24, alpha->second)) {
+            write_depth(q);
+        }
+
         // Made by a moby a mod draws as energy: in its colour, a sprite or flat quad larger.
         if (const auto look = m_looks.of(p)) {
             energy::apply(q, *look, kind != 3);
@@ -1138,12 +1156,17 @@ public:
     void finish() {
         stats::gauge("particle texture resolves", double(m_texture_resolves));
         stats::gauge("particle texture reuse", m_reuse_textures ? 1 : 0);
+
         // Back to front, as the game draws them.
-        std::stable_sort(
-            m_items.begin(), m_items.end(), [](const ParticleItem& a, const ParticleItem& b) {
-                return a.depth > b.depth;
-            }
-        );
+        if (m_depth_writes) {
+            // In its steps of depth, the last slot first: the order says which one hides the other.
+            std::ranges::reverse(m_items);
+            std::ranges::stable_sort(m_items, std::ranges::greater{}, [](const ParticleItem& item) {
+                return particle_depth::step(static_cast<int>(item.depth * 4096.0f));
+            });
+        } else {
+            std::ranges::stable_sort(m_items, std::ranges::greater{}, &ParticleItem::depth);
+        }
 
         // The sorted quads join the frame's effects.
         for (const ParticleItem& it : m_items) {
@@ -1152,6 +1175,15 @@ public:
     }
 
 private:
+    // Lets `q` write its depth where it is opaque, in a game whose particles do.
+    void write_depth(renderer::EffectQuad& q) const {
+        // The others are only tested against the world.
+        if (m_depth_writes) {
+            particle_depth::set_test(q.state);
+            q.in_turn = true;
+        }
+    }
+
     // Sets `q`'s texture to particle `p`'s. False when the texture is not in memory (key 0).
     bool texture(renderer::EffectQuad& q, const State::Particle& p) {
         // Makes or finds the texture of texels `pixels` and CLUT `palette`, counting each call.
@@ -1173,6 +1205,8 @@ private:
     std::span<const std::uint8_t> m_ram;  // The game's memory; the caller's, for the frame.
     const host::GameState& m_tick;        // The tick's state; the caller's, for the frame.
     bool m_reuse_textures = false;        // True when textures resolve through m_texture_cache.
+    // True when bright particles hide those drawn after them (GameProfile::particles_write_depth).
+    const bool m_depth_writes = g->render.profile->particles_write_depth();
     // RAM cannot change during extraction. Resolve each visible address pair once,
     // retaining the content cache in particle_texture across passes/animation.
     game::ParticleTextureCache m_texture_cache;

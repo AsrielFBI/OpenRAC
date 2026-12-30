@@ -745,6 +745,11 @@ public:
     // (relocated when read); 0 for a game without them.
     [[nodiscard]] virtual std::uint32_t particle_updates() const { return 0; }
 
+    // Whether the game draws its particles with the alpha test that lets a pixel of alpha 0x80 or
+    // more write its depth (TEST_1 0x5380B), in steps of a quarter unit of depth, the higher slot
+    // first in a step: a bright particle hides the ones behind it drawn after it.
+    [[nodiscard]] virtual bool particles_write_depth() const { return false; }
+
     // Whether the game keeps its particle textures' texels in the console's order for 8-bit pictures
     // (frontend/ui_images.h, untiled_texels), not in rows: Deadlocked.
     [[nodiscard]] virtual bool particles_tiled() const { return false; }

@@ -1231,6 +1231,7 @@ void forget_level(std::uint64_t tick) {
     g->sky_sprites.clear();
     g->particles.clear();
     g->particle_textures.clear();
+    g->particle_alphas.clear();
     g->particle_textures_for = nullptr;
     g->particle_waits = {};
     g->particle_keys = 0;

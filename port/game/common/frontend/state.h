@@ -616,6 +616,8 @@ struct State {
     // The particle textures decoded so far (particle_texture): pixels and palette hash -> pool key,
     // for the renderer that holds them.
     std::unordered_map<std::uint64_t, std::uint32_t> particle_textures;
+    // Those textures' highest alpha, by pool key (particle_depth.h).
+    std::unordered_map<std::uint32_t, std::uint8_t> particle_alphas;
     // The renderer those textures were made for; a new one starts them again.
     const void* particle_textures_for = nullptr;
     // The particle textures waiting for a pack's picture.

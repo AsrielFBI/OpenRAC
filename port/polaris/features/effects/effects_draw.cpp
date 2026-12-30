@@ -681,6 +681,11 @@ struct EffectRenderer::DrawPass {
 
         add(wanted, at, count, !q.untextured);
         at += count;
+
+        // Its failing pixels are drawn before the next quad's passing ones write their depth.
+        if (q.in_turn) {
+            flush();
+        }
     }
 
     // Draws the quads in their captured order, which keeps back-to-front blending across shader

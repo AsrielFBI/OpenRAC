@@ -109,6 +109,9 @@ struct EffectQuad {
     bool rigid = false;
     // No texture is sampled: the vertex colours as drawn (a particle line).
     bool untextured = false;
+    // Drawn whole before the next quad, never in one draw with it: a quad whose depth write hides
+    // parts of the quads that come after it (Going Commando's particles).
+    bool in_turn = false;
     // The moby it belongs to (its game address), or 0: a frame between ticks may move it with the
     // moby's body as that frame draws it, rather than leaving it at the tick's place, ahead.
     std::uint32_t parent = 0;

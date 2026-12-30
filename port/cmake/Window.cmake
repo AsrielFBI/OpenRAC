@@ -1336,7 +1336,8 @@ openrac_add_test(renderer_direct LIBS openrac_renderer openrac_platform)
 set_tests_properties(renderer_direct PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
   "OPENRAC_VULKAN_VALIDATION=1")
 # Effect quads on a real GPU: an image of the game's and one the window keeps draw the same pixels,
-# and blends are weighed by the target's alpha (polaris/features/effects/effect_state.h).
+# blends are weighed by the target's alpha (polaris/features/effects/effect_state.h), and a bright
+# particle hides the later ones behind it.
 openrac_add_test(native_material_gpu LIBS openrac_renderer openrac_platform)
 set_tests_properties(native_material_gpu PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
   "OPENRAC_VULKAN_VALIDATION=1")
