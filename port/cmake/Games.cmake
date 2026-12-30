@@ -566,6 +566,12 @@ function(openrac_add_game config)
       file(READ "${exe_config}" exe_json)
       openrac_port_headers(exe_headers "${exe_json}" "${exe_dir}")
       list(APPEND exe_tables ${exe_headers} ${links})
+      # Its copies of the first program's functions run that program's C ("frontbin_copies_of"), so an
+      # edit there, handwritten C included, writes this one again too.
+      string(JSON first_program ERROR_VARIABLE no_first_program GET "${exe_json}" frontbin_copies_of)
+      if(NOT no_first_program)
+        list(APPEND exe_tables ${tables} ${hand_inputs})
+      endif()
       add_custom_command(
         OUTPUT "${exe_gen}/hostgen.stamp"
         BYPRODUCTS ${exe_outputs}
