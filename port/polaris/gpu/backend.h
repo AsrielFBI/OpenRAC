@@ -16,6 +16,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "polaris/gpu/buffer.h"
 #include "polaris/gpu/device.h"
@@ -31,6 +32,7 @@ struct Copy;
 struct Draw;
 struct DrawState;
 struct Rect;
+struct SampleCount;
 struct VertexStream;
 
 // The sources of a program: a vertex and a fragment shader, or a compute shader.
@@ -196,6 +198,9 @@ public:
     virtual void record_draws(
         unsigned framebuffer, const Rect& area, std::span<const Draw> draws
     ) = 0;
+
+    // Returns the counts of counted draws that came back since the last call (sample_counts.h).
+    [[nodiscard]] virtual std::vector<SampleCount> take_sample_counts() = 0;
 
     // Sets the stencil in `area` of `framebuffer` to 0, inside the pass that is open on it.
     virtual void clear_stencil(unsigned framebuffer, const Rect& area) = 0;

@@ -39,6 +39,7 @@
 #include "polaris/features/effects/ambient_occlusion.h"
 #include "polaris/features/effects/effect_state.h"
 #include "polaris/features/effects/shadow_volume.h"
+#include "polaris/features/effects/sky_reads.h"
 #include "polaris/features/effects/water_impulse.h"
 
 namespace openrac::renderer {
@@ -64,6 +65,7 @@ struct PointEmitter {
 };
 
 class ScreenEffects;
+class SkyMeter;
 
 // The view a frame is drawn from.
 struct Camera {
@@ -273,6 +275,8 @@ struct FrameInput {
     bool level_drawn = false;
     // The glow over the world, before its temporal resolve.
     WorldGlow world_glow{};
+    // The areas the game asks the depth of, to know how much of the sun shows.
+    SkyQuestions sky;
     // The camera the frame is drawn from.
     Camera camera;
     // Opt-in developer inspection: render from camera, but retain visibility from this camera.
@@ -676,6 +680,8 @@ private:
     void enter_hud(FrameWalk& walk, std::size_t i);
     // Adds the frame's glow over the finished world (FrameInput::world_glow).
     void draw_world_glow(FrameWalk& walk);
+    // Measures the sky the game asked for in the finished world's depth (FrameInput::sky).
+    void measure_sky(FrameWalk& walk);
     // Resolves the world's temporal reconstruction into the HUD's target.
     void resolve_world(FrameWalk& walk);
     // Draws renderer `i` when it is enabled.
@@ -685,6 +691,7 @@ private:
 
     std::unique_ptr<AmbientOcclusion> m_ambient_occlusion;  // Null until one is registered.
     std::unique_ptr<ScreenEffects> m_world_glow;            // Made by the first frame that glows.
+    std::unique_ptr<SkyMeter> m_sky_meter;                  // Made by the first area asked for.
     // Starts normal-writing depth with matching samples; allocation failure logs and returns false.
     [[nodiscard]] bool begin_surface_prepass(RenderState& state);
     // Records world depth/normal writes and their optional Vulkan graph boundary.

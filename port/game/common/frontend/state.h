@@ -53,6 +53,7 @@
 #include "polaris/features/effects/photo_dof.h"
 #include "polaris/features/effects/screen_effect.h"
 #include "polaris/features/effects/shadows.h"
+#include "polaris/features/effects/sky_reads.h"
 #include "polaris/features/scene/level.h"
 #include "polaris/features/scene/level_renderer.h"
 #include "polaris/features/scene/moby_shadow.h"
@@ -176,6 +177,8 @@ struct Kept {
     // turns each from there (scene_hud.cpp).
     std::array<renderer::Mat4, 8> prev_sky_shells{};
     unsigned prev_sky_shell_mask = 0;
+    // The areas around the sun whose depth the game asked for this tick (store_image).
+    std::vector<renderer::SkyArea> sky_areas;
     // The frame recorder's commands the tick's 2D path draws, and where (capture_2d_path,
     // docs/port/FRAME_RECORDER.md): FrameInput::recording, splices, splices_before_world.
     renderer::FrameRecording recording;
@@ -431,6 +434,8 @@ struct SceneRenderState {
     enhanced::AgxPreview agx;
     renderer::Haze haze;
     renderer::PhotoDof photo_dof;
+    // The game's reads of the depth around the sun; both threads use it.
+    renderer::SkyReads sky_reads;
     // The frame the world is drawn into.
     renderer::FrameBuffer frame;
     // The last frame the game drew its world in, for menus and background readbacks.

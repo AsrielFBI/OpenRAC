@@ -107,6 +107,8 @@ void render_view(SceneFrame& frame, const openrac_view& v, renderer::FrameBuffer
     input.passes = {};
     input.keep_colour = false;
     input.over_last_picture = false;
+    // The game asks about its own picture.
+    input.sky = {};
     // Ambient occlusion keeps targets of the window's size: a view of another would make them anew.
     input.gtao = false;
 

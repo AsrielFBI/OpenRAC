@@ -419,6 +419,7 @@ void set_packets(SceneFrame& frame) {
 
     blend_sky_shells(frame);
     input.world_glow = {.strength = scene.recording.world_glow};
+    input.sky = {.areas = scene.sky_areas, .reads = &frame.owner.sky_reads};
     input.effect_images = scene.effect_images;
     input.recording = scene.recording.empty() ? nullptr : &scene.recording;
     if (frame.output.alpha < 1.0f && !scene.split_motion.hud.empty()) {

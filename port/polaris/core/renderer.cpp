@@ -19,6 +19,7 @@
 #include "polaris/core/frame/surface_chain.h"
 #include "polaris/features/direct/direct.h"
 #include "polaris/features/effects/screen_effect.h"
+#include "polaris/features/effects/sky_meter.h"
 #include "polaris/gpu/device.h"
 #include "polaris/gpu/draw_state.h"
 #include "polaris/gpu/target.h"
@@ -545,9 +546,25 @@ void Renderer::draw_world_glow(FrameWalk& walk) {
     gpu::set_target(walk.target);
 }
 
+void Renderer::measure_sky(FrameWalk& walk) {
+    // Most games ask for none.
+    if (m_sky_meter == nullptr && walk.input.sky.areas.empty()) {
+        return;
+    }
+
+    // The first frame asked makes the meter.
+    if (m_sky_meter == nullptr) {
+        m_sky_meter = std::make_unique<SkyMeter>();
+    }
+
+    m_sky_meter->measure(walk.input.sky, walk.target);
+    gpu::set_target(walk.target);
+}
+
 void Renderer::enter_hud(FrameWalk& walk, std::size_t i) {
     const FrameInput& input = walk.input;
 
+    measure_sky(walk);
     draw_world_glow(walk);
 
     // Temporal reconstruction finishes before any HUD geometry uses display-resolution
@@ -691,6 +708,12 @@ void Renderer::release() {
     }
 
     m_world_glow.reset();
+
+    // Its program goes with the device.
+    if (m_sky_meter != nullptr) {
+        m_sky_meter->release();
+        m_sky_meter.reset();
+    }
 
     // Each renderer frees its GPU objects; the renderers stay registered.
     for (auto& r : m_renderers) {

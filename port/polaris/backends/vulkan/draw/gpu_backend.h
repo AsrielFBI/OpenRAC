@@ -90,6 +90,7 @@ public:
     void prepare_enhanced(bool on) override;
     void expect_frame(int samples, bool float_colour) override;
     void record_draws(unsigned framebuffer, const Rect& area, std::span<const Draw> draws) override;
+    [[nodiscard]] std::vector<SampleCount> take_sample_counts() override;
     void clear_stencil(unsigned framebuffer, const Rect& area) override;
     void clear_whole(
         unsigned framebuffer, const std::array<float, 4>& colour, std::optional<float> depth

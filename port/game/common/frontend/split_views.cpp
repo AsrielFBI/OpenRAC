@@ -110,6 +110,9 @@ renderer::FrameInput view_input(
 
     input.world_glow.strength = v.world_glow;
     input.world_glow.share = rect[3] - rect[1];
+    // Its own sun is on its own part of the screen.
+    input.sky.view =
+        {.x = rect[0], .y = rect[1], .width = rect[2] - rect[0], .height = rect[3] - rect[1]};
 
     return input;
 }

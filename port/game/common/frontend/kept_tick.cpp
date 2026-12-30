@@ -348,6 +348,7 @@ void keep_tick(
     k.joints = std::move(mobys.joints);
     k.palette = std::move(mobys.palette);
     k.draws = draws;
+    k.sky_areas = g->render.sky_reads.take_asked();
 
     keep_pickup_background(k, draws);
 

@@ -1426,7 +1426,8 @@ void openrac_game_list_call_uploads(
 
 /* The game reading a rectangle of the GS's memory back (sceGsExecStoreImage):
  * the source, and the game address the pixels go to. The renderer answers
- * reads of the frame buffer with the frame it drew. */
+ * reads of the frame buffer with the frame it drew, and of the depth with how
+ * much of the rectangle is sky (the games size the sun's flare by it). */
 void openrac_game_store_image(const openrac_game_image* image);
 
 /* The game's own renderers were asked to draw these layers this frame (bits: 1 sky, 2 terrain,

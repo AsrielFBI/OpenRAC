@@ -225,6 +225,7 @@ if(NOT APPLE)
     polaris/backends/opengl/draws.cpp
     polaris/backends/opengl/executables.cpp
     polaris/backends/opengl/gpu_timer.cpp
+    polaris/backends/opengl/sample_counter.cpp
     polaris/backends/opengl/opengl.cpp
     polaris/backends/opengl/program_cache.cpp
     polaris/backends/opengl/programs.cpp
@@ -431,6 +432,8 @@ add_library(openrac_renderer STATIC
   polaris/features/effects/photo_dof.cpp
   polaris/features/effects/strip_clip.cpp
   polaris/features/effects/screen_effect.cpp
+  polaris/features/effects/sky_meter.cpp
+  polaris/features/effects/sky_reads.cpp
   polaris/core/renderer.cpp
   polaris/core/frame/colour_graph.cpp
   polaris/core/frame/frame_record.cpp
@@ -1235,6 +1238,10 @@ set_tests_properties(overlay_draw PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
 openrac_add_test(gpu_draw LIBS openrac_renderer openrac_platform)
 set_tests_properties(gpu_draw PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
   "OPENRAC_VULKAN_VALIDATION=1")
+# How much sky shows around the sun, counted on a real context.
+openrac_add_test(sky_meter LIBS openrac_renderer openrac_platform)
+set_tests_properties(sky_meter PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
+  "OPENRAC_VULKAN_VALIDATION=1")
 # Photo mode's depth blur on a real context, its first frames included.
 openrac_add_test(photo_dof LIBS openrac_renderer openrac_platform)
 set_tests_properties(photo_dof PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
@@ -1304,6 +1311,9 @@ openrac_add_test(strip_clip SOURCES tests/strip_clip_test.cpp polaris/features/e
 # Screen pass scheduling with fake GPU resources.
 openrac_add_test(screen_effect SOURCES tests/screen_effect_test.cpp polaris/features/effects/screen_effect.cpp
   INCLUDES . "${CMAKE_CURRENT_BINARY_DIR}/generated" LIBS openrac_common)
+# The game's depth reads around the sun, matched with what the frames measured.
+openrac_add_test(sky_reads SOURCES tests/sky_reads_test.cpp polaris/features/effects/sky_reads.cpp
+                 INCLUDES . LIBS openrac_common)
 openrac_add_test(game_image_sources SOURCES tests/game_image_sources_test.cpp
                  game/common/frontend/game_image_sources.cpp INCLUDES . game/common/include runtime/include)
 # A world quad's native material (openrac/material.h): checked and captured on the game's thread

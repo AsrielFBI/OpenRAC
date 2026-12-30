@@ -56,6 +56,9 @@ struct Draw {
     Stencil stencil = Stencil::Unused;
     bool may_wait = false;          // As DrawState::may_wait.
     std::optional<Rect> scissor{};  // Nothing is drawn outside it.
+    // Counts the samples the draw passes, for take_sample_counts() to give under this number; 0
+    // counts nothing.
+    std::uint32_t counted_as = 0;
 };
 
 // The bytes of a constants struct, for Draw::constants.

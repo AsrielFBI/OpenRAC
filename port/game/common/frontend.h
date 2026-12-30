@@ -361,8 +361,9 @@ void upload_image(
 );
 
 // The game reading a PSMCT32 rectangle of its draw buffer back (sceGsExecStoreImage): answered
-// with the last frame drawn, scaled to the chip's pixels. False if the rectangle is not in the
-// draw buffer (nothing written).
+// with the last frame drawn, scaled to the chip's pixels. A PSMZ32 rectangle, the depth, is answered
+// with how much of it shows the sky (polaris/features/effects/sky_reads.h). False if the rectangle
+// is not in the draw buffer (nothing written).
 bool store_image(
     std::uint32_t base,
     std::uint32_t width_units,

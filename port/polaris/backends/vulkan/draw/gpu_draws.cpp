@@ -13,6 +13,8 @@
 #include <optional>
 #include <span>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 #include "polaris/backends/vulkan/draw/gpu_backend.h"
 #include "polaris/backends/vulkan/draw/gpu_native.h"
@@ -178,6 +180,7 @@ void VulkanBackend::record_draws(
         const bool indexed = draw.geometry.indices != nullptr;
         const bool wide = draw.geometry.index_type == IndexType::Bits32;
 
+        g->counted_as = draw.counted_as;
         vk::detail::draw(
             native(draw.topology),
             static_cast<int>(draw.count),
@@ -187,7 +190,12 @@ void VulkanBackend::record_draws(
             indexed ? static_cast<std::uintptr_t>(draw.first) * (wide ? 4 : 2) : 0,
             indexed ? draw.base_vertex : static_cast<int>(draw.first)
         );
+        g->counted_as = 0;
     }
+}
+
+std::vector<SampleCount> VulkanBackend::take_sample_counts() {
+    return std::exchange(g->sample_counts, {});
 }
 
 void VulkanBackend::clear_stencil(unsigned framebuffer, const Rect& area) {

@@ -499,6 +499,8 @@ void ask_core_features(DeviceAsk& ask) {
     features.multiViewport = g->features.multiViewport;
     // The performance capture counts each timed pass's fragments (Frame::fragments).
     features.pipelineStatisticsQuery = g->features.pipelineStatisticsQuery;
+    // Counted draws tell how many samples passed, not only whether any did (gpu::SampleCount).
+    features.occlusionQueryPrecise = g->features.occlusionQueryPrecise;
     features.textureCompressionBC = g->features.textureCompressionBC;
     features.textureCompressionASTC_LDR = g->features.textureCompressionASTC_LDR;
 #if OPENRAC_ENHANCED_RENDERING
@@ -1259,6 +1261,7 @@ void release_frames() {
         vkDestroyCommandPool(g->device, f.pool, nullptr);
         vkDestroyQueryPool(g->device, f.timestamps, nullptr);
         vkDestroyQueryPool(g->device, f.fragments, nullptr);
+        vkDestroyQueryPool(g->device, f.sample_counts, nullptr);
         vkDestroyFence(g->device, f.fence, nullptr);
         vkDestroySemaphore(g->device, f.acquired, nullptr);
     }

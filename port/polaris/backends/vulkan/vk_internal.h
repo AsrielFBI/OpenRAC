@@ -46,6 +46,7 @@
 #include "polaris/core/gpu_draw.h"
 #include "polaris/core/graph/submission.h"
 #include "polaris/gpu/format.h"
+#include "polaris/gpu/sample_counts.h"
 
 namespace openrac::vk::detail {
 
@@ -82,6 +83,11 @@ struct Context {
     VkDescriptorSetLayout material_layout = VK_NULL_HANDLE;
     std::uint64_t material_draws = 0, material_records = 0, material_textures = 0;
     bool open = false;  // True once open() has finished.
+
+    // The next draw's gpu::Draw::counted_as, 0 for a draw that is not counted, and the counts that
+    // came back and were not taken yet.
+    std::uint32_t counted_as = 0;
+    std::vector<renderer::gpu::SampleCount> sample_counts;
 
     // The shadow depth composition pass (depth_combine.cpp), made on first use.
     struct DepthCombine {
@@ -702,6 +708,14 @@ void timing_end();
 // Hands frame slot `f`'s finished timing sections and GPU-driven counters to common/stats.h.
 // Its fence must have signalled.
 void timing_results(Frame& f);
+
+// Starts to count the samples the next recorded draw passes, under g->counted_as, inside the open
+// pass; false, with nothing recorded, when the recording has no query left.
+bool begin_sample_count();
+// Ends that count.
+void end_sample_count();
+// Moves frame slot `f`'s counts to g->sample_counts. Its fence must have signalled.
+void sample_count_results(Frame& f);
 
 // Ends both command buffers and submits them, `upload` first; `wait` waits for them to finish
 // (a read of pixels, finish()), and the next ones are begun. With `present` (present_cmd), that

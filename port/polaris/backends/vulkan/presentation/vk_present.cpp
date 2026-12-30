@@ -739,6 +739,7 @@ void wait_for_slot(Frame& f) {
     crash::breadcrumb("Vulkan frame slot fence signalled");
     g->measures.wait_s += seconds_since(start);
     timing_results(f);
+    sample_count_results(f);
     f.submitted = false;
 }
 

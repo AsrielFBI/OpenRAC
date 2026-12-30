@@ -25,6 +25,7 @@
 #include "polaris/backends/opengl/gpu_timer.h"
 #include "polaris/backends/opengl/program_cache.h"
 #include "polaris/backends/opengl/program_info.h"
+#include "polaris/backends/opengl/sample_counter.h"
 #include "polaris/backends/opengl/state.h"
 #include "polaris/gpu/backend.h"
 #include "polaris/gpu/format.h"
@@ -137,6 +138,7 @@ public:
     void programs_made(bool /*enhanced*/) override { m_programs_made = true; }
 
     void record_draws(unsigned framebuffer, const Rect& area, std::span<const Draw> draws) override;
+    [[nodiscard]] std::vector<SampleCount> take_sample_counts() override;
     void clear_stencil(unsigned framebuffer, const Rect& area) override;
     void clear_whole(
         unsigned framebuffer, const std::array<float, 4>& colour, std::optional<float> depth
@@ -290,6 +292,7 @@ private:
     ProgramCache m_cache;                    // The programs of earlier runs.
     DrawnBefore m_drawn_before;              // How they were drawn.
     GpuTimer m_timer;                        // Times the sections of a frame.
+    SampleCounter m_counter;                 // Counts the samples of counted draws.
     bool m_programs_made = false;            // Whether this run built them all (programs_made).
     bool m_rehearsing = false;               // Whether prepare_draws() draws, not the game.
     int m_prepared = 0;                      // Draws of the prepare_draws() going on so far.
