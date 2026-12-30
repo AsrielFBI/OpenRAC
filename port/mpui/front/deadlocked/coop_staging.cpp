@@ -280,37 +280,6 @@ void draw_missions(Front& front, const Area& area) {
     }
 }
 
-// How many are ready and what the room waits for, or the seconds until the start.
-void draw_ready(Front& front, const Area& area) {
-    const openrac_front_match& match = front.state().match;
-    Painter& paint = front.paint();
-    band(paint, area);
-    Area line = area.inset(8.0f, 0.0f);
-
-    if (match.countdown >= 0) {
-        const float pulse =
-            0.6f + 0.4f * static_cast<float>(std::cos(std::fmod(front.ui().time(), 1.0) * kPi2));
-        paint.fill(area, steel_colour(0x801F1CA3u).faded(pulse));
-        paint.text(line, countdown_text(match), kHeadingText, theme::kGold, Align::CENTRE);
-        return;
-    }
-
-    line.cut_left(
-        paint.text(
-            line,
-            ready_text(match),
-            kHeadingText,
-            everyone_ready(match) ? theme::kFriend : theme::kGold
-        )
-        + 12.0f
-    );
-    bool map = false;
-    const std::string wait = match.players < 2 && match.can_start != 0
-                                 ? std::string(say("You may start alone"))
-                                 : room_wait_text(match, map);
-    paint.text(line, wait, kSmallText, map ? theme::kWarning : theme::kGold, Align::RIGHT);
-}
-
 }  // namespace
 
 Frame draw_coop_staging_page(Front& front, std::string_view title) {

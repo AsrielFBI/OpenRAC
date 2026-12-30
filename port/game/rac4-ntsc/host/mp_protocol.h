@@ -178,6 +178,11 @@ extern const struct rac4_mp_field rac4_mp_player_fields[PLAYER_FIELDS];
 #define SETTINGS_SEED 0x1BC        /* s32 */
 #define SETTINGS_HANDLE 0x1C0      /* s32, the object's id on each console */
 
+/* Player count at map load (seen in game code: mp_lobby_menu_start_game). */
+enum {
+    kStartingPlayers = 0x1A8
+};
+
 /* The modes, settings + 0x1A9, in the order of the create screen's names (mp_game_options_apply). */
 enum rac4_mp_mode {
     MODE_CONQUEST = 0,

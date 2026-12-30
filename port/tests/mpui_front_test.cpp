@@ -2135,6 +2135,52 @@ int lines_outside(const Session& session, int screen) {
     return outside;
 }
 
+// Checks that a solo host sees the translated start hint and START waits for a joining player.
+void test_solo_start(float width) {
+    // Use the same room in each language to check the whole line fits.
+    for (int language = 1; language <= kLanguages; ++language) {
+        openrac_say_in(language);
+        Session session(width);
+        openrac_front_state& state = session.world.state;
+
+        state.stage = OPENRAC_FRONT_STAGE_ROOM;
+        state.people_count = 1;
+        state.match.players = 1;
+        state.match.ready = 1;
+        state.match.host = 1;
+        state.match.can_start = 1;
+        state.match.can_ready = 0;
+        session.frame();
+        session.frame();
+        CHECK(session.canvas.shows(openrac_say("You may start alone")));
+        CHECK(!session.canvas.shows(openrac_say("Waiting for players")));
+        CHECK(lines_outside(session, OPENRAC_FRONT_STAGING) == 0);
+        session.press(PRESS_START);
+        CHECK(session.find(OPENRAC_FRONT_DO_START).kind == OPENRAC_FRONT_DO_START);
+
+        // A guest whose slot has not arrived yet blocks a start too.
+        state.match.can_start = 0;
+        session.press(PRESS_START);
+        CHECK(!session.canvas.shows(openrac_say("You may start alone")));
+        CHECK(session.canvas.shows(openrac_say("Waiting for players")));
+        CHECK(session.find(OPENRAC_FRONT_DO_START).kind == 0);
+
+        // Once the guest has a row the host waits for READY.
+        state.people_count++;
+        state.match.players++;
+        session.frame();
+        CHECK(session.canvas.shows(openrac_say("Waiting for everyone to be ready")));
+        state.match.ready++;
+        session.frame();
+        CHECK(session.canvas.shows(openrac_say("Waiting for players")));
+        state.match.can_start = 1;
+        session.frame();
+        CHECK(session.canvas.shows(openrac_say("Everyone is ready")));
+    }
+
+    openrac_say_in(1);
+}
+
 // Draws `screen` until it stands still: `full` with every list filled, or with nothing in it.
 void draw_screen(float width, int screen, bool full) {
     Session session(width);
@@ -5112,6 +5158,7 @@ void test_all() {
     test_loading();
     test_the_first_screen();
     test_the_coop_campaign();
+    test_solo_start(kWideWidth);
     test_every_screen_draws();
     test_local_play();
     test_a_local_profile();
@@ -5167,6 +5214,7 @@ void test_all() {
     test_any_order_of_presses();
 }
 
+// Runs the shared screen tests and the checks specific to each layout.
 int main() {
     test_wide_team_picker();
     test_results_have_one_size();
@@ -5176,6 +5224,7 @@ int main() {
 
     // Deadlocked's screens stand in other places and grow further.
     use_look(kDeadlocked);
+    test_solo_start(kNarrowWidth);
     test_results_open_on_local_player();
     test_full_loading_page();
     test_guest_screens();

@@ -294,7 +294,8 @@ static void start_map(void) {
     rac4_skin_leave();
     func_L00_00707A98();
     func_L00_0075C110();
-    GREF(uint8_t, s + 0x1A8) = GREF(uint8_t, s + SETTINGS_PLAYERS);
+    /* Reports use the starting roster even if every guest leaves. */
+    GREF(uint8_t, s + kStartingPlayers) = GREF(uint8_t, s + SETTINGS_PLAYERS);
     GREF(int32_t, GREF(gaddr, HERO_COUNT)) = locals;
     GREF(gaddr, HERO_PADS) = PAD_RECORDS;
     GREF(gaddr, HERO_PADS + 4u) = locals > 1 ? PAD_RECORDS + PAD_RECORD_BYTES : 0;
@@ -968,28 +969,53 @@ int rac4_mp_match_change(int slot, int team, int skin, int ready) {
     return 1;
 }
 
-/* Every guest is ready, and there is one. */
 int rac4_mp_match_can_start(void) {
-    const gaddr s = settings();
-    int others = 0;
+    const struct mp_client* client = rac4_mp_client();
 
-    if (match.phase != MATCH_STAGING || !s || !is_host()) {
+    /* A new seat may still be on its way from the server. */
+    if (match.phase != MATCH_STAGING || !settings() || !is_host() || !client || !client->room.in
+        || client->pending.count || client->room.host != client->session) {
         return 0;
     }
 
-    for (int i = 0; i < mp_wide_slots(); i++) {
-        const int client = slot_byte(WIDE_GS_CLIENTS, i);
+    const int host = mp_client_index(client);
 
-        if (client != 0xFF && client != GREF(int32_t, NET_CLIENT)) {
-            others++;
+    /* The host can take over before the game assigns its client number. */
+    if (host < 0 || host != GREF(int32_t, NET_CLIENT)) {
+        return 0;
+    }
 
-            if (slot_byte(WIDE_GS_STATES, i) != SLOT_READY) {
-                return 0;
-            }
+    int seated[MP_ROOM_MAX] = {0};
+    int consoles = 0;
+
+    /* The game can still have a slot for a departing guest. */
+    for (int slot = 0; slot < mp_wide_slots(); slot++) {
+        const int owner = slot_byte(WIDE_GS_CLIENTS, slot);
+
+        /* Unused slots have no player to wait for. */
+        if (owner == UINT8_MAX) {
+            continue;
+        }
+
+        /* Only confirmed members count towards the room total. */
+        if (owner >= MP_ROOM_MAX || !mp_client_member_at(client, owner)) {
+            return 0;
+        }
+
+        /* START speaks for the host's console. Each guest needs READY on every slot. */
+        if (owner != host && slot_byte(WIDE_GS_STATES, slot) != SLOT_READY) {
+            return 0;
+        }
+
+        /* A split screen uses two slots but only one seat on the server. */
+        if (!seated[owner]) {
+            seated[owner] = 1;
+            consoles++;
         }
     }
 
-    return others > 0;
+    /* A guest can be in the room before the host receives its slot request. */
+    return consoles == client->room.count;
 }
 
 int rac4_mp_match_start(void) {

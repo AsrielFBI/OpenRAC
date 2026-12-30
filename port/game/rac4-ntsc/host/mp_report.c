@@ -162,8 +162,15 @@ static int team_score(const uint8_t* end, int mode, int team, int slots) {
     return score;
 }
 
+/* Sends a checkpoint or, when `end` holds the final match state, the result. */
 static void send_report(struct mp_client* c, const uint8_t* end) {
     const gaddr s = RAC4_HERE(gaddr, NET_SETTINGS);
+
+    /* A late arrival cannot make a solo start count, and a departure cannot erase a result. */
+    if (!s || GREF(uint8_t, s + kStartingPlayers) <= 1) {
+        return;
+    }
+
     const int mode = GREF(uint8_t, s + SETTINGS_MODE);
     struct row rows[MP_ROOM_MAX] = {0};
     const int slots = report.width < mp_wide_slots() ? report.width : mp_wide_slots();

@@ -59,6 +59,7 @@ void rac4_mp_match_leave(void);
 
 /* Changes a local staging slot. Returns zero for another player's slot or a bad choice. */
 int rac4_mp_match_change(int slot, int team, int skin, int ready);
+/* Returns whether the host can start alone or with every guest seated and ready. */
 int rac4_mp_match_can_start(void);
 int rac4_mp_match_start(void);
 

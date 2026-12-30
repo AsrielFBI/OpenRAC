@@ -210,6 +210,7 @@ static void fill_games(openrac_front_state* state) {
 
 /* ---- The room ---- */
 
+/* Adds a staging row and counts it towards the room's ready total. */
 static void fill_seat(openrac_front_state* state, const struct mp_client* c, int slot, int second) {
     openrac_front_person* out = &g_people[state->people_count++];
     const int client = slot_byte(WIDE_GS_CLIENTS, slot);
@@ -217,6 +218,8 @@ static void fill_seat(openrac_front_state* state, const struct mp_client* c, int
     const struct mp_member* member = mp_client_member_at(c, client);
     const int state_of = slot_byte(WIDE_GS_STATES, slot);
     const int own = client == mp_client_index(c);
+    const int host = client == mp_client_host(c);
+    const int ready = host || state_of == SLOT_READY || state_of == SLOT_STARTED;
 
     char name[33], clan[17];
 
@@ -241,8 +244,12 @@ static void fill_seat(openrac_front_state* state, const struct mp_client* c, int
 
     rac4_front_copy(out->skin_name, sizeof out->skin_name, rac4_front_skin_name(out->skin));
     out->flags |= second ? OPENRAC_FRONT_SECOND_SEAT : 0;
-    out->flags |= !second && client == mp_client_host(c) ? OPENRAC_FRONT_HOST : 0;
-    out->flags |= state_of == SLOT_READY || state_of == SLOT_STARTED ? OPENRAC_FRONT_READY : 0;
+
+    /* Only the first seat wears the crown. */
+    out->flags |= !second && host ? OPENRAC_FRONT_HOST : 0;
+
+    /* START counts for both seats on the host's console. */
+    out->flags |= ready ? OPENRAC_FRONT_READY : 0;
     out->flags |= member != NULL && member->away ? OPENRAC_FRONT_AWAY : 0;
 
     if (!own && mp_client_index(c) == mp_client_host(c) && (c->features & FEATURE_KICK) != 0) {
@@ -328,7 +335,7 @@ static void fill_room(openrac_front_state* state, const struct mp_client* c) {
     state->people = g_people;
     match->host = mp_client_index(c) == mp_client_host(c);
     match->can_start = rac4_mp_match_can_start();
-    match->can_ready = 1;
+    match->can_ready = !match->host;
     match->team_play = rac4_front_teams(mode, rules);
     match->teams = mp_team_limit(mode);
     match->players = state->people_count;

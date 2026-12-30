@@ -319,13 +319,15 @@ void draw_selected(Front& front, const Area& area, const openrac_front_person& p
     paint.text(foot, person.skin_name, kSmallText, theme::kGold);
 }
 
-// How many are ready and what the room waits for, or the seconds until the start.
+}  // namespace
+
 void draw_ready(Front& front, const Area& area) {
     const openrac_front_match& match = front.state().match;
     Painter& paint = front.paint();
     band(paint, area);
     Area line = area.inset(8.0f, 0.0f);
 
+    // The countdown replaces both the ready count and the host's hint.
     if (match.countdown >= 0) {
         const float pulse =
             0.6f + 0.4f * static_cast<float>(std::cos(std::fmod(front.ui().time(), 1.0) * 6.2832));
@@ -347,8 +349,6 @@ void draw_ready(Front& front, const Area& area) {
     const std::string wait = room_wait_text(match, map);
     paint.text(line, wait, kSmallText, map ? theme::kWarning : theme::kGold, Align::RIGHT);
 }
-
-}  // namespace
 
 Frame draw_staging_page(Front& front, std::string_view title) {
     const openrac_front_state& state = front.state();

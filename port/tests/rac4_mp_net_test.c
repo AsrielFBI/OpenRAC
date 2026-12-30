@@ -16,6 +16,7 @@
 #include "../game/rac4-ntsc/host/mp_results.h"
 #include "../game/rac4-ntsc/host/mp_wide.h"
 #include "../game/rac4-ntsc/host/rac4_game.h"
+#include "game/rac4-ntsc/host/mp_front.h"
 #include "openrac/game_host.h"
 #include "openrac/guest.h"
 #include "openrac/net_playback.h"
@@ -1701,6 +1702,105 @@ static void end_wait(void) {
     mp_wide_open(0);
 }
 
+/* Opens a room with only the host seated and a second console still waiting for a slot. */
+static struct mp_client* stage_host(int mode, int teams, int capacity) {
+    const struct mp_match_player player = {.team = 0};
+    struct mp_advert advert =
+        {.mode = mode, .level = kFirstMap, .players = 1, .capacity = capacity, .name = "Solo"};
+    in_level = 0;
+    GREF(int32_t, CURRENT_LEVEL) = 0;
+    GREF(gaddr, NET_SETTINGS) = 0;
+    CHECK(rac4_mp_open("server.example", "Host", 1));
+    struct mp_client* client = rac4_mp_client();
+    client->phase = MP_READY;
+    rac4_mp_match_rules(mode, advert.rules);
+    advert.rules[RULE_TEAMS] = (uint8_t)teams;
+    CHECK(rac4_mp_match_create(&advert, &player));
+    enter(client, 1);
+    client->room.capacity = capacity;
+    mp_wide_open(capacity);
+    rac4_mp_match_update();
+
+    /* The server knows the other console before it asks for a slot. */
+    uint8_t* setup = G(SETUP);
+
+    settings_fill(setup);
+    setup[SETTINGS_MODE] = (uint8_t)mode;
+    setup[SETTINGS_PLAYERS] = 1;
+    setup[SETTINGS_TEAMS] = (uint8_t)player.team;
+    change(setup, 0, mp_client_index(client), SLOT_JOINED);
+    change(setup, 1, UINT8_MAX, SLOT_JOINED);
+    GREF(gaddr, NET_SETTINGS) = SETUP;
+    GREF(int32_t, NET_CONSOLE) = mp_client_index(client);
+    GREF(uint8_t, kHostByte) = 1;
+    GREF(uint32_t, NET_TIME) = kFirstMs;
+    rac4_mp_match_update();
+    CHECK(rac4_mp_match_phase() == MATCH_STAGING);
+
+    return client;
+}
+
+/* Checks that every guest slot needs READY, including the second player on a split screen. */
+static void test_guest_ready(void) {
+    struct mp_client* client = stage_host(MODE_CAPTURE_THE_FLAG, 1, MP_ROOM_MAX);
+    const int guest = client->room.member[0].client;
+    const int last = mp_wide_slots() - 1;
+
+    /* A guest's second slot can be beyond the disc's ten. */
+    change(G(SETUP), 1, guest, SLOT_READY);
+    GREF(uint8_t, mp_wide_at(WIDE_GS_CLIENTS, last)) = (uint8_t)guest;
+    GREF(uint8_t, mp_wide_at(WIDE_GS_STATES, last)) = SLOT_JOINED;
+    GREF(uint8_t, SETUP + SETTINGS_PLAYERS) = kPair + 1;
+    CHECK(!rac4_mp_match_start());
+    GREF(uint8_t, mp_wide_at(WIDE_GS_STATES, last)) = SLOT_READY;
+    CHECK(rac4_mp_match_can_start());
+
+    /* Another guest can be waiting for the server to assign a seat. */
+    client->pending = client->room;
+    CHECK(!rac4_mp_match_start());
+    client->pending = (struct mp_room){0};
+    client->room.host = client->room.member[0].session;
+    CHECK(!rac4_mp_match_start());
+    end_wait();
+}
+
+/* Checks that a seated host can start alone and the map clock runs with one hero. */
+static void test_solo_start(int mode, int teams, int capacity) {
+    struct mp_client* client = stage_host(mode, teams, capacity);
+    uint8_t* setup = G(SETUP);
+
+    CHECK(!rac4_mp_match_start());
+
+    /* The guest leaves without taking a slot. The host still needs its own. */
+    remove_member(&client->room, client->room.member[0].session);
+    setup[SETTINGS_CLIENTS] = UINT8_MAX;
+    CHECK(!rac4_mp_match_can_start());
+    setup[SETTINGS_CLIENTS] = (uint8_t)mp_client_index(client);
+    CHECK(rac4_mp_match_can_start() && rac4_mp_match_start() && client->room.started);
+    rac4_mp_match_update();
+    CHECK(rac4_mp_match_phase() == MATCH_STARTING && !rac4_mp_match_can_start());
+    GREF(uint32_t, NET_TIME) = GREF(uint32_t, SETUP + SETTINGS_MAP_AT);
+    rac4_mp_match_update();
+    CHECK(rac4_mp_match_phase() == MATCH_PLAYING && setup[kStartingPlayers] == 1);
+    CHECK(session.level == kFirstMap && setup[SETTINGS_MODE] == mode);
+
+    /* No guest load report is due. */
+    in_level = 1;
+    GREF(int32_t, CURRENT_LEVEL) = session.level;
+    GREF(int32_t, GAME_MODE) = MODE_ASSEMBLE;
+    GREF(int32_t, kMatchStart) = -1;
+    memset(G(mp_wide_at(WIDE_NET_RECORDS, 0)), 0, kRecordHeader);
+    GREF(gaddr, mp_wide_at(WIDE_HERO_LIST, 0)) = 0;
+    put_hero(load_player(0, GREF(uint32_t, NET_TIME)));
+    rac4_mp_match_update();
+    CHECK(setup[SETTINGS_STATES] == SLOT_LOADED);
+    GREF(int32_t, GAME_MODE) = MODE_PLAY;
+    rac4_mp_match_update();
+    CHECK(GREF(uint32_t, kMatchStart) == GREF(uint32_t, NET_TIME));
+    CHECK(GREF(int32_t, kMatchPhase) == 1 && !GREF(int32_t, NET_ALONE));
+    end_wait();
+}
+
 /* Runs the local loop at the slowest rate that counts every millisecond. */
 static void run_loop(int64_t from_ms, int duration_ms) {
     rac4_mp_match_update_at(from_ms);
@@ -3068,6 +3168,14 @@ int main(void) {
     test_a_players_grounds_and_shields();
     test_points();
     test_room();
+    test_guest_ready();
+    test_solo_start(MODE_DEATHMATCH, 0, kPair);
+    test_solo_start(MODE_DEATHMATCH, 1, MP_ROOM_MAX);
+    test_solo_start(MODE_CONQUEST, 1, MP_DISC_SLOTS);
+    test_solo_start(MODE_CAPTURE_THE_FLAG, 1, MP_ROOM_MAX);
+    test_solo_start(MODE_KING_OF_THE_HILL, 0, MP_DISC_SLOTS);
+    test_solo_start(MODE_KING_OF_THE_HILL, 1, MP_ROOM_MAX);
+    test_solo_start(MODE_JUGGERNAUT, 0, kPair);
     test_silent_host(kPair);
     test_silent_host(MP_DISC_SLOTS);
     test_silent_host(MP_ROOM_MAX);

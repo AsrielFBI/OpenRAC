@@ -158,6 +158,7 @@ int rac4_mp_match_played(int seen) {
     return played;
 }
 
+/* Sets up a running match for the host with one player per console. */
 static void set_up(int capacity) {
     client.phase = MP_READY;
     client.session = 100;
@@ -170,6 +171,7 @@ static void set_up(int capacity) {
     GREF(int32_t, CURRENT_LEVEL) = 44;
     GREF(int16_t, SETTINGS + SETTINGS_LEVEL) = 44;
     GREF(uint8_t, SETTINGS + SETTINGS_MODE) = MODE_DEATHMATCH;
+    GREF(uint8_t, SETTINGS + kStartingPlayers) = (uint8_t)client.room.count;
 
     for (int slot = 0; slot < mp_wide_slots(); slot++) {
         GREF(uint8_t, mp_wide_at(WIDE_GS_CLIENTS, slot)) = (uint8_t)(slot < 18 ? slot : 0xFF);
@@ -292,6 +294,28 @@ static const uint8_t* row(int slot) {
     return out.body + 1 + 16 + 8 + 26 + 10 * slot;
 }
 
+/* Checks that only the starting player count decides whether this host may report scores. */
+static void test_solo_report(openrac_net_reader request, const uint8_t* end) {
+    const uint8_t starters = GREF(uint8_t, SETTINGS + kStartingPlayers);
+
+    /* Even a matching request after a late arrival cannot make a solo start count. */
+    GREF(uint8_t, SETTINGS + kStartingPlayers) = 1;
+    GREF(uint8_t, SETTINGS + SETTINGS_PLAYERS) = starters;
+    rac4_mp_report_start(request);
+    rac4_mp_report_sent(MP_RELIABLE, -1, CHANNEL_MATCH_STATE, end, MATCH_STATE_BYTES);
+    CHECK(out.count == 0);
+
+    /* A normal match can still report after all the guests leave. */
+    GREF(uint8_t, SETTINGS + kStartingPlayers) = starters;
+    GREF(uint8_t, SETTINGS + SETTINGS_PLAYERS) = 1;
+    rac4_mp_report_start(request);
+    rac4_mp_report_sent(MP_RELIABLE, -1, CHANNEL_MATCH_STATE, end, MATCH_STATE_BYTES);
+    CHECK(out.count == 1 && out.packet == PACKET_RESULTS);
+    GREF(uint8_t, SETTINGS + SETTINGS_PLAYERS) = starters;
+    out.count = 0;
+}
+
+/* Checks the host's final report against the wire layout in MP_PROTOCOL.md. */
 static void test_report(void) {
     uint8_t start[29] = {0}, end[MATCH_STATE_BYTES] = {0};
 
@@ -303,6 +327,7 @@ static void test_report(void) {
     end[0x0C] = 0x82;
     rac4_mp_report_sent(MP_RELIABLE, -1, CHANNEL_MATCH_STATE, end, sizeof end);
     CHECK(out.count == 0);
+    test_solo_report((openrac_net_reader){start, sizeof start}, end);
     rac4_mp_report_start((openrac_net_reader){start, sizeof start});
 
     const int16_t kills = 300, more = 12;

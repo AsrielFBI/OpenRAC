@@ -977,6 +977,25 @@ static void test_full_room(void) {
     mp_wide_open(0);
 }
 
+/* Checks that the host can start with one ready row and no separate READY action. */
+static void test_solo_room(void) {
+    memset(&client, 0, sizeof client);
+    client.phase = MP_READY;
+    client.session = 1;
+    client.room = (struct mp_room){.in = 1, .count = 1, .capacity = MP_DISC_SLOTS, .host = 1};
+    client.room.member[0] = (struct mp_member){.session = client.session, .name = "Ann"};
+    phase = MATCH_STAGING;
+    GREF(gaddr, NET_SETTINGS) = SETTINGS_AT;
+    memset(G(SETTINGS_AT), 0, GAME_SETTINGS_BYTES);
+    memset(G(SETTINGS_AT + SETTINGS_CLIENTS), UINT8_MAX, MP_DISC_SLOTS);
+    GREF(uint8_t, SETTINGS_AT + SETTINGS_CLIENTS) = 0;
+    GREF(uint8_t, SETTINGS_AT + SETTINGS_MODE) = MODE_CAPTURE_THE_FLAG;
+    rac4_front_live(&state);
+    CHECK(state.match.host && state.match.can_start && !state.match.can_ready);
+    CHECK(state.match.players == 1 && state.match.ready == 1);
+    CHECK(state.people[0].flags & OPENRAC_FRONT_READY);
+}
+
 /* Checks both seats, the host's rules and the staff commands in a staging room. */
 static void test_room(void) {
     uint8_t* s = openrac_guest_base + SETTINGS_AT;
@@ -1008,7 +1027,7 @@ static void test_room(void) {
     rac4_front_live(&state);
     CHECK(state.stage == OPENRAC_FRONT_STAGE_ROOM && state.people_count == 3);
     CHECK(state.match.host && state.match.map == 2 && state.match.teams == 4);
-    CHECK(state.match.team_play && state.match.ready == 1);
+    CHECK(state.match.team_play && state.match.ready == state.people_count);
     CHECK((state.people[0].flags & OPENRAC_FRONT_HOST) != 0);
     CHECK((state.people[1].flags & OPENRAC_FRONT_SECOND_SEAT) != 0);
     CHECK((state.people[1].flags & OPENRAC_FRONT_HOST) == 0);
@@ -1032,6 +1051,7 @@ static void test_room(void) {
     memset(openrac_guest_base + SETTINGS_AT + 0x400, 0, RULE_BYTES);
     openrac_guest_base[SETTINGS_AT + 0x400 + RULE_MINUTES] = 15;
     rac4_front_live(&state);
+    CHECK(!state.match.host && state.match.can_ready);
     CHECK(state.match.minutes == 15 && strcmp(state.match.name, "Friday") == 0);
     client.game_count = 0;
     rac4_front_live(&state);
@@ -2120,6 +2140,7 @@ int main(void) {
     test_games();
     test_listed();
     test_full_room();
+    test_solo_room();
     test_room();
     test_voice();
     test_results();

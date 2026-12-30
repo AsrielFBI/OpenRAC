@@ -134,8 +134,10 @@ there is no network, and a match with no network runs as on the disc.
   (0x0015F110, 0x0015F1D0, 0x0015F228), so the port gives them the object the callback is about.
 - **The host gives the settings up** when a match starts (0x0015F0D0). The port keeps them the host's
   and passes them on when he leaves.
-- **Starting a match** closes the room to new players. State 7 in slot 0 and the room clock plus
-  4 s at `settings` + 0x1A0 start the countdown. The map loads through 0x0015F0D0 and 0x0045CA60.
+- **Starting a match** closes the room to new players. The [host can start alone](MP_ROOMS.md)
+  or with all guests ready. State 7 in slot 0 and the room clock plus 4 s at `settings` + 0x1A0
+  start the countdown. At map load the port copies the player count at +0x1A6 to +0x1A8 as
+  `mp_lobby_menu_start_game` does. The map loads through 0x0015F0D0 and 0x0045CA60.
 
 ### Waiting for other players
 
@@ -337,7 +339,7 @@ through the packet handler as `PACKET_PARTY` with the opcode `PARTY_LIST2` first
 | `rac4_mp_match_create(&advert, &player)`, `_create2(…, rest, size)` | makes a room |
 | `rac4_mp_match_join(code, &player)`, `_join2(&player, rest, size)` | joins one |
 | `rac4_mp_match_change(slot, team, skin, ready)` | this console's own slots, while staging |
-| `rac4_mp_match_can_start()`, `_start()` | the host: every guest is ready, and go |
+| `rac4_mp_match_can_start()`, `_start()` | the host alone or with every guest seated and ready |
 | `rac4_mp_match_countdown()` | seconds to the map, -1 before the start |
 | `rac4_mp_match_leave()` | leaves the room, the link stays |
 | `rac4_mp_match_update()` | called by `net_update` in level 0 and on the map |
@@ -395,7 +397,7 @@ and those of the parts. A resume sends the same bits. Width 24 also means the id
 
 **A room** is `PARTY_CREATE` (title, `rac4-60-1`, locals u8, capacity u8) followed by `PARTY_ADVERT`; or
 CREATE2 followed by the same advert. Every member needs `PARTY_INFO` and `PARTY_SLOTS`, whose seat is
-the DME client on every console. `PARTY_STATE` 1 comes from the host as it starts.
+the DME client on every console. The host sends `PARTY_STATE` with started 1 and open 0 at START.
 
 **The advert**, 126 bytes: version u8 = 1, mode u8 (section 5), level u8 (41 to 54), players u8, capacity
 u8, started u8, name 32 bytes, then the 0x58 bytes of rules at 38.
@@ -447,9 +449,13 @@ start broadcast and the final result keep their disc layouts.
 A player's score is his Conquest score in that mode; in the others kills less suicides (not on the hill),
 ten for each capture and his seconds on the hill **C**.
 
-**The host's report for signed results** (`EXT_RESULTS`, not sent yet): width u8 (at least 10), reason u8,
-winner i32, u16[10] team scores, then for each slot u16 kills, deaths, suicides, u8 captures, u8 saves,
-u16 objective.
+**The host's report for signed results** (`EXT_RESULTS`, `host/mp_report.c`). A solo start sends
+neither checkpoints nor final reports. The server needs two starting sessions to track a match.
+The host checks the saved starting count even if the current player count changes.
+
+After `RESULTS_START`, a report carries the operation u8, match id (16 bytes), epoch i32, sequence
+i32, width u8 (at least 10), reason u8, winner i32, u16[10] team scores, then for each slot u16
+kills, deaths, suicides, u8 captures, u8 saves, u16 objective.
 
 ## 12. Movement in rooms of 24
 

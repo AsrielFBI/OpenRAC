@@ -367,11 +367,28 @@ std::string room_wait_text(const openrac_front_match& match, bool& map) {
     std::string wait = map_wait_text(match);
     map = !wait.empty();
 
-    return map                      ? wait
-           : match.players < 2      ? say("Waiting for players")
-           : !everyone_ready(match) ? say("Waiting for everyone to be ready")
-           : match.host != 0        ? say("Everyone is ready")
-                                    : say("Waiting for the host to start");
+    // The map must be available even when the host plays alone.
+    if (map) {
+        return wait;
+    }
+
+    // A joining guest can hold up START before the next row appears.
+    if (match.players == 1 && match.host != 0 && match.can_start != 0) {
+        return say("You may start alone");
+    }
+
+    // Wait for the missing player even if every visible row is ready.
+    if (match.players <= 1 || (match.host != 0 && match.can_start == 0 && everyone_ready(match))) {
+        return say("Waiting for players");
+    }
+
+    // Each guest has a READY button until the countdown starts.
+    if (!everyone_ready(match)) {
+        return say("Waiting for everyone to be ready");
+    }
+
+    // Only the host can start the countdown.
+    return match.host != 0 ? say("Everyone is ready") : say("Waiting for the host to start");
 }
 
 void take_room_presses(Front& front, const openrac_front_person* selected, bool chat_here) {
