@@ -28,6 +28,7 @@ void games_lists_read() {
     CHECK(rac2.has(3927));  // Grelbin's Arctic Leviathan
     CHECK(rac2.has(4304));  // Grelbin's Y.E.T.I.
     CHECK(rac2.has(2409));  // one of Barlow's turning platforms
+    CHECK(rac2.has(3208));  // the mountain rock behind Aranos' ship
 
     // Their hub is a part of the tower.
     CHECK(!rac2.has(2408));
