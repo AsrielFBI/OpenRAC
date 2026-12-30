@@ -376,8 +376,8 @@ void keep_effect_corners(Kept& k) {
     }
 }
 
-// Keeps where the tick's shaped quads with an id lie, and the last tick's when it was the tick
-// before this one (`adjacent`). `k` holds the tick's effects by now.
+// Prepares this tick's shaped quads for interpolation and keeps the last tick's places when
+// `adjacent`. `k` holds the tick's effects by now.
 void keep_shaped_places(Kept& k, bool adjacent) {
     std::swap(k.prev_shaped_places, k.shaped_places);
     k.shaped_places.clear();
@@ -392,13 +392,7 @@ void keep_shaped_places(Kept& k, bool adjacent) {
         return;
     }
 
-    // Each quad that a frame between ticks may move by its corners gives its place.
-    for (const renderer::EffectQuad& e : k.effects) {
-        // A sprite moves by its centre alone, whatever lies where it was.
-        if (e.id != 0 && !e.rigid) {
-            k.shaped_places.insert(quad_place(e.corner));
-        }
-    }
+    prepare_quad_history(k.effects, k.shaped_places);
 }
 
 // Lets go of the effects, particles and sky sprites the game gave since the last tick.

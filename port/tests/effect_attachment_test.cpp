@@ -1,11 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
 //
-// Effect anchors and the established quad-history rules from scene_hud.cpp, using synthetic
-// captures without renderer instances. Expected positions come from a two-unit interpolated step.
+// Effect anchors and quad history using synthetic captures without renderer instances. Expected
+// positions come from a two-unit step or the current picture's texture boundaries.
+
 #include <array>
+#include <bit>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
+#include <span>
 
 #include "game/common/frontend/effect_attachment.h"
 #include "game/common/frontend/geometry.h"
@@ -14,6 +18,185 @@
 #include "tests/check.h"
 
 namespace {
+
+using openrac::renderer::EffectQuad;
+
+// ---- Picture slices ----
+
+// Makes a horizontal slice of a unit picture, with the same vertical bounds in space and texture.
+// The left edge samples `left` across the image. The callback assigns `ordinal` in draw order.
+EffectQuad picture_slice(float top, float bottom, float left, std::uint32_t ordinal) {
+    EffectQuad quad{};
+
+    quad.id = ordinal;
+    quad.parent = 1;
+    quad.texture = 1;
+
+    // Each of the two rows has two vertices, with homogeneous coordinate at index 3.
+    constexpr std::size_t kAcross = 2;
+
+    // Each row samples the same horizontal interval, narrower in the tinted band.
+    for (std::size_t n = 0; n < kAcross; ++n) {
+        const std::size_t below = n + kAcross;
+
+        quad.corner[n][0] = static_cast<float>(n);
+        quad.corner[below][0] = quad.corner[n][0];
+        quad.corner[n][1] = top;
+        quad.corner[below][1] = bottom;
+        quad.corner[n][3] = 1;
+        quad.corner[below][3] = 1;
+        // The two ends of a centred interval are equally far from the texture edges.
+        quad.st[n][0] = n == 0 ? left : 1.0f - left;
+        quad.st[below][0] = quad.st[n][0];
+        quad.st[n][1] = top;
+        quad.st[below][1] = bottom;
+        // Give the inset band a different uniform tint.
+        quad.rgba[n] = left == 0 || left == 1 ? 1u : 0u;
+        quad.rgba[below] = quad.rgba[n];
+    }
+
+    return quad;
+}
+
+// Checks the start, halfway point and endpoint after the slot lookup and blend of set_effect_quads.
+void check_slice(
+    const EffectQuad& before,
+    const EffectQuad& now,
+    const openrac::frontend::QuadPlaces& previous_places,
+    const openrac::frontend::QuadPlaces& places
+) {
+    // History holds four homogeneous coordinates for each of the four corners.
+    using Corners = std::array<std::array<float, 4>, 4>;
+    const auto last = std::bit_cast<Corners>(before.corner);
+
+    // The cut must match the current texture at every fraction of the tick.
+    for (const float alpha : {0.0f, 0.5f, 1.0f}) {
+        EffectQuad drawn = now;
+
+        // Only a moving quad with the same motion key can borrow corners.
+        if (alpha < 1 && drawn.id != 0 && drawn.motion_key() == before.motion_key()
+            && !openrac::frontend::keeps_place(drawn, last, previous_places, places)) {
+            openrac::frontend::blend_effect_quad(drawn, last, alpha);
+        }
+
+        CHECK(std::bit_cast<Corners>(drawn.corner) == std::bit_cast<Corners>(now.corner));
+    }
+}
+
+// Checks two consecutive captures in draw order, including any new slices.
+void check_picture(std::span<EffectQuad> before, std::span<EffectQuad> now) {
+    openrac::frontend::QuadPlaces previous_places;
+    openrac::frontend::QuadPlaces places;
+
+    openrac::frontend::prepare_quad_history(before, previous_places);
+    openrac::frontend::prepare_quad_history(now, places);
+
+    // The callback numbers the visible slices in order, even when it omits an end slice.
+    for (std::size_t n = 0; n < now.size(); ++n) {
+        CHECK(now[n].parent == 1);
+
+        // Only an existing slot can move a slice.
+        if (n < before.size()) {
+            check_slice(before[n], now[n], previous_places, places);
+        }
+    }
+}
+
+// Keeps the current texture aligned when the inset band wraps from the bottom to the top.
+void test_picture_band_wraps_in_one_tick() {
+    // A six percent band centred at 94 percent wraps to 6 percent in one step. The three
+    // slices take slots 1 to 3 from top to bottom, with a three percent inset in the band.
+    std::array before{
+        picture_slice(0, 0.91f, 0, 1),
+        picture_slice(0.91f, 0.97f, 0.03f, 2),
+        picture_slice(0.97f, 1, 0, 3)
+    };
+    std::array now{
+        picture_slice(0, 0.03f, 0, 1),
+        picture_slice(0.03f, 0.09f, 0.03f, 2),
+        picture_slice(0.09f, 1, 0, 3)
+    };
+
+    check_picture(before, now);
+}
+
+// Keeps a mirrored picture together when the first visible slice changes and a new image is picked.
+void test_picture_band_changes_slots() {
+    // The band covers the last six percent then the first six, with a five percent inset.
+    // The visible pair takes slots 1 and 2 in both pictures.
+    std::array before{picture_slice(0, 0.94f, 1, 1), picture_slice(0.94f, 1, 0.95f, 2)};
+    std::array now{picture_slice(0, 0.06f, 0.95f, 1), picture_slice(0.06f, 1, 1, 2)};
+
+    // A second texture has its own crop.
+    for (EffectQuad& quad : now) {
+        quad.texture = 2;
+
+        // Only the first eighty percent of that picture is visible.
+        for (auto& point : quad.st) {
+            point[1] *= 0.8f;
+        }
+    }
+
+    check_picture(before, now);
+}
+
+// Keeps both passes of a clipped band together when another slice appears above it.
+void test_picture_band_has_two_passes() {
+    // A band centred at two percent starts clipped and advances ten percent. Each slot is
+    // drawn twice except the last full picture overlay, which moves from slot 3 to 4.
+    const EffectQuad band = picture_slice(0, 0.05f, 0.03f, 1);
+    const EffectQuad lower = picture_slice(0.05f, 1, 0, 2);
+    std::array before{band, band, lower, lower, picture_slice(0, 1, 0, 3)};
+    const EffectQuad upper = picture_slice(0, 0.09f, 0, 1);
+    const EffectQuad middle = picture_slice(0.09f, 0.15f, 0.03f, 2);
+    const EffectQuad bottom = picture_slice(0.15f, 1, 0, 3);
+    std::array now{upper, upper, middle, middle, bottom, bottom, picture_slice(0, 1, 0, 4)};
+
+    check_picture(before, now);
+    CHECK(before.back().id == 3);
+    CHECK(now.back().id == 4);
+}
+
+// Preserves the motion of neighbours that share only some of a sliced picture's properties.
+void test_other_shaped_quads_keep_their_slots() {
+    // Two half pictures meet in the middle. Slot 2 samples the central half of the image.
+    const EffectQuad top = picture_slice(0, 0.5f, 0, 1);
+    const EffectQuad bottom = picture_slice(0.5f, 1, 0.25f, 2);
+    EffectQuad other_owner = bottom;
+    EffectQuad other_view = bottom;
+    EffectQuad other_image = bottom;
+    EffectQuad frame_copy = bottom;
+    EffectQuad one_corner = bottom;
+    EffectQuad full_width = picture_slice(0.5f, 1, 0, 2);
+
+    // Each neighbour differs from the inset slice in one respect.
+    other_owner.parent = 2;
+    other_view.view = 1;
+    other_image.image = 1;
+    frame_copy.frame_copy = true;
+    one_corner.corner[0][0] = 1;
+
+    // Keep the band's tint while removing the inset.
+    for (std::uint32_t& colour : full_width.rgba) {
+        colour = bottom.rgba[0];
+    }
+
+    const std::array others{
+        other_owner, other_view, other_image, frame_copy, one_corner, full_width
+    };
+
+    // A change of owner, view, image, edge or crop rules out a shared cut.
+    for (const EffectQuad& other : others) {
+        std::array pair{top, other};
+        openrac::frontend::QuadPlaces places;
+
+        openrac::frontend::prepare_quad_history(pair, places);
+        CHECK(pair.front().id == top.id);
+        CHECK(pair.back().id == bottom.id);
+    }
+}
+
+// ---- Effect anchors ----
 
 // Resolves a callback-only object and aligns geometry produced on different ticks.
 void test_meshless_anchor_aligns_body_and_outline() {
@@ -324,6 +507,10 @@ void test_quads_in_place_keep_their_place() {
 
 // Runs the captured-anchor regression cases without game data or a graphics device.
 int main() {
+    test_picture_band_wraps_in_one_tick();
+    test_picture_band_changes_slots();
+    test_picture_band_has_two_passes();
+    test_other_shaped_quads_keep_their_slots();
     test_meshless_anchor_aligns_body_and_outline();
     test_missing_anchors_have_no_transform();
     test_discontinuous_anchors_are_not_interpolated();

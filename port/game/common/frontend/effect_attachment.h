@@ -58,6 +58,10 @@ void blend_effect_quad(
 // The places (quad_place) of a tick's effect quads.
 using QuadPlaces = std::unordered_set<std::uint64_t>;
 
+// Records this tick's shaped quad positions in `places` and drops unstable motion ids from slices
+// of one picture. Runs once in draw order before either tick can use those ids for interpolation.
+void prepare_quad_history(std::span<renderer::EffectQuad> quads, QuadPlaces& places);
+
 // A key for where an effect quad lies: its four corners, bit for bit. Quads with one key lie on
 // each other.
 [[nodiscard]] std::uint64_t quad_place(const float (&corner)[4][4]);

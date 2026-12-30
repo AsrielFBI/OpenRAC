@@ -6,7 +6,9 @@
 
 #include <algorithm>
 #include <bit>
+#include <cmath>
 #include <cstddef>
+#include <span>
 
 #include "game/common/frontend/geometry.h"
 #include "game/common/profile.h"
@@ -49,6 +51,48 @@ renderer::Vec3 place_of(const float (&corner)[4]) {
 renderer::Vec3 place_of(const std::array<float, 4>& corner) {
     return {corner[0], corner[1], corner[2]};
 }
+
+// ---- Picture slices ----
+
+// Checks for a flat tint and a rectangular texture crop centred across the picture.
+bool is_picture_slice(const renderer::EffectQuad& quad) {
+    const auto& colour = quad.rgba;
+    const auto& uv = quad.st;
+
+    // The strip's upper pair is 0 and 1, its lower pair 2 and 3.
+    const bool uniform = colour[0] == colour[1] && colour[0] == colour[2] && colour[0] == colour[3];
+    const bool rows = uv[0][1] == uv[1][1] && uv[2][1] == uv[3][1];
+    const bool columns = uv[0][0] == uv[2][0] && uv[1][0] == uv[3][0];
+
+    return uniform && rows && columns && uv[0][0] + uv[1][0] == 1.0f;
+}
+
+// Checks whether a full-width slice meets a tinted inset band of the same picture.
+bool share_picture(const renderer::EffectQuad& above, const renderer::EffectQuad& below) {
+    // Only consecutive draws from one callback owner in one view can share a moving cut.
+    if (above.parent == 0 || above.parent != below.parent || above.view != below.view
+        || above.texture != below.texture || above.image != below.image
+        || above.rgba[0] == below.rgba[0]) {
+        return false;
+    }
+
+    // Either side of the cut can be the band, and the picture can be mirrored.
+    const float first = above.st[1][0] - above.st[0][0];
+    const float second = below.st[1][0] - below.st[0][0];
+    const bool full_width = std::abs(first) == 1.0f || std::abs(second) == 1.0f;
+
+    // The other slice must have a smaller span in the same direction.
+    if (!full_width || first * second <= 0 || first * second >= 1) {
+        return false;
+    }
+
+    // Both ends of the lower edge (2, 3) meet the upper edge (0, 1) in world space.
+    return is_picture_slice(above) && is_picture_slice(below)
+           && place_of(above.corner[2]) == place_of(below.corner[0])
+           && place_of(above.corner[3]) == place_of(below.corner[1]);
+}
+
+// ---- Quad motion ----
 
 // Whether `previous` holds the corners of `quad` itself, moved by `step` (its centre's move). It
 // is another quad when a corner moves apart from the centre by more than kMaximumCornerSpread of
@@ -111,6 +155,51 @@ std::uint64_t hash_floats(const float* values) {
 }
 
 }  // namespace
+
+void prepare_quad_history(std::span<renderer::EffectQuad> quads, QuadPlaces& places) {
+    std::size_t previous = 0;
+
+    // Only shaped quads with a slot can move by their corners.
+    for (std::size_t n = 0; n < quads.size(); ++n) {
+        const renderer::EffectQuad& quad = quads[n];
+
+        // Sprites and unnamed draws also separate runs of slices.
+        if (quad.id == 0 || quad.rigid) {
+            previous = n + 1;
+            continue;
+        }
+
+        const std::uint64_t place = quad_place(quad.corner);
+
+        places.insert(place);
+
+        // Only world pictures drawn from an image or panel have these cuts.
+        if (quad.untextured || quad.frame_copy || quad.kept_picture != 0 || quad.sky
+            || quad.key != 0 || (quad.texture == 0 && quad.image == 0)) {
+            previous = n + 1;
+            continue;
+        }
+
+        const std::size_t first = n;
+
+        // A blend can take several passes over the same quad. All share one motion slot.
+        while (n + 1 < quads.size() && quads[n + 1].motion_key() == quad.motion_key()
+               && quad_place(quads[n + 1].corner) == place) {
+            ++n;
+        }
+
+        // A rolling band moves the cut through the picture and can take another slice's slot.
+        // Its corners belong to this tick's crop. The camera and any anchor still move normally.
+        if (previous < first && share_picture(quads[previous], quad)) {
+            // Neither side of the cut can supply corners to the next tick's occupant.
+            for (renderer::EffectQuad& slice : quads.subspan(previous, n + 1 - previous)) {
+                slice.id = 0;
+            }
+        }
+
+        previous = first;
+    }
+}
 
 std::uint64_t quad_place(const float (&corner)[4][4]) {
     return hash_floats(&corner[0][0]);
