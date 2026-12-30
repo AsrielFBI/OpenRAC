@@ -453,6 +453,7 @@ struct State {
     bool shot_when_shut =
         false;  // a screenshot asked for in it, taken once it is out of the picture
     bool audio_delay_test = false;    // The light and the click of the menu's Audio delay test go
+    bool sound_more = false;          // More sound settings is unfolded in the menu
     bool menu_confirm_reset = false;  // Enhanced "Reset" pressed once; pressed again, it resets
     bool quit_asked = false;          // Quit pressed in the drawer: its confirmation is shown
     bool quit_focus = false;          // the confirmation's first row takes the focus once

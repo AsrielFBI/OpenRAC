@@ -669,10 +669,28 @@ int* kind_volume(Id id, settings::Settings& set) {
     }
 }
 
+// Returns whether entry `id` is one of the sound's settings folded under More sound settings.
+bool rare_sound_setting(Id id) {
+    return id == Id::VolumeMovies || id == Id::VolumeMenu || id == Id::VolumeChat
+           || id == Id::SoundFilter || id == Id::AudioDelay || id == Id::AudioDelayTest
+           || id == Id::MuteInBackground || id == Id::SoundEffectList;
+}
+
 // Returns what entry `id` of the sound's settings shows now; nothing for another.
 std::optional<Item> sound_item(Id id, std::uint8_t /*where*/) {
     settings::Settings& set = settings::get();
     Item it;
+
+    // A row that opens the fold: nothing of its own.
+    if (id == Id::SoundMore) {
+        return it;
+    }
+
+    // Off or on, as saved.
+    if (id == Id::MuteInBackground) {
+        it.on = set.mute_unfocused;
+        return it;
+    }
 
     // One of the volumes.
     if (const int* const percent = kind_volume(id, set)) {
@@ -702,9 +720,18 @@ std::optional<Item> sound_item(Id id, std::uint8_t /*where*/) {
         return it;
     }
 
-    // Its rows are the effects.
+    // All the effects together.
     if (id == Id::SoundEffects) {
-        it.shown = it.shown && taunter::effect_count() != 0;
+        const SoundEffectsNow now = sound_effects_now();
+
+        it.value = now.value;
+        it.can_lower = now.any;
+        it.can_raise = !now.all;
+        return it;
+    }
+
+    // Its rows are the effects.
+    if (id == Id::SoundEffectList) {
         return it;
     }
 
@@ -757,9 +784,6 @@ std::optional<Item> game_item(Id id, std::uint8_t /*where*/) {
             it.can_lower = set.volume > 0;
             // The volume runs 0 to 100 %.
             it.can_raise = set.volume < 100;
-            return it;
-        case Id::MuteInBackground:
-            it.on = set.mute_unfocused;
             return it;
         case Id::SkipCutscenes:
             it.on = set.skip_cutscenes;
@@ -1084,7 +1108,6 @@ ItemPart item_part(Id id) {
             return &enhanced_pages_item;
         case Id::FilePlaces:
         case Id::Volume:
-        case Id::MuteInBackground:
         case Id::SkipCutscenes:
         case Id::ExpandedCutscenes:
         case Id::PhotoMode:
@@ -1102,6 +1125,9 @@ ItemPart item_part(Id id) {
         case Id::AudioDelay:
         case Id::AudioDelayTest:
         case Id::SoundEffects:
+        case Id::SoundMore:
+        case Id::SoundEffectList:
+        case Id::MuteInBackground:
             return &sound_item;
         case Id::ControlsFile:
         case Id::ControlsPlayer:
@@ -1589,6 +1615,13 @@ std::optional<bool> sound_act(Id id, int by) {
         s.audio_delay_test = !s.audio_delay_test;
         return false;
     } else if (id == Id::SoundEffects) {
+        set_all_sound_effects(by > 0);
+    } else if (id == Id::SoundMore) {
+        // Not saved. The delay test ends when the row that stops it goes.
+        s.sound_more = !s.sound_more;
+        s.audio_delay_test = s.audio_delay_test && s.sound_more;
+        return false;
+    } else if (id == Id::SoundEffectList) {
         // Its rows do it themselves.
         return false;
     } else {
@@ -1904,6 +1937,8 @@ ActPart act_part(Id id) {
         case Id::AudioDelay:
         case Id::AudioDelayTest:
         case Id::SoundEffects:
+        case Id::SoundMore:
+        case Id::SoundEffectList:
             return &sound_act;
         case Id::ControlsFile:
         case Id::ControlsPlayer:
@@ -2415,8 +2450,20 @@ bool action_entry(Id id, const Item& it, const std::string& label) {
 
     ImGui::BeginDisabled(!it.enabled);
 
+    RowRight right;
+
+    // The row over a fold has an arrow: down while it is shut, up while it is open.
+    if (id == Id::SoundMore) {
+        right = [](ImDrawList* list, ImVec2 at) {
+            const float way = s.sound_more ? -1.0f : 1.0f;
+
+            // The tip is off the middle by half the arrow's height.
+            arrow(list, ImVec2(at.x - dp(4.0f), at.y + dp(2.5f) * way), 0.0f, way, ui().amber);
+        };
+    }
+
     // A greyed-out row takes no press.
-    if (menu_row(label.c_str(), ink) && it.enabled) {
+    if (menu_row(label.c_str(), ink, right) && it.enabled) {
         close = act(id, 1);
     }
 
@@ -2448,6 +2495,11 @@ void draw_entry(Id id, std::uint8_t where) {
 
     // An entry this screen does not offer draws nothing.
     if (!menu::offered(e, where)) {
+        return;
+    }
+
+    // Folded away. The online menu, which has no fold, reads the entries itself and shows them.
+    if (!s.sound_more && rare_sound_setting(id)) {
         return;
     }
 
@@ -2493,7 +2545,7 @@ void draw_entry(Id id, std::uint8_t where) {
                 match_room_panel();
             } else if (id == Id::MultiplayerChat || id == Id::ChatControls) {
                 chat_panel(id == Id::ChatControls);
-            } else if (id == Id::SoundEffects) {
+            } else if (id == Id::SoundEffectList) {
                 sound_effects_panel();
             } else {
                 draw_controls_panel(id);

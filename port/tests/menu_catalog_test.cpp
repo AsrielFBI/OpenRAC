@@ -322,11 +322,11 @@ void test_each_entry_keeps_its_screens() {
 
     CHECK(per_where[1] == 15);
     CHECK(per_where[2] == 5);
-    CHECK(per_where[3] == 88);
+    CHECK(per_where[3] == 90);
     CHECK(per_where[5] == 1);
     CHECK(per_where[7] == 13);
     CHECK(per_where[0] == 0 && per_where[4] == 0 && per_where[6] == 0);
-    CHECK(h == 0xd75964d7u);
+    CHECK(h == 0xae0770fcu);
 }
 
 // Checks that `name` is lower case letters, digits and _ only.
@@ -363,6 +363,7 @@ void names_each_option_once() {
     CHECK(option_named("audio_delay") == Id::AudioDelay);
     CHECK(option_named("audio_delay_test") == Id::AudioDelayTest);
     CHECK(option_named("sound_effects") == Id::SoundEffects);
+    CHECK(option_named("sound_more") == Id::SoundMore);
     CHECK(option_named("mute_in_background") == Id::MuteInBackground);
     CHECK(option_named("early_lighting_quality") == Id::EarlyLightingQuality);
     CHECK(!option_named("no_such_option"));

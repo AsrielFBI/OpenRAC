@@ -171,11 +171,15 @@ public:
     }
 
     // Reads samples with `filter` from the next frames on, Clean or Original.
-    void set_filter(Filter filter) noexcept {
-        m_wanted_filter.store(filter, std::memory_order_relaxed);
+    void set_filter(Filter filter) noexcept { set_filters(filter, filter); }
+
+    // The same with `game` for the sounds of the game's banks, and `rest` for recordings and the port's sounds.
+    void set_filters(Filter game, Filter rest) noexcept {
+        m_wanted_game_filter.store(game, std::memory_order_relaxed);
+        m_wanted_filter.store(rest, std::memory_order_relaxed);
     }
 
-    // Returns how samples are read.
+    // Returns how recordings and the port's sounds are read.
     [[nodiscard]] const Resampler& resampler() const noexcept { return m_resampler; }
 
     // Returns the effects.
@@ -208,6 +212,8 @@ private:
 
     // Begins the next `frames` frames of every bus, silent.
     void clear(std::size_t frames) noexcept;
+    // Has `resampler` read with the filter `wanted` names.
+    void follow(Resampler& resampler, const std::atomic<Filter>& wanted) noexcept;
     // Adds what is still to come of the sounds that were cut.
     void add_tails() noexcept;
     // Leaves the next `frames` frames of `voice` where `route` has them go. The voice does not
@@ -254,11 +260,13 @@ private:
     // Adds `frames` to `out`, times `volume` on its way.
     static void add(std::span<const float> frames, Ramp volume, std::span<float> out) noexcept;
 
-    Resampler m_resampler;  // How every sample is read.
+    Resampler m_resampler;       // How recordings and the port's sounds are read.
+    Resampler m_game_resampler;  // How the sounds of the game's banks are.
     std::array<Resampler, 2> m_filters{
         Resampler(Filter::Clean), Resampler(Filter::Original)
     };  // What it may become: made here, since the mixer thread may not.
-    std::atomic<Filter> m_wanted_filter;            // set_filter()'s. Atomic.
+    std::atomic<Filter> m_wanted_filter;            // set_filters()'s for the rest. Atomic.
+    std::atomic<Filter> m_wanted_game_filter;       // And for the game's sounds. Atomic.
     std::array<Bus, kVolumeGroups> m_group_buses;   // By volume group.
     std::array<Voice, kGameVoices> m_game;          // The library's voices.
     std::array<Route, kGameVoices> m_routes{};      // By voice of m_game.

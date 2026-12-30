@@ -63,7 +63,9 @@ constexpr Bus bus_of_port(std::size_t place) noexcept {
 
 Mixer::Mixer(const std::array<Bus, kVolumeGroups>& buses, const Resampler& resampler)
     : m_resampler(resampler),
+      m_game_resampler(resampler),
       m_wanted_filter(resampler.filter()),
+      m_wanted_game_filter(resampler.filter()),
       m_group_buses(buses),
       m_effects(effect_rows(), kGameVoices + kPortVoices, false) {
     // An atomic has no fill.
@@ -155,7 +157,7 @@ void Mixer::leave_voice(const Voice& voice, const Route& route, std::int32_t fra
     const std::span<float> part = next.first(frames);
 
     // A copy plays on.
-    Voice(voice).add_to(m_resampler, part);
+    Voice(voice).add_to(m_game_resampler, part);
 
     if (route.dry) {
         leave(route.bus, part);
@@ -261,7 +263,7 @@ void Mixer::run_with_effects(
     Voice& source, std::size_t voice, std::span<float> out, bool last
 ) noexcept {
     std::ranges::fill(out, 0.0f);
-    source.add_to(m_resampler, out);
+    source.add_to(m_game_resampler, out);
     m_effects.sound(voice, SoundKind::Game, m_routes[voice].place, out, last);
 }
 
@@ -279,7 +281,7 @@ void Mixer::run_placed(
             send[n] += sides[n];
         }
     } else {
-        source.add_to(m_resampler, sides, send);
+        source.add_to(m_game_resampler, sides, send);
     }
 
     // The game's pan is in the two gains; the power of both together is how loud it wants the sound.
@@ -496,11 +498,16 @@ void Mixer::clear(std::size_t frames) noexcept {
     m_reverb_send.clear(frames);
     m_field->begin(frames);
     m_effects.begin(frames);
-    const Filter filter = m_wanted_filter.load(std::memory_order_relaxed);
+    follow(m_game_resampler, m_wanted_game_filter);
+    follow(m_resampler, m_wanted_filter);
+}
+
+void Mixer::follow(Resampler& resampler, const std::atomic<Filter>& wanted) noexcept {
+    const Filter filter = wanted.load(std::memory_order_relaxed);
 
     // The player's other choice.
-    if (filter != m_resampler.filter()) {
-        m_resampler = m_filters[filter == Filter::Original ? 1 : 0];
+    if (filter != resampler.filter()) {
+        resampler = m_filters[filter == Filter::Original ? 1 : 0];
     }
 }
 
@@ -541,7 +548,7 @@ void Mixer::mix_game(std::size_t voice, std::size_t frames) noexcept {
         NextFrames nowhere;
 
         m_game[voice].add_to(
-            m_resampler,
+            m_game_resampler,
             route.reverb ? m_sends[on].use() : nowhere.first(static_cast<std::int32_t>(frames))
         );
         return;
@@ -552,7 +559,7 @@ void Mixer::mix_game(std::size_t voice, std::size_t frames) noexcept {
 
     // The voice is run once, and what it gives goes to both.
     if (!m_effects.at(EffectPlace::Sounds)) {
-        m_game[voice].add_to(m_resampler, dry, send);
+        m_game[voice].add_to(m_game_resampler, dry, send);
         return;
     }
 

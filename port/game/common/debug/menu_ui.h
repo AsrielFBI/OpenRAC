@@ -361,7 +361,18 @@ void draw_controls_panel(menu::Id id);
 bool keyboard_mouse_shown();
 void keyboard_mouse_panel();
 
-// The Sound effects panel (debug/menu_sound.cpp): a switch for each of the sound engine's effects.
+// What the menu says of all the sound engine's extra effects together: Off, On, or Custom for some.
+struct SoundEffectsNow {
+    const char* value = "";  // The word for it.
+    bool any = false;        // One or more is on.
+    bool all = false;        // Every one is on.
+};
+
+// Returns how many of the extra effects the player has on (debug/menu_sound.cpp).
+SoundEffectsNow sound_effects_now();
+// Turns every extra effect on or off, for the caller to save.
+void set_all_sound_effects(bool on);
+// The extra effects one by one: a switch for each.
 void sound_effects_panel();
 
 // The Storage tab's rows (debug/menu_files.cpp): each folder OpenRAC writes to, opened when pressed.

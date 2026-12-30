@@ -454,7 +454,7 @@ struct Settings {
     bool low_latency_frames = false;
     int volume = 100;  // of everything the port plays, 0 (nothing at all) to 100 (as mixed)
     // The volume of each kind of sound under that one, 0 to 100, over the game's own options; and
-    // whether sounds are read as the console does it, darker.
+    // whether music and speech are read as the console does it, darker (the game's sounds always are).
     int volume_effects = 100;
     int volume_music = 100;
     int volume_speech = 100;

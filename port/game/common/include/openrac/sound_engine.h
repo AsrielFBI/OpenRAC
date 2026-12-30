@@ -169,7 +169,7 @@ enum {
 };
 
 /* The player's settings of the sound engine (docs/port/SETTINGS.md): the volume of each kind of sound,
- * 0 to 1, over the game's own, whether samples are read as the console does it, and what the mix is made
+ * 0 to 1, over the game's own, whether recordings are read as the console does it, and what the mix is made
  * for. The volume of everything is the caller's. */
 typedef struct openrac_sound_settings {
     float effects; /* the game's sounds, and the mods' */

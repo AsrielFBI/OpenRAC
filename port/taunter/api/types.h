@@ -142,7 +142,7 @@ struct PlayerSettings {
     float movies = 1.0f;           // The movies on the disc.
     float menu = 1.0f;             // The port's menu.
     float chat = 1.0f;             // The other players' voices.
-    bool original_filter = false;  // Samples are read as the console does it, darker.
+    bool original_filter = false;  // Recordings too are read as the console does it, darker.
     std::uint32_t effects_on = 0;  // The effects that are on (api/effects.h, EffectSet).
 };
 

@@ -243,7 +243,11 @@ void PlayingEngine::apply(const PlayerSettings& settings) {
 
     // A developer's word goes over the player's.
     if (!m_filter_asked) {
-        mixer.set_filter(settings.original_filter ? Filter::Original : Filter::Clean);
+        // The game's sounds are as on the console either way. Many have a rate of 8 to 16 kHz, and Clean leaves
+        // nothing above half of it, which sounds muffled; the console's filter adds treble there (measured).
+        mixer.set_filters(
+            Filter::Original, settings.original_filter ? Filter::Original : Filter::Clean
+        );
     }
 }
 
@@ -251,6 +255,7 @@ void PlayingEngine::mix(
     std::span<float> out, bool as_audio_thread, Layout layout, std::span<float> around
 ) {
     const bool repeats = m_recordings.reads_at_once();
+
     // Asked once, so that all of it is held or nothing. In step nothing ever is: a slow tick, or the port's menu, is
     // this computer's alone.
     const bool held =

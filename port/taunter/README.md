@@ -83,7 +83,7 @@ uses the formats, the end of the mix (`mix/master.h`), the output and the menu's
 | `sequencer/library_rules.h` | `LibraryRules`: how loud each version of the console's library plays recordings, movies and a sound in the middle; a movie that another driver plays (`GameSound::library_movies`) has none of it |
 | `sequencer/volume.h`, `sequencer/random.h` | the library's volumes, pans and random numbers. The third version squares the sound, tone and group volumes separately and keeps the requested volume linear |
 | `dsp/sample.h`, `dsp/envelope.h`, `dsp/voice.h` | `Sample`, a sound decoded whole; `Envelope`, a tone's loudness over time; `Voice`, which plays the one through the other |
-| `dsp/resampler.h` | `Resampler`: how a sample is read between its frames and at any speed: Clean (a sinc over 32 frames) and Original (the console's, `dsp/console_weights.h`) |
+| `dsp/resampler.h` | `Resampler`: how a sample is read between its frames and at any speed: Clean (a sinc over 32 frames; recordings and the port's sounds) and Original (the console's, `dsp/console_weights.h`; the game's sounds) |
 | `dsp/stretch.h` | `Stretch`: a sound slower or faster at its own pitch: it repeats beats of a voice, or leaves some out |
 | `dsp/sinc.h` | Clean's sums in plain C++, for SSE2 and AVX2 (`sinc_x86.cpp`) and for NEON (`sinc_neon.cpp`) |
 | `mix/mixer.h`, `mix/bus.h` | `Mixer`: the two pools of voices, what is summed where, and the player's volume of each `Bus` |
@@ -147,7 +147,7 @@ that the output would, and the device plays that from the `TickFeed`.
 ## Effects
 
 What the port can add to the game's sound. All are off until the player turns them on (Game,
-Sound, Sound effects; `sound_effects` in settings.ini, by the names here), and with all of them off the mix is what it
+Sound, Extra effects; `sound_effects` in settings.ini, by the names here), and with all of them off the mix is what it
 was without them, bit for bit. They read the game and never change it. In a match one that could give an advantage
 has to be the same for every player; as long as nothing says so to all of them, it is off for each.
 

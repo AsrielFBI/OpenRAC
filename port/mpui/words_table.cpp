@@ -3427,7 +3427,8 @@ constexpr Words kWords[]{
     {"Movies", "Vidéos", "Filme", "Vídeos", "Video"},
     {"Menu", "Menu", "Menü", "Menú", "Menu"},
     {"Chat", "Chat", "Chat", "Chat", "Chat"},
-    {"Sound filter", "Filtre audio", "Tonfilter", "Filtro de sonido", "Filtro audio"},
+    {"Extra effects", "Effets en plus", "Zusatzeffekte", "Efectos extra", "Effetti extra"},
+    {"Music filter", "Filtre musical", "Musikfilter", "Filtro de música", "Filtro musica"},
     {"Sound output", "Sortie audio", "Tonausgabe", "Salida de audio", "Uscita audio"},
     {"Audio delay", "Retard audio", "Tonverzögerung", "Retardo de audio", "Ritardo audio"},
     {"Mute in background",
@@ -3917,12 +3918,28 @@ constexpr Words kWords[]{
      "Lautstärke aller anderen Spieler zusätzlich zu den Sprachchat-Einstellungen.",
      "Volumen de las voces de los demás jugadores además de los ajustes del chat de voz.",
      "Volume delle voci degli altri giocatori oltre alle impostazioni della chat vocale."},
-    {"Clean plays sounds and music as they were recorded. Original is darker, as the console "
-     "played them.",
-     "Le son clair respecte l'enregistrement. Le son d'origine est plus sourd, comme sur console.",
-     "Klar gibt Ton und Musik wie aufgenommen wieder. Original klingt dunkler wie auf der Konsole.",
-     "El sonido limpio respeta la grabación. El original suena más apagado, como en la consola.",
-     "Il suono pulito rispetta la registrazione. Quello originale è più cupo, come sulla console."},
+    {"Clean plays music and speech as they were recorded. Original is darker, as on the console. "
+     "The game's sounds are always as on the console.",
+     "Le son clair respecte l'enregistrement de la musique et des voix. Le son d'origine est plus "
+     "sourd, comme sur console. Les effets du jeu sont toujours comme sur console.",
+     "Klar gibt Musik und Sprache wie aufgenommen wieder. Original klingt dunkler wie auf der "
+     "Konsole. Die Effekte des Spiels klingen immer wie auf der Konsole.",
+     "El sonido limpio respeta la grabación de música y voces. El original suena más apagado, como "
+     "en la consola. Los efectos del juego siempre suenan como en la consola.",
+     "Il suono pulito rispetta la registrazione di musica e voci. Quello originale è più cupo, "
+     "come "
+     "sulla console. Gli effetti del gioco sono sempre come sulla console."},
+    {"Sounds change behind walls, far away, in rooms and under water. The console had none of "
+     "this. In a match most of them stay off.",
+     "Les sons changent derrière un mur, au loin, dans une pièce et sous l'eau. La console n'avait "
+     "rien de tout cela. En match, la plupart restent désactivés.",
+     "Töne ändern sich hinter Wänden, in der Ferne, in Räumen und unter Wasser. Auf der Konsole "
+     "gab "
+     "es das nicht. In einem Match bleiben die meisten aus.",
+     "Los sonidos cambian tras las paredes, a lo lejos, en salas y bajo el agua. La consola no lo "
+     "tenía. En una partida casi todos quedan desactivados.",
+     "I suoni cambiano dietro i muri, in lontananza, nelle stanze e sott'acqua. La console non lo "
+     "faceva. In partita quasi tutti restano disattivati."},
     {"What you listen with. Headphones puts the sounds around your head, for one player. Surround "
      "needs a device with as many speakers; without them the sound is stereo.",
      "Le casque place les sons autour d'un joueur. Le son surround passe en stéréo si le nombre de "

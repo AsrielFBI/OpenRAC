@@ -673,6 +673,8 @@ void test_the_players_volumes() {
 
     openrac_sound_stop_all();
     openrac_stream_stop(0);
+    // The settings name the filter too, so both are measured with it.
+    openrac_sound_apply_settings(&whole);
     after_the_fade();
     CHECK(play(bank, 0) != 0);
     render(kShort);

@@ -4,11 +4,13 @@
 // Reads a sample at any speed: between its frames, and past the frames of a faster one. Two filters
 // (the plan's chapter 10):
 //
-// - Clean, the default: a windowed sinc over 32 frames. What it adds to a tone is about what 16 bits
-//   add. Faster than the output's rate it lets fewer high tones through, so that they do not come back
-//   as others.
-// - Original: the console's own four frames and table (console_weights.h), in its whole numbers and
-//   at its 1/4096 steps of speed. Darker, and as on the console nothing is done against tones too high.
+// - Clean, for recordings and the port's sounds: a windowed sinc over 32 frames. What it adds to a
+//   tone is about what 16 bits add. Faster than the output's rate it lets fewer high tones through, so
+//   that they do not come back as others.
+// - Original, for the game's sounds: the console's own four frames and table (console_weights.h), in
+//   its whole numbers and at its 1/4096 steps of speed. Darker below half a sample's rate. Above it, it
+//   adds treble that is not in the sample; sounds of 8 to 16 kHz are muffled without it. As on the
+//   console nothing is done against tones too high.
 
 #pragma once
 

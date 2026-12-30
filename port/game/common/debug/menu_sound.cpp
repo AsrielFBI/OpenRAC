@@ -42,6 +42,26 @@ Seen g_seen{};
 
 // NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
 
+// Returns the extra effects the player has on.
+taunter::EffectSet chosen_effects() {
+    const settings::Settings& set = settings::get();
+
+    return set.sound_effects ? taunter::effects_named(*set.sound_effects)
+                             : taunter::usual_effects();
+}
+
+// Returns every extra effect there is.
+taunter::EffectSet every_effect() {
+    taunter::EffectSet all = 0;
+
+    // A bit for each row of the engine's list.
+    for (std::size_t n = 0; n < taunter::effect_count(); ++n) {
+        all |= taunter::EffectSet{1} << n;
+    }
+
+    return all;
+}
+
 }  // namespace
 
 void menu_sound(MenuSound sound) {
@@ -76,10 +96,26 @@ void menu_sounds_frame() {
     g_played = false;
 }
 
+SoundEffectsNow sound_effects_now() {
+    const taunter::EffectSet on = chosen_effects();
+
+    // None.
+    if (on == 0) {
+        return {.value = "Off"};
+    }
+
+    const bool all = on == every_effect();
+
+    return {.value = all ? "On" : "Custom", .any = true, .all = all};
+}
+
+void set_all_sound_effects(bool on) {
+    settings::get().sound_effects = on ? taunter::names_of(every_effect()) : std::string();
+}
+
 void sound_effects_panel() {
     settings::Settings& set = settings::get();
-    const taunter::EffectSet on =
-        set.sound_effects ? taunter::effects_named(*set.sound_effects) : taunter::usual_effects();
+    const taunter::EffectSet on = chosen_effects();
 
     // A row an effect: what it is comes from the engine's own list.
     for (std::size_t n = 0; n < taunter::effect_count(); ++n) {
@@ -95,8 +131,8 @@ void sound_effects_panel() {
         }
 
         note_hover_row(
-            static_cast<int>(menu::Id::SoundEffects),
-            "Sound effects",
+            static_cast<int>(menu::Id::SoundEffectList),
+            "Extra effects",
             std::string(effect.label),
             std::string(effect.help)
                 + (may ? "" : " Off in a match, where it would have to be the same for all.")

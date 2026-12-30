@@ -221,6 +221,37 @@ void the_filter_is_the_players(std::uint32_t sector) {
     CHECK(mix(Filter::Original, Filter::Clean) == clean);
 }
 
+// Checks that the game's sounds and the recordings can have a filter each.
+void each_kind_has_its_filter(std::uint32_t sector) {
+    // Mixes a sound of the bank or a recording with `game` and `rest`.
+    const auto mix = [sector](bool recording, Filter game, Filter rest) {
+        const auto core = std::make_unique<WholeCore>(Filter::Clean);
+        const std::uint32_t bank = load_bank(*core);
+
+        core->mixer.mixer().set_filters(game, rest);
+
+        if (recording) {
+            core->recordings.play({.sector = sector, .volume = 0x400, .group = 1});
+        } else {
+            core->registry.play(bank, 4, {0x400, -1, 500, 0});
+        }
+
+        core->run(9600);
+
+        return core->mix;
+    };
+
+    // Each by its own, whatever the other has.
+    for (const bool recording : {false, true}) {
+        const std::vector<float> clean = mix(recording, Filter::Clean, Filter::Clean);
+        const std::vector<float> original = mix(recording, Filter::Original, Filter::Original);
+
+        CHECK(clean != original);
+        CHECK(mix(recording, Filter::Original, Filter::Clean) == (recording ? clean : original));
+        CHECK(mix(recording, Filter::Clean, Filter::Original) == (recording ? original : clean));
+    }
+}
+
 // Checks the player's volume of everything: at 1 nothing is touched, a new one is there
 // after 5 ms and nowhere jumps.
 void the_volume_of_everything() {
@@ -260,6 +291,7 @@ int main() {
     at_100_the_mix_is_the_same(sector);
     each_volume_has_its_kind(sector);
     the_filter_is_the_players(sector);
+    each_kind_has_its_filter(sector);
     the_volume_of_everything();
 
     return test::result();
