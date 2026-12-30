@@ -69,6 +69,12 @@ void places_read() {
     CHECK(!rac2.has(7, {525.0f, 329.0f, 216.0f}));
     CHECK(!rac2.has(8, {130.0f, 630.0f, 458.0f}));
 
+    // The parked ship of a level with no landing spot, not one on its spot (Oozla's).
+    CHECK(rac2.has(0, {20.0f, 20.0f, 20.0f}));
+    CHECK(rac2.has(30, {20.0f, 20.0f, 20.0f}));
+    CHECK(!rac2.has(0, {237.0f, 176.0f, 45.0f}));
+    CHECK(!rac2.has(1, {278.0f, 411.4f, 115.3f}));
+
     const openrac::host::DrawDistancePlaces bad{
         "1\t0 0 0\t1 1\t3\nx\t0 0 0\t1 1 1\t3\n2\t0 0 0\t9 9 9\t3\n"
     };

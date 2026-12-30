@@ -1142,7 +1142,8 @@ public:
         return list.has(class_id);
     }
 
-    // The place in game/rac2/draw_distance_places.tsv (the top of Siberius's mountain).
+    // The places in game/rac2/draw_distance_places.tsv (the top of Siberius's mountain, and the spot
+    // where levels with no landing spot park the ship).
     [[nodiscard]] bool keeps_game_draw_distance_at(
         int level, const renderer::Vec3& at
     ) const override {
