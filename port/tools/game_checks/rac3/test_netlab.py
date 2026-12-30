@@ -251,6 +251,13 @@ class CompareTest(unittest.TestCase):
             self.assertEqual(nettrace.mines(thrower, other),
                              {"thrown": 3, "missing": 1, "gone_early": 1, "stayed": 0, "off": 0.5})
 
+    def test_shots_that_lost_their_weapon(self):
+        with tempfile.TemporaryDirectory() as folder:
+            log = Path(folder, "guest")
+            log.write_text("".join(f"probe shot ms=1 slot=0 gadget={gadget} stamp={stamp} lost={lost}\n"
+                                   for gadget, stamp, lost in ((5, 10, 0), (5, 20, 0), (5, 20, 1), (4, 30, 0), (4, 40, 1))))
+            self.assertEqual(nettrace.shots(log), {5: {"seen": 2, "lost": 1}, 4: {"seen": 2, "lost": 1}})
+
     def test_flags_may_be_a_second_apart(self):
         def flag(ms, state, by, x, home, red=0):
             return (f"probe flag ms={ms} nt=0 me=0 ev=1 team=1 st={state} by={by} x={x} y=0 z=0 home={home} "

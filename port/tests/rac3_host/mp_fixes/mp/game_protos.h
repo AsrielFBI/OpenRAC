@@ -26,7 +26,8 @@ void mp_func_L39_006B6C48__game(gaddr);
     unit_pending, find_class, release_node, unit_attach, unit_destroy, ball_update, \
     random_range, mine_event, find_mine, mine_flight, morph_ray, moby_sound, \
     remote_update, remote_pad, hero_construct, damage_queue, damage_add, hit_attacker, \
-    vehicle_motion, turret_update, turret_think, moby_guber, weapon_give, spawn_point, player_names, ...) \
+    vehicle_motion, turret_update, turret_think, moby_guber, weapon_give, spawn_point, player_names, \
+    item_switch, flag_event, drop_flag, ...) \
     CALLED(m, gadget_equip, int, int, int) \
     WRAPPED(m, equip, int, int) \
     WRAPPED(m, create_moby, int, int, int) \
@@ -77,6 +78,9 @@ void mp_func_L39_006B6C48__game(gaddr);
     CALLED(m, weapon_give, void, gaddr, int, int) \
     WRAPPED(m, spawn_point, void, gaddr, gaddr, gaddr, int) \
     WRAPPED(m, player_names, void, gaddr) \
+    WRAPPED(m, item_switch, void, gaddr, int) \
+    WRAPPED(m, flag_event, void, gaddr, gaddr) \
+    CALLED(m, drop_flag, void, gaddr, int) \
     __VA_OPT__(WRAPPED_DROID(m, __VA_ARGS__))
 /* clang-format on */
 

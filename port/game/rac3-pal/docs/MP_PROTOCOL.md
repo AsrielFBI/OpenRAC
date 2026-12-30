@@ -2697,24 +2697,25 @@ bits that tell the ticks away before the game reads the packet, as they mean but
 that ends every fifth packet goes with the next packet's first part, because it fits that place.
 
 **Hit claims.** Channel 13 is the port's own. The shooter's game tells the target's game what it hit
-with a bullet, the shotgun, the lava gun or the wrench. It is sent to the target's session alone.
+with a bullet, the shotgun, the Flux Rifle, the lava gun or the wrench. It is sent to the target's session alone.
 
 | Offset | Type | Field |
 |---|---|---|
 | 0, 1 | u8, u8 | target's slot, shooter's slot |
-| 2 | u8 | weapon: 1 bullet, 2 shotgun, 7 lava, 10 wrench |
+| 2 | u8 | weapon: 1 bullet, 2 shotgun, 3 Flux Rifle, 7 lava, 10 wrench |
 | 3 | u8 | bits: 1 it pushes, 2 it hit the vehicle the target rides in |
 | 4 | u8, u8, u16 | the game's kind of damage |
 | 8 | u32 | the shooter's own count |
 | 12 | u32 | damage flags, only those of these weapons |
-| 16, 20 | f32, f32 | damage, power. At most 3, 15, 10 and 9 for the four weapons |
+| 16, 20 | f32, f32 | damage, power. At most 3, 15, 15, 10 and 9 for the five weapons |
 | 24 | f32 x 4 | push |
 | 40 | f32 x 3 | where the shooter saw the target |
 
 The target's game (`host/mp_hits.c`) looks for the place in the last second of its own movement. A claim
 no older than 450 ms does its damage through the game's own queue, so shields, teams and the time after a
 hit count as always. From then on the target's game leaves that shooter's direct hits to the claims. After a
-later claim it decides itself again, until five claims in a row come in time. A hit that both the claim and the
+later claim it decides itself again, until five claims in a row come in time. Older versions of the port do not
+claim the Flux Rifle's hits, so those go to the claims only after the first one. A hit that both the claim and the
 target's own copy of the shot tell of counts once. Explosions, rockets and mines stay with the target.
 
 The lava gun and the wrench hit on every frame but claim 20 times a second, and a swing at a player once. On a vehicle a claim has the damage of all

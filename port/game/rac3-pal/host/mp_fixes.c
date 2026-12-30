@@ -17,9 +17,10 @@
  * jumping, the flux rifle's muzzle light, collision flags, the net clock (turret targets, lagging
  * out, a silent host), unit spawns and movement, gadget event times, the end of a match in a wide
  * room, the camera's first frame, input lag, the camera's ease-in, the camera's settings, mines
- * that land somewhere else, and the Morph-o-Ray's end sound. Each says which game function it
- * wraps (rac3-decomp's name, source file and level 39's address), what that function does, what
- * the fix changes, and whether it can make one client's world differ from another's.
+ * that land somewhere else, the Morph-o-Ray's end sound, shots that wait while the weapon changes,
+ * and the flags' events. Each says which game function it wraps (rac3-decomp's name, source file
+ * and level 39's address), what that function does, what the fix changes, and whether it can make
+ * one client's world differ from another's.
  *
  * Every wrap runs on every client, for local and remote players alike, unless its section says it
  * acts on this console's players only. The fixes keep their state in this file, and the translated
@@ -145,6 +146,11 @@ enum fix_kind {
     FIX_MORPH_SOUND,
     FIX_TURRET_HITS,
     FIX_FLAG_HAND,
+    FIX_SHOT_AT_SWITCH,
+    FIX_OLD_SHOT,
+    FIX_FLAG_CARRIERS,
+    FIX_FLAG_LATE_DROP,
+    FIX_FLAG_RETURNED,
     FIX_KINDS
 };
 
@@ -169,6 +175,11 @@ static const char* const FIX_NAMES[FIX_KINDS] = {
     "the Morph-o-Ray's end sound started again every tick",
     "a hit on a node turret another console is in charge of",
     "the wrench in the hand of a remote player with a flag",
+    "a shot still waiting when its weapon left the hand",
+    "an old shot of a weapon no longer in the hand",
+    "a flag with two carriers",
+    "a drop of a flag that nobody carries",
+    "a return of a flag that is at home",
 };
 
 /* Returns 0 when OPENRAC_RAC3_MP_STOCK asks for the game's own code, 1 otherwise. The setting is
@@ -1345,6 +1356,24 @@ static void insert_gadget_event(gaddr box, gaddr event) {
     GREF(gaddr, link) = event;
 }
 
+/* The Flux Rifle's shot on the other consoles. The shooter's game sends it only when it hit something
+ * or flew its whole way, up to 9 ticks after the press. Net times by player slot, 0 for none: when
+ * this console saw the press of a remote player who holds the rifle, and when a shot came. */
+#define FLUX_RIFLE 3
+
+static struct {
+    int32_t press, came;
+} g_flux[RAC3_ROOM_MAX];
+
+static void flux_shot_came(gaddr player, int32_t now) {
+    const int slot = GREF(int32_t, player + PLAYER_SLOT);
+
+    if (slot >= 0 && slot < RAC3_ROOM_MAX) {
+        g_flux[slot].came = now;
+        g_flux[slot].press = 0;
+    }
+}
+
 /* func_L39_00672DD8 (L39_00672828.c) stamps local events with net time plus the pad delay.
  * func_L39_00677A20 passes the sender's stamp back here on the other consoles. They already
  * share DME's server clock. Preserve even late stamps for ordering and func_L39_00672C30's
@@ -1449,6 +1478,10 @@ static float fix_gadget_event(
         }
 
         insert_gadget_event(box, event);
+
+        if (message && type == 8 && GREF(int16_t, event) == FLUX_RIFLE) {
+            flux_shot_came(player, now);
+        }
 
         if (message && type == 8) {
             mp_fairplay_fire(
@@ -2247,6 +2280,259 @@ static void fix_remote_update(
     GREF(int32_t, data + DATA_HELD) = told;
 }
 
+/* ---- Shots that wait while the weapon changes ----
+ * Game: a shot waits in the player's gadget box for its stamp, and the weapon takes it out in its own
+ * update. func_L39_00640738 (hero_item_switch_mp) starts a change of the item in the hand, and the
+ * next tick func_L39_00644448 removes the old weapon. A shot that still waits then has no weapon to
+ * take it. The ammo is spent, but nothing comes out: a wrench swing right after a Gravity Bomb eats
+ * the bomb. The shot stays in the box for 6 s. It comes out late if the weapon comes back, and until
+ * then a start or a stop of another weapon's fire behind it is not played (func_L39_00672C30).
+ *
+ * Fix: on the tick the weapon starts to leave, it fires what still waits. A Flux Rifle whose shot is
+ * still to come stays in the hand until the shot came, at most FLUX_WAIT_MS after the press. A shot
+ * that came too late for that is dropped after a second.
+ *
+ * Clients: the shooter's own console fires at the press, so only the others lose the shot. Each one
+ * fires its copy sooner, by less than the time the shot had left to wait. They see a change from the
+ * Flux Rifle right after a shot a little later. */
+#define PLAYER_BOX 0x1A40u
+#define HAND_MOBY 0x450u /* the item's moby in the first slot */
+#define HAND_EQUIPPED 2
+#define HAND_LEAVING 3
+#define MOBY_UPDATE 0x64u       /* its update function */
+#define GADGET_EVENT_SLOT 0x2u  /* a byte: the item slot, 0xFF in a free entry */
+#define GADGET_EVENT_TYPE 0x3u  /* a byte */
+#define GADGET_EVENT_TICK 0x2Cu /* a byte: the shooter's tick in its movement packet */
+#define GADGET_EVENT_PACKET 0x2Du
+#define GADGET_EVENT_FREE 0xFF
+#define GADGET_SHOTS 0xCu        /* the types 8, a shot, and 4, a press without ammo */
+#define NET_PLAYED_TICK 0xC31u   /* the net player's tick that is played now, a byte */
+#define NET_PLAYED_PACKET 0xC34u /* and its packet */
+#define SHOT_OLD_MS 1000
+#define FLUX_WAIT_MS 250
+#define PAD_PRESSED 0x1A4u /* the buttons that went down this tick */
+#define PAD_FIRE 0x28u     /* circle, or R1 in the lock-strafe controls */
+
+/* Whether a queued event is a shot of the weapon in the first item slot. */
+static int is_shot(gaddr event) {
+    return GREF(uint8_t, event + GADGET_EVENT_SLOT) == 0
+           && (GREF(uint8_t, event + GADGET_EVENT_TYPE) & GADGET_SHOTS) != 0;
+}
+
+/* Returns the first waiting shot of `gadget`, or 0. */
+static gaddr waiting_shot(gaddr box, int gadget) {
+    gaddr event = GREF(gaddr, box + GADGET_HEAD);
+
+    while (event != 0 && !(is_shot(event) && GREF(int16_t, event) == gadget)) {
+        event = GREF(gaddr, event + GADGET_NEXT);
+    }
+
+    return event;
+}
+
+/* Lets the weapon that leaves the hand fire its waiting shots. */
+static void fire_waiting_shots(int map, gaddr player) {
+    const gaddr box = player + PLAYER_BOX;
+    const gaddr net = GREF(gaddr, player + PLAYER_NET);
+    const gaddr weapon = GREF(gaddr, player + HAND_MOBY);
+    const int32_t now = GREF(int32_t, NET_TIME);
+    const int gadget = GREF(int32_t, player + PLAYER_HELD);
+
+    if (weapon == 0 || GREF(gaddr, weapon + MOBY_UPDATE) == 0) {
+        return;
+    }
+
+    /* The box has no more shots than this. */
+    for (int i = 0; i < GADGET_CAPACITY; i++) {
+        const gaddr event = waiting_shot(box, gadget);
+
+        if (event == 0) {
+            break;
+        }
+
+        /* Mines wait for the shooter's movement packet too (func_L39_006732D0). */
+        if (net != 0) {
+            GREF(uint8_t, event + GADGET_EVENT_PACKET) =
+                (uint8_t)GREF(int32_t, net + NET_PLAYED_PACKET);
+            GREF(uint8_t, event + GADGET_EVENT_TICK) = GREF(uint8_t, net + NET_PLAYED_TICK);
+        }
+
+        if (GREF(int32_t, event + GADGET_EVENT_TIME) > now) {
+            GREF(int32_t, event + GADGET_EVENT_TIME) = now;
+        }
+
+        /* The Flux Rifle does not fire while it leaves. */
+        GREF(int32_t, player + PLAYER_HAND_STATE) = HAND_EQUIPPED;
+        openrac_guest_call_a0(GREF(gaddr, weapon + MOBY_UPDATE), weapon);
+        GREF(int32_t, player + PLAYER_HAND_STATE) = HAND_LEAVING;
+        fixed(FIX_SHOT_AT_SWITCH, map);
+    }
+}
+
+/* Drops the old shots of weapons that are not in the hand. */
+static void drop_old_shots(int map, gaddr player) {
+    const gaddr box = player + PLAYER_BOX;
+    const int32_t now = GREF(int32_t, NET_TIME);
+
+    const int held = GREF(int32_t, player + PLAYER_HAND_STATE) == HAND_EQUIPPED
+                         ? GREF(int32_t, player + PLAYER_HELD)
+                         : 0;
+    gaddr link = box + GADGET_HEAD;
+
+    while (GREF(gaddr, link) != 0) {
+        const gaddr event = GREF(gaddr, link);
+
+        if (!is_shot(event) || GREF(int16_t, event) == held
+            || now - GREF(int32_t, event + GADGET_EVENT_TIME) <= SHOT_OLD_MS) {
+            link = event + GADGET_NEXT;
+            continue;
+        }
+
+        /* As the game frees an entry (func_L39_00672C30). */
+        GREF(gaddr, link) = GREF(gaddr, event + GADGET_NEXT);
+        GREF(uint8_t, event + GADGET_EVENT_SLOT) = GADGET_EVENT_FREE;
+        GREF(uint8_t, box + GADGET_COUNT)--;
+        fixed(FIX_OLD_SHOT, map);
+    }
+}
+
+/* Whether a remote player's Flux Rifle has a shot to come. Called on each tick. */
+static int flux_shot_due(gaddr player) {
+    const int slot = GREF(int32_t, player + PLAYER_SLOT);
+    const gaddr pad = GREF(gaddr, player + PLAYER_PAD);
+    const int32_t now = GREF(int32_t, NET_TIME);
+
+    if (slot < 0 || slot >= RAC3_ROOM_MAX || GREF(uint8_t, player + PLAYER_IS_LOCAL)
+        || GREF(int32_t, player + PLAYER_HELD) != FLUX_RIFLE || is_dead(player)) {
+        return 0;
+    }
+
+    /* The shot of a near target can be here before the press. */
+    if (pad && GREF(uint32_t, pad + PAD_PRESSED) & PAD_FIRE
+        && (!g_flux[slot].came || (uint32_t)(now - g_flux[slot].came) > FLUX_WAIT_MS)) {
+        g_flux[slot].press = now;
+    }
+
+    if (g_flux[slot].press && (uint32_t)(now - g_flux[slot].press) <= FLUX_WAIT_MS) {
+        return 1;
+    }
+
+    return g_flux[slot].came && (uint32_t)(now - g_flux[slot].came) <= FLUX_WAIT_MS
+           && waiting_shot(player + PLAYER_BOX, FLUX_RIFLE) != 0;
+}
+
+/* Runs a player's change of the item in `slot`, each tick. */
+static void fix_item_switch(int map, gaddr player, int slot, void (*game)(gaddr, int)) {
+    static uint32_t s_held_back; /* the player slots whose Flux Rifle would have left already */
+
+    const int before = GREF(int32_t, player + PLAYER_HAND_STATE);
+
+    game(player, slot);
+
+    if (!fixes_on() || slot != 0) {
+        return;
+    }
+
+    const int due = flux_shot_due(player);
+    const uint32_t bit = 1u << (GREF(uint32_t, player + PLAYER_SLOT) & 31);
+    const int leaves = GREF(int32_t, player + PLAYER_HAND_STATE) == HAND_LEAVING;
+
+    if (before != HAND_EQUIPPED) {
+        s_held_back &= ~bit;
+    } else if ((leaves || s_held_back & bit) && due) {
+        s_held_back |= bit;
+        GREF(int32_t, player + PLAYER_HAND_STATE) = HAND_EQUIPPED;
+    } else if (leaves || s_held_back & bit) {
+        s_held_back &= ~bit;
+        GREF(int32_t, player + PLAYER_HAND_STATE) = HAND_LEAVING;
+        fire_waiting_shots(map, player);
+    }
+
+    drop_old_shots(map, player);
+}
+
+/* ---- The flags' events ----
+ * Game: func_L40_004301D8 (flag_net_event) applies what a console tells about a flag. A pickup and
+ * a drop run 250 ms after they are sent, a return or a score at once. The game applies each one as it
+ * comes, whatever happened to the flag meanwhile:
+ * - Two consoles can each give the flag to a player. The first one keeps it in the hand for good.
+ * - A carrier can score while its drop waits. The drop then puts the flag, which is home again, on
+ *   the ground at the other base. When a carrier leaves, every console sends a drop.
+ * - Two returns count as two saves and show two messages.
+ *
+ * Fix: the flag leaves its first carrier's hand, a return of a flag at home does nothing, and neither
+ * does a drop right after the flag was dropped, returned or scored. Nobody can take it for that long
+ * (func_L40_00430608). A later drop counts: a player who joined late may not know the carrier.
+ *
+ * Clients: every console follows the same rule, and the flag ends at the same place whether the
+ * drop or the score comes first there. Before, those consoles differed until the next pickup. */
+#define FLAG_HOME 0x00u       /* in its variables: its place in the base */
+#define FLAG_CARRIER 0x10u    /* the carrier's slot, -1 for none */
+#define FLAG_FREE_SINCE 0x1Cu /* the net time of its last drop, return or score */
+#define FLAG_FREE_MS 1500     /* nobody can take it for so long after that */
+#define FLAG_AT_HOME 0.1f     /* the game's own limit for a return, squared */
+#define FLAG_EVENT_KIND 0xFu
+#define FLAG_EVENT_SCORED 0xCu /* a byte: the first one of a return's data */
+
+enum flag_event {
+    FLAG_TAKEN = 0,
+    FLAG_RETURNED = 1,
+    FLAG_DROPPED = 2,
+};
+
+/* Whether a flag lies in its base. */
+static int flag_at_home(gaddr flag, gaddr vars) {
+    float distance = 0.0f;
+
+    for (gaddr i = 0; i < 12; i += 4) {
+        const float d = GREF(float, flag + MOBY_POSITION + i) - GREF(float, vars + FLAG_HOME + i);
+
+        distance += d * d;
+    }
+
+    return GREF(int32_t, vars + FLAG_CARRIER) < 0 && distance <= FLAG_AT_HOME;
+}
+
+/* Applies a flag's net event, unless the flag is past it. */
+static void fix_flag_event(
+    int map, gaddr flag, gaddr event, void (*game)(gaddr, gaddr), void (*let_go)(gaddr, int)
+) {
+    const gaddr vars = GREF(gaddr, flag + MOBY_VARS);
+    const int carrier = GREF(int32_t, vars + FLAG_CARRIER);
+    const uint32_t kind = GREF(uint32_t, event) & FLAG_EVENT_KIND;
+
+    if (!fixes_on()) {
+        game(flag, event);
+        return;
+    }
+
+    const int32_t free_ms = GREF(int32_t, NET_TIME) - GREF(int32_t, vars + FLAG_FREE_SINCE);
+
+    if (kind == FLAG_DROPPED && carrier < 0 && free_ms >= 0 && free_ms <= FLAG_FREE_MS) {
+        fixed(FIX_FLAG_LATE_DROP, map);
+        return;
+    }
+
+    if (kind == FLAG_RETURNED && !GREF(uint8_t, event + FLAG_EVENT_SCORED)
+        && flag_at_home(flag, vars)) {
+        fixed(FIX_FLAG_RETURNED, map);
+        return;
+    }
+
+    game(flag, event);
+
+    if (kind != FLAG_TAKEN || carrier < 0 || carrier == GREF(int32_t, vars + FLAG_CARRIER)) {
+        return;
+    }
+
+    const gaddr first = rac3_mp_wide_player(carrier);
+
+    if (first != 0 && GREF(gaddr, first + PLAYER_FLAG) == flag) {
+        let_go(first, 1);
+        fixed(FIX_FLAG_CARRIERS, map);
+    }
+}
+
 /* ---- Direct hits (mp_hits.c) ---- */
 
 /* func_L39_005B60C8 takes the same hit in pieces. As a record for func_L39_005B5FD0. */
@@ -2526,6 +2812,9 @@ static void fix_hero_construct(gaddr hero, void (*game)(gaddr)) {
     weapon_give,                                                                                   \
     spawn_point,                                                                                   \
     player_names,                                                                                  \
+    item_switch,                                                                                   \
+    flag_event,                                                                                    \
+    drop_flag,                                                                                     \
     ...                                                                                            \
 )                                                                                                  \
     int mp_func_L##m##_##equip(int a0) {                                                           \
@@ -2607,6 +2896,7 @@ static void fix_hero_construct(gaddr hero, void (*game)(gaddr)) {
         fix_vehicle_motion(a0, a1, mp_func_L##m##_##vehicle_motion##__game);                       \
     }                                                                                              \
     int mp_func_L##m##_##player_update(int a0) {                                                   \
+        rac3_mp_hits_lines(fixes_on() ? &k_hits_L##m : NULL);                                      \
         rac3_mp_hits_update(&k_hits_L##m, (gaddr)a0);                                              \
         rac3_mp_probe_arm((gaddr)a0, mp_func_L##m##_##weapon_give, mp_func_L##m##_##gadget_equip); \
         rac3_mp_probe_spawns((gaddr)a0, mp_func_L##m##_##spawn_point);                             \
@@ -2621,6 +2911,15 @@ static void fix_hero_construct(gaddr hero, void (*game)(gaddr)) {
     }                                                                                              \
     void mp_func_L##m##_##player_names(gaddr a0) {                                                 \
         mp_names_draw(a0, mp_func_L##m##_##player_names##__game);                                  \
+    }                                                                                              \
+    void mp_func_L##m##_##item_switch(gaddr a0, int a1) {                                          \
+        fix_item_switch(m, a0, a1, mp_func_L##m##_##item_switch##__game);                          \
+        rac3_mp_probe_shots(a0);                                                                   \
+    }                                                                                              \
+    void mp_func_L##m##_##flag_event(gaddr a0, gaddr a1) {                                         \
+        fix_flag_event(                                                                            \
+            m, a0, a1, mp_func_L##m##_##flag_event##__game, mp_func_L##m##_##drop_flag             \
+        );                                                                                         \
     }                                                                                              \
     void mp_func_L##m##_##spawn_point(gaddr a0, gaddr a1, gaddr a2, int a3) {                      \
         rac3_mp_wide_spawn(a0, a1, a2, a3, mp_func_L##m##_##spawn_point##__game, mp_ping_line(m)); \

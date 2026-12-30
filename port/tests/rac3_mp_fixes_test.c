@@ -22,6 +22,11 @@ struct net_dme_state dme = {.sender = -1};
 
 int rac3_mp_wide_banks;
 
+/* Who decides about the hits is rac3_mp_hits_test.c's. */
+int rac3_mp_hits_line(rac3_coll_line_fn query, int from, int to, int flags, int skip, int record) {
+    return query(from, to, flags, skip, record);
+}
+
 gaddr rac3_mp_protected_byte(gaddr address) {
     return address;
 }
@@ -436,6 +441,218 @@ static void check_events(void) {
     }
 
     CHECK(GREF(uint8_t, BOX + GADGET_COUNT) == 10 && drops == 1 && enqueues == 11);
+}
+
+/* ---- Shots that wait while the weapon changes ---- */
+#define GUN_MOBY 0xA100u
+#define GUN_UPDATE 0x00550000u
+#define SHOOTER 0x28000u
+#define SHOOTER_BOX (SHOOTER + PLAYER_BOX)
+#define SHOOTER_NET 0x2F000u
+#define SHOOTER_PAD 0x2FE00u
+
+static int gun_shots;
+static int switch_to = HAND_LEAVING;
+
+/* The weapon's update takes a due shot of its own, as func_L39_006732D0 does. */
+uint64_t openrac_guest_call_regs(
+    gaddr address, const uint64_t ints[8], const float floats[8], float* result, int count
+) {
+    const gaddr event = GREF(gaddr, SHOOTER_BOX + GADGET_HEAD);
+
+    (void)floats;
+    (void)result;
+    (void)count;
+    CHECK(address == GUN_UPDATE && ints[0] == GUN_MOBY);
+    CHECK(GREF(int32_t, SHOOTER + PLAYER_HAND_STATE) == HAND_EQUIPPED);
+    CHECK(GREF(int32_t, event + GADGET_EVENT_TIME) <= GREF(int32_t, NET_TIME));
+    CHECK(GREF(uint8_t, event + GADGET_EVENT_PACKET) == 0x12);
+    CHECK(GREF(uint8_t, event + GADGET_EVENT_TICK) == 3);
+    GREF(gaddr, SHOOTER_BOX + GADGET_HEAD) = GREF(gaddr, event + GADGET_NEXT);
+    GREF(uint8_t, event + GADGET_EVENT_SLOT) = GADGET_EVENT_FREE;
+    GREF(uint8_t, SHOOTER_BOX + GADGET_COUNT)--;
+    gun_shots++;
+
+    return 0;
+}
+
+static void item_switch(gaddr player, int slot) {
+    CHECK(player == SHOOTER);
+
+    if (slot == 0) {
+        GREF(int32_t, player + PLAYER_HAND_STATE) = switch_to;
+    }
+}
+
+/* Queues an event of `gadget` behind the others. */
+static void queue_event(int gadget, int type, int stamp) {
+    const int count = GREF(uint8_t, SHOOTER_BOX + GADGET_COUNT)++;
+    const gaddr event = SHOOTER_BOX + 0x40u + (gaddr)count * 0x50u;
+    gaddr link = SHOOTER_BOX + GADGET_HEAD;
+
+    while (GREF(gaddr, link) != 0) {
+        link = GREF(gaddr, link) + GADGET_NEXT;
+    }
+
+    GREF(gaddr, link) = event;
+    GREF(int16_t, event) = (int16_t)gadget;
+    GREF(uint8_t, event + GADGET_EVENT_SLOT) = 0;
+    GREF(uint8_t, event + GADGET_EVENT_TYPE) = (uint8_t)type;
+    GREF(int32_t, event + GADGET_EVENT_TIME) = stamp;
+    GREF(gaddr, event + GADGET_NEXT) = 0;
+}
+
+/* A waiting shot comes out as its weapon leaves, and an old one of another weapon goes away. */
+static void check_shots_at_switch(void) {
+    GREF(int32_t, NET_TIME) = 10000;
+    GREF(gaddr, SHOOTER + HAND_MOBY) = GUN_MOBY;
+    GREF(gaddr, GUN_MOBY + MOBY_UPDATE) = GUN_UPDATE;
+    GREF(gaddr, SHOOTER + PLAYER_NET) = SHOOTER_NET;
+    GREF(int32_t, SHOOTER_NET + NET_PLAYED_PACKET) = 0x12;
+    GREF(uint8_t, SHOOTER_NET + NET_PLAYED_TICK) = 3;
+    GREF(int32_t, SHOOTER + PLAYER_HELD) = 5;
+    GREF(int32_t, SHOOTER + PLAYER_HAND_STATE) = HAND_EQUIPPED;
+    queue_event(5, 8, 10060);
+    queue_event(4, 8, 9500);
+    queue_event(5, 2, 10080);
+
+    /* The weapon stays, and so do the events. The other slots change nothing. */
+    switch_to = HAND_EQUIPPED;
+    fix_item_switch(40, SHOOTER, 0, item_switch);
+    switch_to = HAND_LEAVING;
+    fix_item_switch(40, SHOOTER, 1, item_switch);
+    CHECK(gun_shots == 0 && GREF(uint8_t, SHOOTER_BOX + GADGET_COUNT) == 3);
+
+    fix_item_switch(40, SHOOTER, 0, item_switch);
+    CHECK(gun_shots == 1 && GREF(int32_t, SHOOTER + PLAYER_HAND_STATE) == HAND_LEAVING);
+    CHECK(GREF(uint8_t, SHOOTER_BOX + GADGET_COUNT) == 2);
+
+    /* The other weapon's shot can still be waiting for it, but not for long. */
+    GREF(int32_t, NET_TIME) = 10500;
+    fix_item_switch(40, SHOOTER, 0, item_switch);
+    CHECK(GREF(uint8_t, SHOOTER_BOX + GADGET_COUNT) == 2);
+    GREF(int32_t, NET_TIME) = 10501;
+    fix_item_switch(40, SHOOTER, 0, item_switch);
+    CHECK(GREF(uint8_t, SHOOTER_BOX + GADGET_COUNT) == 1 && gun_shots == 1);
+
+    const gaddr stop = GREF(gaddr, SHOOTER_BOX + GADGET_HEAD);
+
+    CHECK(GREF(uint8_t, stop + GADGET_EVENT_TYPE) == 2 && !GREF(gaddr, stop + GADGET_NEXT));
+
+    /* The weapon in the hand keeps even an old shot, as its update did not run for a while. */
+    switch_to = HAND_EQUIPPED;
+    queue_event(5, 8, 1000);
+    fix_item_switch(40, SHOOTER, 0, item_switch);
+    CHECK(GREF(uint8_t, SHOOTER_BOX + GADGET_COUNT) == 2);
+}
+
+/* A tick at `now`. Returns whether the rifle is still in the hand. */
+static int flux_tick(int32_t now, uint32_t pressed, int wanted) {
+    GREF(int32_t, NET_TIME) = now;
+    GREF(uint32_t, SHOOTER_PAD + PAD_PRESSED) = pressed;
+    switch_to = wanted;
+    fix_item_switch(40, SHOOTER, 0, item_switch);
+
+    return GREF(int32_t, SHOOTER + PLAYER_HAND_STATE) == HAND_EQUIPPED;
+}
+
+/* A Flux Rifle waits in the hand for the shot that its shooter's console sends late. */
+static void check_late_flux_shot(void) {
+    memset(G(SHOOTER_BOX), 0, 0x380);
+    memset(g_flux, 0, sizeof g_flux);
+    GREF(gaddr, SHOOTER + PLAYER_PAD) = SHOOTER_PAD;
+    GREF(int32_t, SHOOTER + PLAYER_HELD) = FLUX_RIFLE;
+    GREF(int32_t, SHOOTER + PLAYER_HAND_STATE) = HAND_EQUIPPED;
+    gun_shots = 0;
+
+    /* The shot comes 100 ms after the press, and the rifle fires it itself. */
+    CHECK(flux_tick(20000, 0x20, HAND_EQUIPPED));
+    CHECK(flux_tick(20050, 0, HAND_LEAVING) && flux_tick(20083, 0, HAND_EQUIPPED));
+    flux_shot_came(SHOOTER, 20100);
+    queue_event(FLUX_RIFLE, 8, 20050);
+    CHECK(flux_tick(20100, 0, HAND_EQUIPPED));
+    GREF(gaddr, SHOOTER_BOX + GADGET_HEAD) = 0;
+    CHECK(!flux_tick(20116, 0, HAND_EQUIPPED) && gun_shots == 0);
+
+    /* No shot comes: the rifle leaves after a while. */
+    GREF(int32_t, SHOOTER + PLAYER_HAND_STATE) = HAND_EQUIPPED;
+    CHECK(flux_tick(21000, 0x20, HAND_LEAVING) && flux_tick(21250, 0, HAND_EQUIPPED));
+    CHECK(!flux_tick(21251, 0, HAND_EQUIPPED));
+
+    /* The shot came before the press: nothing to wait for. */
+    GREF(int32_t, SHOOTER + PLAYER_HAND_STATE) = HAND_EQUIPPED;
+    flux_shot_came(SHOOTER, 22000);
+    CHECK(!flux_tick(22050, 0x20, HAND_LEAVING));
+
+    /* Another weapon leaves at once. */
+    GREF(int32_t, SHOOTER + PLAYER_HAND_STATE) = HAND_EQUIPPED;
+    GREF(int32_t, SHOOTER + PLAYER_HELD) = 5;
+    CHECK(!flux_tick(23000, 0x20, HAND_LEAVING));
+}
+
+/* ---- The flags' events ---- */
+#define FLAG_MOBY 0xA200u
+#define FLAG_VARS 0xA300u
+#define FLAG_EVENT 0xA400u
+
+static int flag_events;
+static int flag_let_go;
+
+/* A pickup gives the flag to the slot in the event's data. */
+static void flag_event_game(gaddr flag, gaddr event) {
+    CHECK(flag == FLAG_MOBY);
+    flag_events++;
+
+    if ((GREF(uint32_t, event) & FLAG_EVENT_KIND) == FLAG_TAKEN) {
+        GREF(int32_t, FLAG_VARS + FLAG_CARRIER) = GREF(int32_t, event + 0xCu);
+    }
+}
+
+static void let_flag_go(gaddr player, int force) {
+    CHECK(player == HERO && force == 1);
+    GREF(gaddr, player + PLAYER_FLAG) = 0;
+    flag_let_go++;
+}
+
+/* Applies an event to a flag `away` units from home. Returns whether the game saw it. */
+static int flag_event(int kind, uint32_t data, int carrier, float away) {
+    const int before = flag_events;
+
+    GREF(gaddr, FLAG_MOBY + MOBY_VARS) = FLAG_VARS;
+    GREF(int32_t, FLAG_VARS + FLAG_CARRIER) = carrier;
+    GREF(float, FLAG_VARS + FLAG_HOME) = 100;
+    GREF(float, FLAG_MOBY + MOBY_POSITION) = 100 + away;
+    GREF(uint32_t, FLAG_EVENT) = 0xABC0u | (uint32_t)kind;
+    GREF(uint32_t, FLAG_EVENT + 0xCu) = data;
+    fix_flag_event(40, FLAG_MOBY, FLAG_EVENT, flag_event_game, let_flag_go);
+
+    return flag_events - before;
+}
+
+static void check_flag_events(void) {
+    /* A drop counts while somebody carries the flag, or long after the flag's last event. */
+    GREF(int32_t, NET_TIME) = 10000;
+    GREF(int32_t, FLAG_VARS + FLAG_FREE_SINCE) = 9800;
+    CHECK(flag_event(FLAG_DROPPED, 0, 2, 50) == 1);
+    CHECK(flag_event(FLAG_DROPPED, 0, -1, 0) == 0);
+    GREF(int32_t, FLAG_VARS + FLAG_FREE_SINCE) = 0;
+    CHECK(flag_event(FLAG_DROPPED, 0, -1, 0) == 1);
+
+    /* A return counts away from home, and a score always. */
+    CHECK(flag_event(FLAG_RETURNED, 0x0300, -1, 50) == 1);
+    CHECK(flag_event(FLAG_RETURNED, 0x0300, -1, 0) == 0);
+    CHECK(flag_event(FLAG_RETURNED, 0x0301, -1, 0) == 1);
+    CHECK(flag_event(FLAG_RETURNED, 0x0300, 2, 0) == 1);
+
+    /* The second pickup takes the flag from the first carrier. */
+    wide_player = HERO;
+    GREF(gaddr, HERO + PLAYER_FLAG) = FLAG_MOBY;
+    CHECK(flag_event(FLAG_TAKEN, 2, 2, 0) == 1 && flag_let_go == 0);
+    CHECK(flag_event(FLAG_TAKEN, 3, -1, 0) == 1 && flag_let_go == 0);
+    CHECK(flag_event(FLAG_TAKEN, 3, 2, 0) == 1 && flag_let_go == 1);
+    CHECK(GREF(gaddr, HERO + PLAYER_FLAG) == 0);
+    CHECK(flag_event(FLAG_TAKEN, 3, 2, 0) == 1 && flag_let_go == 1);
+    wide_player = 0;
 }
 
 /* Channel 7's pending list, two creates, a group and an active unit's private inbox. */
@@ -1148,6 +1365,9 @@ int main(void) {
     check_put_away();
     check_membership();
     check_events();
+    check_shots_at_switch();
+    check_late_flux_shot();
+    check_flag_events();
     check_units();
     check_movement();
     check_mines();

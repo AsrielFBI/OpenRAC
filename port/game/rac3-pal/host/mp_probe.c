@@ -29,6 +29,9 @@
  *                    hit points, held item. netlab.py compares the owner's lines with the others'
  *   probe mine ...   with the same switch, every update of a thrown mine: its thrower, the shot,
  *                    whether it was thrown here, its state and position
+ *   probe shot ...   with the same switch, a shot of another console's player that waits in its gadget
+ *                    box: once when it is first seen, and with lost=1 when its weapon has left the
+ *                    hand and the shot is still there
  *   probe score ...  every slot's kills and deaths as this console counts them, "slot:kills/deaths"
  *   probe flag ...   with the same switch, ten times a second for each flag of Capture the Flag: its
  *                    team, state (1 lies, 2 is carried), the carrier's slot, position, whether it is
@@ -715,6 +718,68 @@ void rac3_mp_probe_mine(gaddr moby) {
         rdf(moby + MOBY_POS + 4),
         rdf(moby + MOBY_POS + 8)
     );
+}
+
+/* The gadget box in the hero (mp_fixes.c has the rest) and the shots seen in it. */
+#define HERO_BOX_EVENTS (0x1A40u + 0x40u)
+#define BOX_EVENTS 10
+#define BOX_EVENT_BYTES 0x50u
+#define EVENT_SHOT 0x0800 /* the short at +2: item slot 0, type 8 */
+#define HERO_HAND 0x474u
+#define HAND_HOLDS 2
+#define SHOT_LATE_MS 100 /* after its stamp, a shot whose weapon is not in the hand is lost */
+
+void rac3_mp_probe_shots(gaddr hero) {
+    static struct {
+        int32_t stamp;
+        int seen, in_hand, lost;
+    } shots[SLOTS_MAX][BOX_EVENTS];
+
+    const int slot = rd32(hero + HERO_SLOT);
+
+    if (!cfg.corr || !st.started || slot < 0 || slot >= SLOTS_MAX || rd8(hero + HERO_LOCAL)) {
+        return;
+    }
+
+    for (int i = 0; i < BOX_EVENTS; i++) {
+        const gaddr event = hero + HERO_BOX_EVENTS + (gaddr)i * BOX_EVENT_BYTES;
+        const int gadget = rd16(event);
+        const int32_t stamp = rd32(event + 4);
+        const int waits = (rd16(event + 2) & 0xFFFF) == EVENT_SHOT;
+
+        if (!waits) {
+            shots[slot][i].seen = 0;
+            continue;
+        }
+
+        const int is_new = !shots[slot][i].seen || shots[slot][i].stamp != stamp;
+
+        if (is_new) {
+            shots[slot][i].seen = 1;
+            shots[slot][i].stamp = stamp;
+            shots[slot][i].in_hand = shots[slot][i].lost = 0;
+        }
+
+        const int held = rd32(hero + HERO_ITEM) == gadget;
+
+        shots[slot][i].in_hand |= held && rd32(hero + HERO_HAND) == HAND_HOLDS;
+
+        const int late = rd32(NET_TIME) - stamp > SHOT_LATE_MS;
+        const int lost = !held && (shots[slot][i].in_hand || late) && !shots[slot][i].lost;
+
+        shots[slot][i].lost |= lost;
+
+        if (is_new || lost) {
+            rac3_mp_log(
+                "probe shot ms=%" PRId64 " slot=%d gadget=%d stamp=%d lost=%d\n",
+                epoch_ms(),
+                slot,
+                gadget,
+                stamp,
+                lost
+            );
+        }
+    }
 }
 
 static void corr_line(int map, int slot, int me, int32_t nt, int64_t ms) {

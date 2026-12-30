@@ -311,6 +311,25 @@ def mines(thrower: Path, other: Path) -> dict[str, float]:
     return out
 
 
+SHOT = re.compile(r"probe shot .*?gadget=(\d+) stamp=(-?\d+) lost=(\d)")
+
+
+def shots(log: Path) -> dict[int, dict[str, int]]:
+    """The others' shots that waited on this console, by weapon, and how many of them lost it."""
+    seen: dict[tuple[str, str], bool] = {}
+    with log.open(errors="replace") as lines:
+        for line in lines:
+            if m := SHOT.search(line):
+                # A shot that came after its weapon left has only the line that says it is lost.
+                seen[m[1], m[2]] = m[3] == "1"
+    out: dict[int, dict[str, int]] = {}
+    for (weapon, _), lost in seen.items():
+        counts = out.setdefault(int(weapon), {"seen": 0, "lost": 0})
+        counts["seen"] += 1
+        counts["lost"] += lost
+    return out
+
+
 FLAG = re.compile(r"probe flag ms=(\d+) .*? team=(-?\d+) st=(\d+) by=(-?\d+) x=(\S+) y=(\S+) z=(\S+) home=(\d) "
                   r"blue=(-?\d+) red=(-?\d+)")
 FLAG_CARRIED = 2

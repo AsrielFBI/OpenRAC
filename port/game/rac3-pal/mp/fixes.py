@@ -117,6 +117,11 @@ NETWORK = [
      "void (unsigned int, unsigned int, unsigned int, int)"),
     ("00635270", "draw", "rac3PlayerNamesMap", "wrap", "the names over the players' heads",
      "void (unsigned int)"),
+    ("00640738", "gameplay", "rac3ItemSwitchMap", "wrap", "a player's change of the item in a hand",
+     "void (unsigned int, int)"),
+    ("40:004301D8", "net", "rac3FlagEventMap", "wrap", "a flag's net event (taken, returned, dropped)",
+     "void (unsigned int, unsigned int)"),
+    ("0063D240", "", "", "ref", "a player lets go of the flag", "void (unsigned int, int)"),
     ("40:003F52E0", "gameplay", "rac3DroidMotionMap", "wrap", "Shock Droid movement",
      "void (unsigned int)"),
 ]

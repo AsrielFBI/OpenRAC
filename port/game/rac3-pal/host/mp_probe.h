@@ -31,4 +31,8 @@ void rac3_mp_probe_flags(
  * this console's copy is. */
 void rac3_mp_probe_mine(gaddr moby);
 
+/* Called on every tick of a player, before its weapon's update. With OPENRAC_RAC3_MP_PROBE=SECONDS,corr
+ * it says which shots of another console's player wait here, and which lost their weapon. */
+void rac3_mp_probe_shots(gaddr hero);
+
 #endif

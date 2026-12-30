@@ -16,6 +16,7 @@
 #include <rac3_version.h>
 #include <stdint.h>
 
+#include "mp_hits.h"
 #include "mp_log.h"
 #include "openrac/guest.h"
 #include "rac3_coll_line.h"
@@ -46,7 +47,7 @@ int rac3_coll_line(int map, rac3_coll_line_fn query, int from, int to, int flags
 
     /* A line the scratchpad holds runs as it comes. */
     if (openrac_coll_line_fits(cells)) {
-        return query(from, to, flags, moby, x);
+        return rac3_mp_hits_line(query, from, to, flags, moby, x);
     }
 
     if (mp_net_log()) {
