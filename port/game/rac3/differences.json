@@ -69,6 +69,17 @@
       "refs": ["port/game/rac3-pal/host/wide_view.c"]
     },
     {
+      "id": "returning-crates",
+      "kind": "fix",
+      "group": "gameplay",
+      "name": "Crates that come back",
+      "discs": ["pal", "ntsc"],
+      "original": "A crate taken with the Suck Cannon or the Rift Inducer in a battle mission is left marked as one that comes back. From the next mission on, it returns each time it is broken and out of view, until the level is loaded again. Seen on Aridia.",
+      "port": "Such a crate stays broken for the rest of the mission, like the others. Off, it keeps coming back, as on the PS2.",
+      "setting": {"key": "fix_returning_crates", "default": false},
+      "refs": ["port/game/rac3-pal/host/returning_crates.c"]
+    },
+    {
       "id": "mp-input-delay",
       "kind": "always",
       "group": "gameplay",

@@ -1199,6 +1199,10 @@ openrac_add_c_test(rac3_hovership NO_STRICT_ALIASING NO_FP_CONTRACT MATH
 openrac_add_c_test(rac3_crate_debris NO_STRICT_ALIASING
   SOURCES tests/rac3_crate_debris_test.c game/rac3-pal/host/crate_debris.c
   INCLUDES tests/rac3_host runtime/include)
+# A mission's crate a gun took in: marked as one that comes back only with the game fix off.
+openrac_add_c_test(rac3_returning_crates NO_STRICT_ALIASING
+  SOURCES tests/rac3_returning_crates_test.c game/rac3-pal/host/returning_crates.c
+  INCLUDES tests/rac3_host runtime/include game/common/include)
 # The strips that carry the Flux Rifle's scope on to a wide picture's sides.
 openrac_add_c_test(rac3_scope_sides
   SOURCES tests/rac3_scope_sides_test.c
