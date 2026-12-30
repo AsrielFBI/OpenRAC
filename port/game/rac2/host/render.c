@@ -19,6 +19,7 @@
 #include "last_frame.h"
 #include "openrac/frame.h"
 #include "openrac/game_host.h"
+#include "particle_ids.h"
 #include "rac2.h"
 #include "strips.h"
 #include "wide_board.h"
@@ -253,13 +254,13 @@ int func_002A4078(gaddr a0, gaddr a1) {
  * Lancer's chamber halo (type 89) went out on 42 of 666 ticks of a level 3 run, a flicker.
  */
 /*
- * What a particle is from one tick to the next, for the window to move it between ticks: its slot and
- * type; for an attached halo (type 89, ParticleUpdateAttachedHalo, func_002C6B80), which the game makes
- * in a new slot each tick, its texture (+0x02), parent moby (+0x20), joint (+0x24) and offset (+0x30)
- * instead. The Lancer's chamber halo is one: by its slot it was drawn at the latest tick between
- * ticks, ahead of the gun.
+ * What a particle is from one tick to the next, for the window to move it between ticks: the number
+ * it got when made (particle_ids.h); for an attached halo (type 89, ParticleUpdateAttachedHalo,
+ * func_002C6B80), which the game makes in a new slot each tick, its texture (+0x02), parent moby
+ * (+0x20), joint (+0x24) and offset (+0x30) instead. The Lancer's chamber halo is one: by its slot it
+ * was drawn at the latest tick between ticks, ahead of the gun.
  */
-static uint32_t particle_id(const uint8_t* r, gaddr at) {
+static uint32_t particle_id(const uint8_t* r, uint32_t slot) {
     /* An attached halo is made in a new slot each tick, so its id comes from what it is attached
      * to. */
     if (r[0] == 89) {
@@ -280,7 +281,7 @@ static uint32_t particle_id(const uint8_t* r, gaddr at) {
         return 0x40000000u | (h & 0x003FFFFFu) << 8 | r[0];
     }
 
-    return 0x80000000u | ((at >> 6) & 0x7FFFFu) << 8 | r[0];
+    return rac2_particle_id(slot);
 }
 
 /* Hands each live particle to the window (PartProc), after the Electrolyzer board's sides. */
@@ -305,6 +306,8 @@ void func_002B9420(void) {
         return;
     }
 
+    rac2_match_remade_particles(G(pool));
+
     /* Slots 0 to the highest in use, at most 2048 (assumed to be the pool's size). */
     for (int i = 0; i <= highest && i < 2048; ++i) {
         const uint8_t* r = G(pool + (gaddr)i * 0x40);
@@ -322,7 +325,7 @@ void func_002B9420(void) {
             (uint32_t)(entry >> 32) >> 4,
             (uint32_t)entry >> 4,
             (int)((entry >> 32) & 0xF),
-            particle_id(r, pool + (gaddr)i * 0x40)
+            particle_id(r, (uint32_t)i)
         );
     }
 }

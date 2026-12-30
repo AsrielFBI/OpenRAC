@@ -503,6 +503,10 @@ openrac_add_c_test(rac1_shared INCLUDES tests/rac1_shared_stub)
 openrac_add_c_test(rac1_particle_ids INCLUDES game/rac1/host
   SOURCES tests/rac1_particle_ids_test.c game/rac1/host/particle_ids.c)
 
+# And Going Commando's.
+openrac_add_c_test(rac2_particle_ids INCLUDES game/rac2/host
+  SOURCES tests/rac2_particle_ids_test.c game/rac2/host/particle_ids.c)
+
 # A mod built as a mod is (a shared library against the SDK's header alone), loaded by the real
 # loader with hook points of the test's own; test-old is built for interface 1.5, as a mod made
 # before the snapshot calls is.
@@ -946,6 +950,7 @@ openrac_add_c_test(rac2_options_language
 # Going Commando's weapon shots for the mods (on_weapon_fire, weapon_refire, on_shot_end,
 # moby_spawn_live, weapon_look, moby_status) and its moby loop, on a level of the test's own.
 openrac_add_c_test(rac2_weapon_shots NO_STRICT_ALIASING MATH
+  SOURCES tests/rac2_weapon_shots_test.c game/rac2/host/particle_ids.c
   INCLUDES tests/rac2_host game/rac2/host game/rac2-ntsc/host runtime/include game/common/include
   "${PROJECT_SOURCE_DIR}/../sdk/include")
 # Going Commando's target picks on screen or not for the mods' weapons (weapon_ignore_culling).

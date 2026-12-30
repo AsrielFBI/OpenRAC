@@ -70,6 +70,7 @@
 #define RAC2_MOBY_TARGET_RECORD func_002AB1F0
 #include "moby_checks.h"
 #include "moby_pool.h"
+#include "particle_ids.h"
 #include "rac2.h"
 
 /* The hero's record (D_00189E20 on v1.01): g_heroPos is its +0x80. His item slots, 0x50 bytes each:
@@ -760,18 +761,30 @@ gaddr func_0029EFD0(int oclass) {
     return m;
 }
 
-/* part_alloc: so does a particle (its trail, sparks and smoke, those that outlive it too). */
+/* part_alloc: so does a particle (its trail, sparks and smoke, those that outlive it too). Each one
+ * is noted, so the frames between ticks move it from its own last place (particle_ids.h). */
 gaddr func_002B9030(int tag) {
     const gaddr record = func_002B9030__game(tag);
 
-    /* No particle, or no mod that draws particle looks: the game's record as it is. */
-    if (record == 0 || openrac_game_particle_look == NULL) {
+    /* No particle was free. */
+    if (record == 0) {
         return record;
     }
 
     const gaddr base = GREF(gaddr, PARTICLE_BASE);
     const uint32_t index = (record - base) / PARTICLE_SIZE;
     const int indexed = record >= base && index < PARTICLES;
+
+    /* Only the pool's particles are drawn by their record's place. */
+    if (indexed) {
+        rac2_particle_made(index, (uint32_t)tag, updating);
+    }
+
+    /* No mod draws particle looks. */
+    if (openrac_game_particle_look == NULL) {
+        return record;
+    }
+
     const int32_t item = updating != 0 ? look_of(updating) : -1;
 
     /* A particle made inside a weapon moby's update takes its weapon's look. */
