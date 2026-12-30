@@ -20,6 +20,7 @@
 #include "common/log.h"
 #include "debug_overlay.h"
 #include "menu_catalog.h"
+#include "menu_mouse_rows.h"
 #include "mod_menu_rows.h"
 #include "mod_ui.h"
 #include "mods.h"
@@ -854,8 +855,17 @@ bool update(const openrac_front_end& fe) {
     // Fewer rows than before (a row that does nothing now is left out): the window back in them.
     g_native.top = std::max(0, std::min(g_native.top, page_rows() - kShown));
 
-    // The window follows the cursor: a row short of each end while there are more that way.
-    if (cursor == kShown - 1 && g_native.top + kShown < page_rows()) {
+    // The window follows the cursor: a row short of each end while there are more that way. A row
+    // the mouse selected stays selected, an end row too.
+    menu_mouse_rows::state.lists[1] = g_native.rows != 0 ? fe.video_list : 0;
+
+    if (menu_mouse_rows::state.keeps(
+            fe.video_list,
+            cursor,
+            GREF(std::uint32_t, fe.pad + 0x1C4) | GREF(std::uint32_t, fe.pad + 0x1B4)
+        )) {
+        // The mouse's row.
+    } else if (cursor == kShown - 1 && g_native.top + kShown < page_rows()) {
         ++g_native.top;
         --cursor;
     } else if (cursor == 0 && g_native.top > 0) {
@@ -1416,8 +1426,15 @@ bool update(gaddr page_menu, gaddr pad) {
     // Fewer rows than before: the window back in them.
     g_made.top = std::max(0, std::min(g_made.top, page_rows() - kShownHere));
 
-    // The window follows the cursor: a row short of each end while there are more that way.
-    if (cursor == kShownHere - 1 && g_made.top + kShownHere < page_rows()) {
+    // The window follows the cursor: a row short of each end while there are more that way. A row
+    // the mouse selected stays selected, an end row too.
+    menu_mouse_rows::state.lists[0] = g_made.list;
+
+    if (menu_mouse_rows::state.keeps(
+            g_made.list, cursor, GREF(std::uint32_t, pad + 0x1C4) | GREF(std::uint32_t, pad + 0x1B4)
+        )) {
+        // The mouse's row.
+    } else if (cursor == kShownHere - 1 && g_made.top + kShownHere < page_rows()) {
         ++g_made.top;
         --cursor;
     } else if (cursor == 0 && g_made.top > 0) {
@@ -1474,6 +1491,7 @@ void savestate_restored() {
     page::g_pause_texts = 0;
     page::g_pause_rows_text = 0;
     pause_page::g_made = {};
+    menu_mouse_rows::state = {};
 }
 
 const char* label(int row) {

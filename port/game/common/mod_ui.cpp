@@ -21,6 +21,7 @@
 #include "common/log.h"
 #include "exit_menu.h"
 #include "menu_fit.h"
+#include "menu_mouse_rows.h"
 #include "mod_menu_rows.h"
 #include "mods.h"
 #include "openrac/game_host.h"
@@ -2050,7 +2051,16 @@ void input(const openrac_front_end& fe, const options_menu::PauseRows& rows) {
         tell(OPENRAC_UI_BACK);
     }
 
-    pause_scroll(g_pause.top, cursor, count, kRows);
+    menu_mouse_rows::state.lists[2] = rows.list;
+
+    // A row the mouse selected stays selected, an end row too.
+    if (!menu_mouse_rows::state.keeps(
+            rows.list,
+            cursor,
+            GREF(std::uint32_t, fe.pad + 0x1C4) | GREF(std::uint32_t, fe.pad + 0x1B4)
+        )) {
+        pause_scroll(g_pause.top, cursor, count, kRows);
+    }
     mods::ui_set_cursor(g_pause.shown, g_pause.top + cursor);
 }
 
