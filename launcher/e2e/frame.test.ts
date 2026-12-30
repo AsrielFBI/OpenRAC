@@ -114,6 +114,31 @@ async function press(tab: string) {
   }, tab);
 }
 
+describe("Show in Discord", () => {
+  it("leaves Invisible alone until the player chooses Appear online", async () => {
+    await openSettings("&discord=invisible");
+    const toggle = page.getByRole("switch", { name: /Show in Discord/ });
+    const appear = page.getByRole("button", { name: "Appear online" });
+
+    await appear.waitFor();
+    await toggle.uncheck();
+    await appear.waitFor({ state: "hidden" });
+    await toggle.check();
+    await appear.click();
+    await appear.waitFor({ state: "hidden" });
+    expect(await toggle.isChecked()).toBe(true);
+    expect(await page.getByText(/Discord sharing is paused/).count()).toBe(0);
+  });
+
+  it("explains a locked profile or a missing reply without offering a change", async () => {
+    for (const state of ["locked", "unknown"]) {
+      await openSettings(`&discord=${state}`);
+      await page.getByText(/Discord sharing is paused/).waitFor();
+      expect(await page.getByRole("button", { name: "Appear online" }).count()).toBe(0);
+    }
+  });
+});
+
 describe("a desktop tab with a list", () => {
   for (const [width, height] of [
     [1200, 780],

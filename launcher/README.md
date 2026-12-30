@@ -161,8 +161,8 @@ the game you used last.
 
 ### Online play
 
-The launcher has nothing for online play. In Up Your Arsenal and Deadlocked you
-make your profile, find friends and pick a server in the game itself
+In Up Your Arsenal and Deadlocked you make your profile, find friends and
+pick a server in the game itself
 ([docs/PLAYER_KEYS.md](docs/PLAYER_KEYS.md)).
 
 Settings, General, shows a **Multiplayer name** and a **Multiplayer server**
@@ -428,8 +428,8 @@ Online:
 - **Mod sets** use HTTPS on `game.openrac.dev:7771` to share or look up a short
   code. Set `OPENRAC_MODSET_SERVER=host:port` to use a private store. The store
   uses the same trust rules as the multiplayer server.
-- **Discord**, unless switched off in Settings: Rich Presence over Discord's
-  local socket (Linux, macOS) or named pipe (Windows). While a game plays it
+- [**Show in Discord**](docs/SOCIAL.md#discord) uses Discord's local socket
+  (Linux, macOS) or named pipe (Windows). While a game plays it
   shows the game, planet, bolts and time, and links to openrac.dev and
   GitHub. In multiplayer it shows the stage (menus, lobby, staging, match,
   results), the mode, the map, the number of players and the time, never a

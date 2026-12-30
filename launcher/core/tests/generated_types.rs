@@ -39,6 +39,7 @@ fn export_all(cfg: &Config) {
         deeplink::Install,
         deeplink::WantedMod,
         steam::State,
+        openrac_launcher_core::player::ProfileVisibility,
         interface_runs::View,
         detect::Tool,
         detect::Detected,

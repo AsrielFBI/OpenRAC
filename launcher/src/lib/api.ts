@@ -87,6 +87,7 @@ import type { PluginPreset } from "./generated/PluginPreset";
 import type { PluginSetting } from "./generated/PluginSetting";
 import type { PluginStatus } from "./generated/PluginStatus";
 import type { PluginView } from "./generated/PluginView";
+import type { ProfileVisibility } from "./generated/ProfileVisibility";
 import type { Rac2ExtraFields } from "./generated/Rac2ExtraFields";
 import type { Rac2ExtraView } from "./generated/Rac2ExtraView";
 import type { Rac2ExtraWriteResult } from "./generated/Rac2ExtraWriteResult";
@@ -317,6 +318,8 @@ export type {
 
 export type { SteamState };
 
+export type { ProfileVisibility };
+
 export type { InstallPlan, ModAction, ModError, ModIndex, PlannedMod, PlanNote, WantedMod, Why };
 
 export type { Hold, LastUpdate, Orphan, UpdateItem, UpdatePlan, UpdateRun };
@@ -507,6 +510,8 @@ export const api = {
   syncProgressFromWeb: () => call<Library>("sync_progress_from_web"),
   applyProgressJson: (json: string) => call<Library>("apply_progress_json", { json }),
   setDiscordStatus: (status: DiscordStatus) => call<null>("set_discord_status", { status }),
+  profileVisibility: () => call<ProfileVisibility>("profile_visibility"),
+  appearOnline: () => call<null>("appear_online"),
   inspectSaves: (serial: string) => call<GameSaveStatus>("inspect_saves", { serial }),
   backupSaves: (serial: string, note?: string) =>
     call<SaveBackupInfo>("backup_saves", { serial, note }),
@@ -1192,6 +1197,33 @@ export async function pickIso(
   });
 
   return typeof picked === "string" ? picked : null;
+}
+
+/** Listen before reading the desk so a privacy change cannot fall between the two. */
+export async function onProfileVisibility(
+  handler: (visibility: ProfileVisibility) => void,
+): Promise<UnlistenFn> {
+  let changed = false;
+  const update = (visibility: ProfileVisibility) => {
+    changed = true;
+    handler(visibility);
+  };
+  const stop = inTauri
+    ? await listen<ProfileVisibility>("profile-visibility", (e) => {
+        update(e.payload);
+      })
+    : (await import("./mock")).mockVisibilityListen(update);
+
+  await api.profileVisibility().then(
+    (initial) => {
+      if (!changed) handler(initial);
+    },
+    () => {
+      if (!changed) handler("unknown");
+    },
+  );
+
+  return stop;
 }
 
 /** A mod code's link came in (modsetTakeLink has it). */

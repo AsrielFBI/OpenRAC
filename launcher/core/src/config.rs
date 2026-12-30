@@ -204,9 +204,10 @@ impl Default for Config {
 }
 
 impl Config {
-    /// Invisible mode overrides even a saved Discord opt-in.
-    pub fn share_activity(&self, visible: bool) -> bool {
-        self.discord_rpc && visible
+    /// Only guests and profiles known to be visible may share after opting in.
+    pub fn share_activity(&self, visibility: crate::player::ProfileVisibility) -> bool {
+        use crate::player::ProfileVisibility::{Guest, Visible};
+        self.discord_rpc && matches!(visibility, Guest | Visible)
     }
 
     pub fn root(&self) -> Result<&Path, String> {
@@ -288,6 +289,7 @@ pub fn save(path: &Path, config: &Config) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::player::ProfileVisibility::{Checking, Guest, Invisible, Locked, Unknown, Visible};
 
     #[test]
     fn presence_needs_explicit_opt_in_even_for_legacy_defaults() {
@@ -297,9 +299,14 @@ mod tests {
         std::fs::write(&file, r#"{"discordRpc":true}"#).unwrap();
         assert!(!load(&file).discord_rpc);
         save(&file, &Config { discord_rpc: true, ..Config::default() }).unwrap();
-        assert!(load(&file).share_activity(true));
-        assert!(!load(&file).share_activity(false));
-        assert!(!Config::default().share_activity(true));
+        let saved = load(&file);
+        for visibility in [Guest, Visible] {
+            assert!(saved.share_activity(visibility));
+            assert!(!Config::default().share_activity(visibility));
+        }
+        for visibility in [Checking, Locked, Unknown, Invisible] {
+            assert!(!saved.share_activity(visibility));
+        }
     }
 
     #[test]

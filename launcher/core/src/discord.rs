@@ -37,6 +37,10 @@ type Connection = std::fs::File;
 
 pub const DEFAULT_CLIENT_ID: &str = "1558096324602363955";
 
+/// Only fixed messages reach the log. Discord's replies can contain account details.
+const UNAVAILABLE: &str = "cannot reach the Discord desktop app";
+const REFUSED: &str = "Discord refused the activity";
+
 /// OpenRAC's wrench on its orange, an art asset of the Discord application (docs/discord/openrac.png):
 /// the launcher's image, and the small one while a game plays.
 pub const OPENRAC_IMAGE: &str = "openrac";
@@ -195,14 +199,15 @@ impl DiscordIpc {
     }
 
     #[cfg(any(unix, windows))]
-    fn connect(&mut self) -> Result<&mut Connection, String> {
+    fn connect(&mut self) -> Result<&mut Connection, &'static str> {
         if self.stream.is_some() {
-            return self.stream.as_mut().ok_or_else(|| "Discord IPC socket closed".to_string());
+            return self.stream.as_mut().ok_or(UNAVAILABLE);
         }
         if now_sec() < self.retry_at {
-            return Err("Discord IPC socket not available".to_string());
+            return Err(UNAVAILABLE);
         }
 
+        let mut reason = UNAVAILABLE;
         for path in find_socket_paths() {
             let Some(mut stream) = open_connection(&path) else {
                 continue;
@@ -214,31 +219,25 @@ impl DiscordIpc {
             })
             .to_string();
 
-            if send_packet(&mut stream, 0, &payload).is_ok() {
-                // Try reading handshake response packet
-                match read_packet(&mut stream) {
-                    Ok((opcode, data)) => {
-                        if opcode == 1 {
-                            set_reply_timeout(&stream);
-                            return Ok(self.stream.insert(stream));
-                        } else if opcode == 2 {
-                            if let Ok(err) = std::str::from_utf8(&data) {
-                                eprintln!("[discord-rpc] Handshake error: {err}");
-                            }
-                        }
-                    }
-                    Err(_) => {
-                        // Read timeout or socket busy, proceed silently to next candidate
-                    }
+            if send_packet(&mut stream, 0, &payload).is_err() {
+                continue;
+            }
+            match acknowledgement(&mut stream) {
+                Ok(()) => {
+                    set_reply_timeout(&stream);
+                    return Ok(self.stream.insert(stream));
                 }
+                Err(REFUSED) => reason = "Discord refused the connection",
+                Err(_) => continue,
             }
         }
 
         self.retry_at = now_sec() + RETRY_SECS;
-        Err("Discord IPC socket not available".to_string())
+        Err(reason)
     }
 
-    pub fn update_activity(&mut self, activity: Option<&Activity>) -> Result<(), String> {
+    /// Sends one activity and checks Discord's reply, retrying a broken write once.
+    pub fn update_activity(&mut self, activity: Option<&Activity>) -> Result<(), &'static str> {
         #[cfg(any(unix, windows))]
         {
             self.seq += 1;
@@ -255,23 +254,21 @@ impl DiscordIpc {
             })
             .to_string();
 
-            // Try sending to current or newly connected stream
-            let stream = self.connect()?;
-            let failed = send_packet(stream, 1, &payload).is_err();
-            if !failed {
-                // Drain the response without waiting for it.
-                let _ = read_packet(stream);
-            }
-
-            if failed {
+            let mut stream = self.connect()?;
+            if send_packet(stream, 1, &payload).is_err() {
                 self.disconnect();
-                // Attempt one reconnect
-                if let Ok(stream) = self.connect() {
-                    let _ = send_packet(stream, 1, &payload);
-                    let _ = read_packet(stream);
+                stream = self.connect()?;
+                if send_packet(stream, 1, &payload).is_err() {
+                    self.disconnect();
+                    return Err(UNAVAILABLE);
                 }
             }
-            Ok(())
+            let result = acknowledgement(stream);
+            // A late reply on this stream could be mistaken for the next update's.
+            if result.is_err() {
+                self.disconnect();
+            }
+            result
         }
         #[cfg(not(any(unix, windows)))]
         {
@@ -337,7 +334,7 @@ impl DiscordIpc {
     }
 
     /// Sends the status, with what the running game last logged.
-    pub fn show(&mut self) -> Result<(), String> {
+    pub fn show(&mut self) -> Result<(), &'static str> {
         let activity = self.last.as_ref().map(|(status, app_start)| self.activity(status, *app_start));
         self.update_activity(activity.as_ref())
     }
@@ -428,7 +425,7 @@ impl DiscordIpc {
         Activity { buttons: buttons(), ..activity }
     }
 
-    pub fn clear(&mut self) -> Result<(), String> {
+    pub fn clear(&mut self) -> Result<(), &'static str> {
         self.update_activity(None)
     }
 }
@@ -683,6 +680,24 @@ fn send_packet<W: Write>(writer: &mut W, opcode: u32, payload: &str) -> std::io:
     Ok(())
 }
 
+/// Discord can refuse a handshake or an update with a Close packet or an ERROR event.
+#[cfg(any(unix, windows))]
+fn acknowledgement(reader: &mut impl Read) -> Result<(), &'static str> {
+    let (opcode, data) = read_packet(reader).map_err(|_| UNAVAILABLE)?;
+    // Close (2) is an explicit refusal. Only frames (1) carry an acknowledgement.
+    if opcode == 2 {
+        return Err(REFUSED);
+    }
+    if opcode != 1 {
+        return Err(UNAVAILABLE);
+    }
+    let reply: serde_json::Value = serde_json::from_slice(&data).map_err(|_| UNAVAILABLE)?;
+    if reply["evt"] == "ERROR" {
+        return Err(REFUSED);
+    }
+    Ok(())
+}
+
 /// The largest a reply from Discord's socket may be: the launcher sends a presence and
 /// reads a handshake or an acknowledgement, both small. The length comes from the other
 /// side, and the socket's path is in a folder any local program can write, so it is
@@ -749,6 +764,21 @@ mod tests {
         packet.extend_from_slice(&1u32.to_le_bytes());
         packet.extend_from_slice(&u32::MAX.to_le_bytes());
         assert!(read_packet(&mut packet.as_slice()).is_err());
+    }
+
+    /// Discord errors and closed connections report a fixed reason without the reply's contents.
+    #[test]
+    fn test_discord_acknowledgements_never_log_reply_data() {
+        let reply = |opcode, json: &str| {
+            let mut bytes = Vec::new();
+            send_packet(&mut bytes, opcode, json).unwrap();
+            acknowledgement(&mut bytes.as_slice())
+        };
+        assert_eq!(reply(1, r#"{"evt":"READY"}"#), Ok(()));
+        assert_eq!(reply(1, r#"{"cmd":"SET_ACTIVITY","evt":null}"#), Ok(()));
+        assert_eq!(reply(1, r#"{"evt":"ERROR","data":{"message":"private"}}"#), Err(REFUSED));
+        assert_eq!(reply(2, "private"), Err(REFUSED));
+        assert_eq!(acknowledgement(&mut std::io::empty()), Err(UNAVAILABLE));
     }
 
     #[test]

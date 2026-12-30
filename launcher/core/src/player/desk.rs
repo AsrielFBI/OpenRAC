@@ -5,7 +5,7 @@
 //! PHASE BUSY SERIAL RESULT NAME TAG CODED OTHERS SITE NETWORK. SERIAL grows with every finished
 //! step, and RESULT is "ok" or the word for what went wrong with the last (`account.rs`).
 use std::path::Path;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError, TryLockError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, TryLockError, Weak};
 
 use zeroize::Zeroizing;
 
@@ -17,7 +17,22 @@ use crate::social::{Request, Shared};
 /// The longest text a step takes: 24 recovery words and a passphrase of their own.
 const TEXT: usize = 255;
 
-type Visibility = Box<dyn Fn(bool) + Send + Sync>;
+/// What the launcher knows about the profile's privacy, without identifying the player.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+pub enum ProfileVisibility {
+    Guest,
+    Visible,
+    Invisible,
+    Locked,
+    /// The launcher is opening a saved profile.
+    #[default]
+    Checking,
+    /// The hub did not confirm the setting.
+    Unknown,
+}
+
+type Visibility = Box<dyn Fn(ProfileVisibility) + Send + Sync>;
 
 /// What the game reads, whatever a step is doing.
 #[derive(Default)]
@@ -29,6 +44,23 @@ struct Shown {
     busy: bool,
     serial: u32,
     result: String,
+}
+
+impl Shown {
+    /// Keeps each queued change with the device and the friends list that the player saw.
+    fn social(&self) -> Option<(Arc<Shared>, Weak<Device>)> {
+        Some((self.social.clone(), Arc::downgrade(self.device.as_ref()?)))
+    }
+
+    /// Only a guest can share activity without a reply from the hub.
+    fn visibility(&self) -> ProfileVisibility {
+        match self.view.phase {
+            Phase::Empty => ProfileVisibility::Guest,
+            Phase::Locked => ProfileVisibility::Locked,
+            Phase::Opening => ProfileVisibility::Checking,
+            Phase::Ready | Phase::Unnamed => self.social.visibility(),
+        }
+    }
 }
 
 #[derive(Default)]
@@ -128,14 +160,35 @@ fn available<T>(mutex: &Mutex<T>) -> Option<MutexGuard<'_, T>> {
 
 impl Desk {
     /// Says from now on whether friends may see this player. The chat integrations follow it.
-    pub fn on_visibility(&self, tell: impl Fn(bool) + Send + Sync + 'static) {
+    pub fn on_visibility(&self, tell: impl Fn(ProfileVisibility) + Send + Sync + 'static) {
         *lock(&self.visibility) = Some(Box::new(tell));
     }
 
-    pub(super) fn tell_visibility(&self, visible: bool) {
+    /// Reads the current profile even when a previous one's friends poll finished late.
+    fn tell_visibility(&self) {
         if let Some(tell) = &*lock(&self.visibility) {
-            tell(visible);
+            let visibility = lock(&self.shown).visibility();
+            tell(visibility);
         }
+    }
+
+    /// Turns off Invisible through the same signed change as the game's Privacy page.
+    pub fn appear_online(&self) -> Result<()> {
+        const REFUSED: &str = "Could not appear online. Try again.";
+        let (social, device) = {
+            let shown = lock(&self.shown);
+            // A click is only for a profile the hub has confirmed is invisible.
+            if shown.visibility() != ProfileVisibility::Invisible {
+                return Err(REFUSED.into());
+            }
+            shown.social().ok_or(REFUSED)?
+        };
+        // change2 carries the text "1" in hex and an empty second field.
+        let reply = social.game(&device, "change2 visible 31 0", OnlineGame::default());
+        if reply.as_deref() != Some("ok ") || social.visibility() != ProfileVisibility::Visible {
+            return Err(REFUSED.into());
+        }
+        Ok(())
     }
 
     /// Opens the profile in `file` for the hub at `host` and `port`, and reads its record there.
@@ -155,15 +208,25 @@ impl Desk {
         });
     }
 
-    fn publish(&self, player: &Player) {
+    /// A new profile or hub must stop sharing before its first friends poll.
+    fn publish(self: &Arc<Self>, player: &Player) {
         if player.active.is_some() {
             player.social.prepare(&crate::multiplayer::address(&player.host, player.port), &player.file);
+            // The game's background renewals can learn of changes made on another device.
+            let desk = Arc::downgrade(self);
+            player.social.on_visibility(move || {
+                if let Some(desk) = desk.upgrade() {
+                    desk.tell_visibility();
+                }
+            });
         }
         let mut shown = lock(&self.shown);
         shown.view = player.view.clone();
         shown.device.clone_from(&player.active);
         shown.social = player.social.clone();
         shown.file.clone_from(&player.file);
+        drop(shown);
+        self.tell_visibility();
     }
 
     /// Starts a step beside the game. Refuses one while another runs.
@@ -180,7 +243,7 @@ impl Desk {
         true
     }
 
-    fn carry_out(&self, step: &Step) {
+    fn carry_out(self: &Arc<Self>, step: &Step) {
         /// Ends the step also when it panics, or the game would wait for ever.
         struct End<'a>(&'a Desk, String);
         impl Drop for End<'_> {
@@ -205,10 +268,6 @@ impl Desk {
         if step.name == "refresh" || step.name == "unlock" {
             player.meet(Request::poll());
         }
-        self.tell_visibility(match player.view.phase {
-            Phase::Empty => true,
-            _ => player.active.is_some() && player.social.visible(),
-        });
     }
 
     /// The device the game signs in with. None for a guest.
@@ -223,21 +282,13 @@ impl Desk {
 
     /// A queued request belongs to the device that asked, even after a change of profile.
     pub(super) fn social(
-        self: &Arc<Self>,
+        &self,
         command: &str,
         game: OnlineGame,
     ) -> Option<impl FnOnce() -> Option<String> + Send + 'static> {
-        let shown = lock(&self.shown);
-        let device = Arc::downgrade(shown.device.as_ref()?);
-        let social = shown.social.clone();
-        let (desk, command) = (self.clone(), command.to_owned());
-        Some(move || {
-            let response = social.game(&device, &command, game)?;
-            if command.starts_with("change2 visible ") && device.strong_count() != 0 {
-                desk.tell_visibility(social.visible() && response.starts_with("ok "));
-            }
-            Some(response)
-        })
+        let (social, device) = lock(&self.shown).social()?;
+        let command = command.to_owned();
+        Some(move || social.game(&device, &command, game))
     }
 
     /// Answers a command about the profile itself.
@@ -310,6 +361,97 @@ pub(super) fn run_for_test(command: &str, player: &mut Player) -> Result<()> {
     Step::read(command).unwrap().run(player)
 }
 
+/// Guests, locked profiles and missing hub replies never offer a privacy change.
+#[cfg(test)]
+#[test]
+fn test_only_a_confirmed_invisible_profile_can_appear_online() {
+    let desk = Desk::default();
+    for (phase, expected) in [
+        (Phase::Opening, ProfileVisibility::Checking),
+        (Phase::Empty, ProfileVisibility::Guest),
+        (Phase::Locked, ProfileVisibility::Locked),
+        (Phase::Ready, ProfileVisibility::Checking),
+    ] {
+        lock(&desk.shown).view.phase = phase;
+        assert_eq!(lock(&desk.shown).visibility(), expected);
+        assert!(desk.appear_online().is_err());
+    }
+}
+
+/// The in-memory hub accepts signed changes to one profile, initially invisible.
+#[cfg(test)]
+fn privacy_hub(device: &Device) -> impl FnMut(&str) -> Result<String> {
+    let (root, author) = (device.root.clone(), device.id());
+    let (mut profile, mut revision, mut visible) = (String::new(), 0, false);
+    move |request| {
+        let record = request.strip_prefix("home:").unwrap();
+        if record == format!("lookup:{root}") {
+            return Ok(serde_json::json!({"root":root,"name":"Nova","id":1,"version":1,"revision":revision,
+                "ready":0,"blocked":0,"recovered":0,"backup":"","hub":"04".repeat(32),"now":100,"profile":profile})
+            .to_string());
+        }
+        let (body, signature) = record.rsplit_once('|').unwrap();
+        assert!(super::checked(&author, body, signature));
+        let fields = body.split('|').collect::<Vec<_>>();
+        assert_eq!(fields[1], root);
+        match fields[3] {
+            "read" | "poll" => {}
+            "profile" => profile = record.to_owned(),
+            "visible" => visible = fields[5] == "1",
+            _ => panic!("unexpected social command"),
+        }
+        if matches!(fields[3], "profile" | "visible") {
+            revision += 1;
+            assert_eq!(fields[4], revision.to_string());
+        }
+        Ok(serde_json::json!({"revision":revision,"blob":0,"hash":"","visible":visible,"friends":[],
+            "blocks":[],"inbox":[],"trusted":[],"clan":null,"unsynced":0})
+        .to_string())
+    }
+}
+
+/// Settings and the game both update the desk only after a signed change succeeds.
+#[cfg(test)]
+#[test]
+fn test_appear_online_follows_the_hub_reply_and_the_game_can_hide_again() {
+    use super::hub;
+    let dir = tempfile::tempdir().unwrap();
+    let desk = Arc::<Desk>::default();
+    let device = Device::new("aa".repeat(32)).unwrap();
+    let peer = privacy_hub(&device);
+    let (send, events) = std::sync::mpsc::channel();
+    desk.on_visibility(move |visibility| send.send(visibility).unwrap());
+    {
+        let mut player = lock(&desk.player);
+        player.file = dir.path().join("player.key");
+        player.host = "hub".into();
+        player.port = 7177;
+        player.view.phase = Phase::Ready;
+        player.active = Some(Arc::new(device));
+        desk.publish(&player);
+        assert_eq!(events.try_recv().unwrap(), ProfileVisibility::Checking);
+    }
+    crate::saves::with_data_home(dir.path(), || {
+        hub::with_peer(Box::new(peer), || {
+            lock(&desk.player).meet(Request::poll());
+            assert_eq!(events.try_recv().unwrap(), ProfileVisibility::Invisible);
+            desk.appear_online().unwrap();
+            assert_eq!(events.try_recv().unwrap(), ProfileVisibility::Visible);
+            assert!(desk.appear_online().is_err());
+            let hide = desk.social("change2 visible 30 0", OnlineGame::default()).unwrap();
+            assert_eq!(hide().as_deref(), Some("ok "));
+            assert_eq!(events.try_recv().unwrap(), ProfileVisibility::Invisible);
+        });
+        hub::with_peer(Box::new(|_| Err(hub::OFFLINE.into())), || {
+            assert!(desk.appear_online().is_err());
+            assert!(events.try_recv().is_err());
+            lock(&desk.player).meet(Request::poll());
+            assert_eq!(events.try_recv().unwrap(), ProfileVisibility::Unknown);
+            assert!(desk.appear_online().is_err());
+        });
+    });
+}
+
 #[cfg(test)]
 #[test]
 fn the_account_and_game_login_are_ready_while_the_home_is_still_answering() {
@@ -356,7 +498,7 @@ fn the_account_and_game_login_are_ready_while_the_home_is_still_answering() {
 #[cfg(test)]
 #[test]
 fn a_panicking_step_releases_the_desk() {
-    let desk = Desk::default();
+    let desk = Arc::<Desk>::default();
     lock(&desk.shown).busy = true;
     super::hub::with_peer(Box::new(|_| panic!("test hub stopped")), || {
         let step = Step::read("create 4e6f7661").unwrap();

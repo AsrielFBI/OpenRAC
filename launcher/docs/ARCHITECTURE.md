@@ -201,6 +201,7 @@ camelCase) and generated from there into `src/lib/generated/` (below).
 | `sync_progress_from_web`                                                                           |                                                                                    | fetches openrac.dev's progress (`core/src/progress_sync.rs`), keeps it in the launcher's progress copy (never the checkout's `progress/summary.json`), returns `Library`    |
 | `apply_progress_json`                                                                              | `{json}`                                                                           | the same from JSON the page fetched                                                                                                                                         |
 | `set_discord_status`                                                                               | `{status}`                                                                         | sets Discord Rich Presence (idle, viewing, playing)                                                                                                                         |
+| `profile_visibility` / `appear_online`                                                             | none                                                                               | the desk's `ProfileVisibility` / turns off Invisible with the same signed change as the game ([SOCIAL.md](SOCIAL.md#discord))                                               |
 | `pick_disc` (Android)                                                                              |                                                                                    | the system's picker; the image copied into the app (`disc-copy` events), its path or null                                                                                   |
 | `gpu_drivers` (Android)                                                                            |                                                                                    | the GPU driver packages, the one chosen, the device (`OpenracPlugin.kt`)                                                                                                    |
 | `gpu_driver_import` / `_select` / `_remove` (Android)                                              | - / `{id}` (null: the system's) / `{id}`                                           | adds a package's zip; chooses the one the game loads; removes one                                                                                                           |
@@ -211,13 +212,14 @@ camelCase) and generated from there into `src/lib/generated/` (below).
 | `update_check` / `update_install` (Android)                                                        | `{channel}` / `{url, signature}`                                                   | a newer launcher on the releases (`core/src/update.rs`), or null; downloads its APK, checks the signature and hands it to Android's installer                               |
 | `game_status` / `game_window` (Android)                                                            | - / `{stop}`                                                                       | `{running, library}`: whether the game runs; brings it back in front, or ends it                                                                                            |
 
-| Event         | Payload                                                                   |
-| ------------- | ------------------------------------------------------------------------- |
-| `job-output`  | `{type: "output", id, stream: "stdout" \| "stderr", line}`                |
-| `job-exit`    | `{type: "exit", id, code, cancelled}`                                     |
-| `disc-copy`   | `{name, copied, total}` (Android: a picked disc's copy)                   |
-| `index-apply` | `{id, step, at, total}`: each mod of a change set being installed         |
-| `open-game`   | the version key: a `--play` start of the open launcher could not start it |
+| Event                | Payload                                                                   |
+| -------------------- | ------------------------------------------------------------------------- |
+| `job-output`         | `{type: "output", id, stream: "stdout" \| "stderr", line}`                |
+| `job-exit`           | `{type: "exit", id, code, cancelled}`                                     |
+| `disc-copy`          | `{name, copied, total}` (Android: a picked disc's copy)                   |
+| `index-apply`        | `{id, step, at, total}`: each mod of a change set being installed         |
+| `open-game`          | the version key: a `--play` start of the open launcher could not start it |
+| `profile-visibility` | the desk's new `ProfileVisibility`, also when the game changes it         |
 
 ### Adding a command
 

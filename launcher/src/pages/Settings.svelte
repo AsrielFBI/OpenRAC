@@ -7,6 +7,7 @@
   // the first-run screen: one question (the games folder), and what was found by itself, folded.
   import AddToSteam from "$components/AddToSteam.svelte";
   import ControlsBlock from "$components/ControlsBlock.svelte";
+  import DiscordPrivacy from "$components/DiscordPrivacy.svelte";
   import Icon from "$components/Icon.svelte";
   import KeyboardMousePage from "$components/KeyboardMousePage.svelte";
   import Logo from "$components/Logo.svelte";
@@ -584,6 +585,9 @@
                     bind:checked={draft.discordRpc}
                   />
                 </label>
+                {#if onDesktop && draft.discordRpc}
+                  <DiscordPrivacy />
+                {/if}
               {/if}
               <!-- The name online mods show the other players; the game gets it as OPENRAC_PLAYER_NAME. -->
               {#if nameUsed}

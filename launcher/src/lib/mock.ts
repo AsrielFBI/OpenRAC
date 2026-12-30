@@ -41,6 +41,7 @@ import type { Platform } from "./generated/Platform";
 import type { PluginInstalled } from "./generated/PluginInstalled";
 import type { PluginStatus } from "./generated/PluginStatus";
 import type { PluginView } from "./generated/PluginView";
+import type { ProfileVisibility } from "./generated/ProfileVisibility";
 import type { Progress } from "./generated/Progress";
 import type { Rac2ExtraFields } from "./generated/Rac2ExtraFields";
 import type { Rac2ExtraView } from "./generated/Rac2ExtraView";
@@ -442,7 +443,7 @@ let config: Config = {
     ? "/home/you/Games/PS2"
     : null,
   lastVersion: null,
-  discordRpc: false,
+  discordRpc: previewParams.has("discord"),
   checkUpdates: true,
   // ?modupdates: the mods are looked at when the launcher starts, and the lock-strafe has an update.
   // Off otherwise, so its prompt does not cover every page of the preview.
@@ -517,6 +518,16 @@ function mockTransferSlot(
 }
 
 const query = new URLSearchParams(typeof location === "undefined" ? "" : location.search);
+
+/** ?discord=invisible turns sharing on with a profile hidden from friends. */
+let visibility = (query.get("discord") ?? "guest") as ProfileVisibility;
+const visibilityListeners = new Set<(value: ProfileVisibility) => void>();
+
+export function mockVisibilityListen(handler: (value: ProfileVisibility) => void) {
+  visibilityListeners.add(handler);
+
+  return () => visibilityListeners.delete(handler);
+}
 
 /** The preview's logs and crash reports: ?crash makes Play stop with a crash; ?nologs shows none. */
 const now = Math.floor(Date.now() / 1000);
@@ -3979,6 +3990,18 @@ export async function mockCall(
       return delay(null);
     case "set_discord_status":
       return delay(null);
+    case "profile_visibility":
+      return delay(visibility);
+    case "appear_online":
+      await delay(null);
+
+      if (visibility !== "invisible" || query.has("refuse"))
+        throw new Error("Could not appear online. Try again.");
+      visibility = "visible";
+
+      for (const tell of visibilityListeners) tell(visibility);
+
+      return null;
     case "overrides_list":
       return delay<PackView[]>([...mockPacks]);
 

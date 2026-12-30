@@ -27,6 +27,7 @@ use openrac_launcher_core::mod_error::{ModError, ModErrorKind};
 use openrac_launcher_core::modset;
 use openrac_launcher_core::overrides::{self, PackView};
 use openrac_launcher_core::places;
+use openrac_launcher_core::player::ProfileVisibility;
 use openrac_launcher_core::plugins::{self, Installed, PluginView};
 use openrac_launcher_core::profile;
 use openrac_launcher_core::remote;
@@ -45,7 +46,7 @@ pub(crate) struct AppState {
     player: Arc<openrac_launcher_core::player::Desk>,
     /// Discord's presence (core discord.rs), shared by the commands that change it.
     discord: openrac_launcher_core::discord::Presence,
-    visible: AtomicBool,
+    visibility: Mutex<ProfileVisibility>,
     /// The copy of OpenRAC this launcher carries, if it was built with one (detect::bundled_root).
     bundled: Option<PathBuf>,
     /// A mod code's link that came before the page could listen (modset_take_link).
@@ -373,9 +374,10 @@ fn save_config(state: State<'_, AppState>, mut config: Config) -> Result<Config,
     }
     config::save(file, &config)?;
     saves::set_card_root(config.save_dir.clone());
-    *state.config.lock().unwrap() = config.clone();
-
-    state.discord.settings(config.share_activity(state.visible.load(Ordering::Relaxed)), discord_client_id(&config));
+    // Keep saves and the desk's privacy updates in the same order on the Discord worker.
+    let mut saved = state.config.lock().unwrap();
+    *saved = config.clone();
+    state.discord.settings(&config, *state.visibility.lock().unwrap());
 
     Ok(config)
 }
@@ -2413,6 +2415,19 @@ async fn multiplayer_server_test(host: String, port: u32) -> Result<(), String> 
     .map_err(|e| e.to_string())?
 }
 
+/// Returns the same privacy setting that Discord follows, without waiting for the hub.
+#[tauri::command]
+fn profile_visibility(state: State<'_, AppState>) -> ProfileVisibility {
+    *state.visibility.lock().unwrap()
+}
+
+/// Asks the hub to show this profile to friends only when the player clicks Appear online.
+#[tauri::command]
+async fn appear_online(state: State<'_, AppState>) -> Result<(), String> {
+    let desk = state.player.clone();
+    tauri::async_runtime::spawn_blocking(move || desk.appear_online()).await.map_err(|e| e.to_string())?
+}
+
 /// Opens the player's profile for the online game that starts. The game shows it and changes it.
 fn open_profile(state: &AppState) {
     let Some(config_file) = &state.config_file else { return };
@@ -2425,14 +2440,21 @@ fn open_profile(state: &AppState) {
 fn follow_visibility(app: &tauri::AppHandle) {
     let handle = app.clone();
     let state = app.state::<AppState>();
-    state.player.on_visibility(move |visible| {
+    state.player.on_visibility(move |visibility| {
         let state = handle.state::<AppState>();
-        state.visible.store(visible, Ordering::Relaxed);
-        let config = state.config.lock().unwrap();
-        state.discord.settings(config.share_activity(visible), discord_client_id(&config));
+        {
+            let config = state.config.lock().unwrap();
+            let mut current = state.visibility.lock().unwrap();
+            if *current == visibility {
+                return;
+            }
+            *current = visibility;
+            state.discord.settings(&config, visibility);
+        }
+        let _ = handle.emit("profile-visibility", visibility);
     });
 
-    if state.config_file.as_ref().is_some_and(|file| file.with_file_name("player.key").is_file()) {
+    if *state.visibility.lock().unwrap() == ProfileVisibility::Checking {
         open_profile(&state);
     }
 }
@@ -3843,6 +3865,8 @@ pub fn run() {
             sync_progress_from_web,
             apply_progress_json,
             set_discord_status,
+            profile_visibility,
+            appear_online,
             inspect_saves,
             backup_saves,
             restore_backup,
@@ -4060,7 +4084,7 @@ fn with_plugins(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wr
 
 /// What the launcher sets up once the app exists, before the page asks for anything, in this
 /// order: the desktop's entries and the window, launcher.json, the install folder, the copy of
-/// OpenRAC it carries, the folder and Python it works with, Discord, its log; then the state every
+/// OpenRAC it carries, the folder and Python it works with, its log, Discord; then the state every
 /// command shares ([`AppState`]).
 fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let config_file = app.path().app_config_dir().ok().map(|dir| dir.join("launcher.json"));
@@ -4096,10 +4120,13 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     }
     let bundled = bundled_copy(app, &mut config);
     settle_root(&mut config, bundled.as_deref());
-    let visible = !config_file.as_ref().is_some_and(|file| file.with_file_name("player.key").is_file());
-    let discord =
-        openrac_launcher_core::discord::Presence::start(config.share_activity(visible), discord_client_id(&config));
+    let visibility = if config_file.as_ref().is_some_and(|file| file.with_file_name("player.key").is_file()) {
+        ProfileVisibility::Checking
+    } else {
+        ProfileVisibility::Guest
+    };
     start_log(app, config_file.as_deref());
+    let discord = openrac_launcher_core::discord::Presence::start(&config, visibility);
     migrate_install_saves(&config);
     tidy_set_ups(&config);
     let modset_link = Arc::new(Mutex::new(None));
@@ -4109,7 +4136,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         config_file,
         jobs: Jobs::default(),
         player: Arc::default(),
-        visible: AtomicBool::new(visible),
+        visibility: Mutex::new(visibility),
         discord,
         bundled,
         modset_link,
@@ -4287,11 +4314,6 @@ fn settle_root(config: &mut Config, bundled: Option<&Path>) {
     if let Some(root) = &config.root {
         openrac_launcher_core::desktop::ensure_games(root);
     }
-}
-
-/// The Discord application the presence is shown as: the settings' own, or OpenRAC's.
-fn discord_client_id(config: &Config) -> String {
-    config.discord_client_id.clone().unwrap_or_else(|| openrac_launcher_core::discord::DEFAULT_CLIENT_ID.to_string())
 }
 
 /// Memory cards and settings that some development builds kept in the install folder go to the

@@ -18,6 +18,22 @@ launcher keeps the lists, signs the changes and talks to the hub
 - Friends who moved to another hub are found by the address their own key
   signed (`relocation.rs`).
 
+## Discord
+
+**Settings > General > Show in Discord** is off by default. Switching it on
+leaves your profile's privacy alone. Guests can share right away. With a
+profile, sharing waits until the hub confirms you are visible to friends.
+The launcher explains when your profile is locked, its privacy is unknown
+or you are invisible.
+
+**Appear online** sends the same signed change (`change2 visible 31 0`) as
+turning off **Invisible** in **Multiplayer > Settings > Privacy**. Friends
+can see you as soon as the hub accepts it. If you switched on **Show in
+Discord** here, click **Save** to start sharing in Discord too.
+
+`launcher.log` says why sharing is paused or why the launcher could not set
+the status. These lines contain no player names, keys or Discord replies.
+
 ## Private lists
 
 Friends, blocks, servers, player history, voice settings and the career are

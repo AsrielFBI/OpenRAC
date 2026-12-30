@@ -5,7 +5,8 @@
 //! own and puts the finished result in the session.
 use super::{Device, Hub, Request, Result, Session, View};
 use crate::online::OnlineGame;
-use std::sync::{Arc, Mutex, Weak};
+use crate::player::ProfileVisibility;
+use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
 /// How old the copy may get before a game's reading renews it from the hub. The game reads every
@@ -17,6 +18,9 @@ pub(crate) struct Shared {
     /// Held by whoever changes the copy. It says when a game last had it renewed.
     turn: Mutex<Option<Instant>>,
     session: Mutex<Session>,
+    /// The last setting the hub confirmed. Unknown before the first one.
+    visibility: Mutex<ProfileVisibility>,
+    on_visibility: OnceLock<Box<dyn Fn() + Send + Sync>>,
 }
 
 /// These commands only use the current copy, including its frozen pages and queued game activity.
@@ -42,6 +46,36 @@ pub(crate) fn local(command: &str) -> bool {
 }
 
 impl Shared {
+    /// Tells the desk when a writer or a background poll learns a new privacy setting.
+    pub(crate) fn on_visibility(&self, tell: impl Fn() + Send + Sync + 'static) {
+        self.on_visibility.get_or_init(|| Box::new(tell));
+    }
+
+    /// Returns the last confirmation even while a writer is waiting for the hub.
+    pub(crate) fn visibility(&self) -> ProfileVisibility {
+        self.visibility.lock().map_or(ProfileVisibility::Unknown, |value| *value)
+    }
+
+    /// The desk reads the current setting in the callback, after the writer lets go of the lock.
+    fn set_visibility(&self, visibility: ProfileVisibility) {
+        let Ok(mut previous) = self.visibility.lock() else { return };
+        if *previous == visibility {
+            return;
+        }
+        *previous = visibility;
+        drop(previous);
+        if let Some(tell) = self.on_visibility.get() {
+            tell();
+        }
+    }
+
+    /// A failed poll keeps a player who was confirmed visible shown through a short outage.
+    fn poll_failed(&self) {
+        if self.visibility() != ProfileVisibility::Visible {
+            self.set_visibility(ProfileVisibility::Unknown);
+        }
+    }
+
     /// The game can ask for the saved ranking hub as soon as the account is ready.
     pub(crate) fn prepare(&self, address: &str, file: &std::path::Path) {
         if let Ok(mut session) = self.session.lock() {
@@ -62,6 +96,9 @@ impl Shared {
             session.names.retain(|key, name| previous.get(key) != Some(name));
         }
         session.adopt(copy);
+        let visibility = session.visibility();
+        drop(session);
+        self.set_visibility(visibility);
         Ok(result)
     }
 
@@ -75,7 +112,7 @@ impl Shared {
             session.select(hub, file);
             session.fork()
         };
-        self.update(copy, |copy| copy.run(hub, d, file, request))
+        self.update(copy, |copy| copy.run(hub, d, file, request)).inspect_err(|_| self.poll_failed())
     }
 
     /// Answers the game. None refuses the request without a reason.
@@ -95,7 +132,12 @@ impl Shared {
             if read {
                 copy.game(&d, command)
             } else {
-                self.update(copy, |copy| copy.game(&d, command))
+                self.update(copy, |copy| copy.game(&d, command)).inspect_err(|_| {
+                    // A lost reply to Invisible must never leave a visible status behind.
+                    if command.starts_with("change2 visible ") && self.visibility() == ProfileVisibility::Visible {
+                        self.set_visibility(ProfileVisibility::Unknown);
+                    }
+                })
             }
         }
         .unwrap_or_else(|_| "refused".into());
@@ -108,10 +150,6 @@ impl Shared {
             });
         }
         Some(response)
-    }
-
-    pub(crate) fn visible(&self) -> bool {
-        self.session.lock().is_ok_and(|session| session.visible())
     }
 
     /// Whether it is time for a renewal and nobody is changing the copy already.
@@ -133,7 +171,9 @@ impl Shared {
         let Ok((host, port)) = crate::multiplayer::endpoint(&copy.address) else { return };
         *turn = Some(Instant::now());
         let file = copy.file.clone();
-        let _ = self.update(copy, |copy| copy.run(&Hub::new(&host, port), d, &file, &Request::poll()));
+        if self.update(copy, |copy| copy.run(&Hub::new(&host, port), d, &file, &Request::poll())).is_err() {
+            self.poll_failed();
+        }
     }
 }
 
@@ -352,8 +392,15 @@ mod tests {
         with_peer(Box::new(|_| Err("The hub is offline.".into())), || {
             assert!(shared.run(&first, &d, &file, &Request::poll()).is_err());
         });
+        assert_eq!(shared.visibility(), ProfileVisibility::Unknown);
+        shared.set_visibility(ProfileVisibility::Visible);
+        shared.poll_failed();
+        assert_eq!(shared.visibility(), ProfileVisibility::Visible);
         assert!(shared.stale());
-        with_peer(Box::new(hub(&d)), || shared.renew(&d));
+        crate::saves::with_data_home(dir.path(), || {
+            with_peer(Box::new(hub(&d)), || shared.renew(&d));
+        });
+        assert_eq!(shared.visibility(), ProfileVisibility::Invisible);
         assert!(shared.session.lock().unwrap().roster.is_some());
     }
 

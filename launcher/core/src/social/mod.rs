@@ -18,7 +18,7 @@ use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use zeroize::Zeroize;
 
 use crate::online::OnlineGame;
-use crate::player::{hub::Hub, hub::STALE, key_bytes, random, Device, Result};
+use crate::player::{hub::Hub, hub::STALE, key_bytes, random, Device, ProfileVisibility, Result};
 use friends::{Person, PublicClan, Roster};
 use homes::Local;
 use profile::INVALID;
@@ -190,8 +190,14 @@ struct Target {
 const FOLLOW: Duration = Duration::from_secs(600);
 
 impl Session {
-    fn visible(&self) -> bool {
-        self.roster.as_ref().is_some_and(|r| r.visible)
+    /// The game's Privacy switch is unavailable until the hub replies and the lists are unlocked.
+    fn visibility(&self) -> ProfileVisibility {
+        let unlocked = self.view.as_ref().is_some_and(|view| !view.locked);
+        match self.roster.as_ref().filter(|_| unlocked) {
+            Some(roster) if roster.visible => ProfileVisibility::Visible,
+            Some(_) => ProfileVisibility::Invisible,
+            None => ProfileVisibility::Unknown,
+        }
     }
 
     /// How long ago the hub's answer was read. None before the first one.
