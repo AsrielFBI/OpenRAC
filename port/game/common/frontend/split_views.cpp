@@ -28,9 +28,6 @@
 namespace openrac::frontend {
 namespace {
 
-// The far plane, as the window's (scene_frame.cpp's set_camera).
-constexpr float kFar = 2000.0f;
-
 // A view's rectangle in a target's pixels, from the top left. The world fills the target's width,
 // as a full-screen frame's does on a target wider than the game's picture.
 struct ViewPixels {
@@ -82,7 +79,8 @@ renderer::Camera view_camera(const SceneFrame& frame, const renderer::FrameView&
     camera.view = state.view();
     camera.position = state.camera_position;
     // The near plane: 0.25 with depth clamping, else 0.05, as scene_frame.cpp's set_camera.
-    camera.projection = state.projection(aspect, frame.input.depth_clamp ? 0.25f : 0.05f, kFar);
+    camera.projection =
+        state.projection(aspect, frame.input.depth_clamp ? 0.25f : 0.05f, state.far_plane());
 
     return camera;
 }

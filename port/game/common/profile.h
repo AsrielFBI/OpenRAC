@@ -159,6 +159,21 @@ struct GameState {
             2.0f * std::atan(tan_half_fov_y), aspect, near_z, far_z
         );
     }
+
+    // Returns the far plane the world is drawn with, in game units: kWideFarPlane in a level that
+    // raises the cap on its mobys' draw distance, else kFarPlane. Going Commando's Aranos raises
+    // it to 2936 for the mountains it flies over (up to 3400 away), and its prison and the space
+    // flights raise it too: cut at kFarPlane, a flat plane across the view, the mountains went and
+    // came back as the camera turned.
+    [[nodiscard]] float far_plane() const {
+        return moby_view && moby_view->draw_cap > kUsualDrawCap ? kWideFarPlane : kFarPlane;
+    }
+
+    static constexpr float kFarPlane = 2000.0f;
+    // Past every moby drawn at Unlimited (moby_proc.cpp's kUnlimitedReach, 4096 to its near side).
+    static constexpr float kWideFarPlane = 8192.0f;
+    // The cap every level's loader sets (rac2 load_level_data.c).
+    static constexpr std::int32_t kUsualDrawCap = 960;
 };
 
 // What a profile's diagnostics get from the running program beside the game's memory.

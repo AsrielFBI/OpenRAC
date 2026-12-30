@@ -301,6 +301,11 @@ bool Fsr3::State::prepare_camera(TemporalFrame frame, float sharpness, std::stri
 
     dispatch.near_plane = near_plane > 0.05f * 1.01f ? near_plane : 0.05f;
 
+    // The far plane the same way: 2000 unless the level is drawn farther out.
+    const float far_plane = p14 > 0.0f && p10 > 1.0f ? p14 / (p10 - 1.0f) : 0.0f;
+
+    dispatch.far_plane = far_plane > 2000.0f * 1.01f ? far_plane : 2000.0f;
+
     next_jitter(size[0], frame.display.width());
 
     renderer::Mat4 offset = renderer::identity();

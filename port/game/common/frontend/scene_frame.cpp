@@ -541,13 +541,13 @@ renderer::Camera game_camera(SceneFrame& frame, const host::GameState& state) {
         scene.prev_scene_crop + (scene.scene_crop - scene.prev_scene_crop) * frame.output.alpha;
     const float zoom = scene_crop_zoom(crop, picture_scale);
 
-    // A camera without a vertical tangent falls back to a 4:3 picture; 2000 is the far plane.
+    // A camera without a vertical tangent falls back to a 4:3 picture.
     camera.projection = renderer::perspective_reversed(
         2.0f * std::atan(state.tan_half_fov_y * zoom),
         (state.tan_half_fov_y > 0.0f ? state.tan_half_fov_x / state.tan_half_fov_y : 4.0f / 3.0f)
             / picture_scale,
         near_z,
-        2000.0f
+        state.far_plane()
     );
     camera.position = state.camera_position;
 
