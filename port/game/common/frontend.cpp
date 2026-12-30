@@ -262,21 +262,27 @@ bool one_frame_a_tick() {
 }
 
 // Whether a swap waits for a refresh: the player's vsync setting, when frames are drawn between
-// ticks. With one frame a tick (the "Original" frame rate, a rate as fast as the tick's;
-// OPENRAC_UNCAPPED, OPENRAC_NO_BLEND) nothing waits for the display: the tick paces the frames,
-// and 50 of them a second each held for a refresh of a 60 or 120 Hz display would hold the tick
-// up with them.
+// ticks. With one frame a tick (the "Original" frame rate, or a rate within 1 % of the tick's),
+// vsync on or adaptive asks for mailbox (tear-free without holding up the tick, e.g. 50 Hz PAL on
+// 60/120 Hz or 59.94 vs 60 Hz drift). Development switches (OPENRAC_UNCAPPED, OPENRAC_NO_BLEND)
+// and vsync off stay immediate.
 platform::SwapInterval wanted_swap() {
     const settings::Settings& s = settings::get();
+    const int vsync =
+        s.vsync == settings::VSync::Off ? 0 : (s.vsync == settings::VSync::Adaptive ? 2 : 1);
+    const int wanted = frame_pacing::swap_interval(one_frame_a_tick(), interpolating(), vsync);
 
-    // The tick paces these frames, or the player turned vsync off: no swap waits.
-    if (!interpolating() || s.vsync == settings::VSync::Off) {
-        return platform::SwapInterval::Immediate;
+    // Map the pacing interval code to the platform's enum.
+    if (wanted < 0) {
+        return platform::SwapInterval::Adaptive;
     }
 
-    // Adaptive vsync shows a late frame at once instead of holding it a refresh.
-    return s.vsync == settings::VSync::Adaptive ? platform::SwapInterval::Adaptive
-                                                : platform::SwapInterval::VSync;
+    // Mailbox: tear-free, non-blocking.
+    if (wanted > 1) {
+        return platform::SwapInterval::Mailbox;
+    }
+
+    return wanted > 0 ? platform::SwapInterval::VSync : platform::SwapInterval::Immediate;
 }
 
 platform::DisplayMode window_mode(settings::DisplayMode mode) {
@@ -838,17 +844,6 @@ const char* block_format_name(renderer::BlockFormat blocks) {
     return blocks == renderer::BlockFormat::Astc4x4 ? "ASTC 4x4" : "RGBA8";
 }
 
-// What the swap does, for the log.
-const char* swap_name(platform::SwapInterval swap) {
-    // An immediate swap waits for nothing.
-    if (swap == platform::SwapInterval::Immediate) {
-        return "does not wait";
-    }
-
-    return swap == platform::SwapInterval::Adaptive ? "waits for the display (adaptive)"
-                                                    : "waits for the display";
-}
-
 // Chooses the blocks texture packs' pictures are kept as for this GPU, and logs them with the
 // GPU's samples, anisotropy, swap and depth path.
 void choose_texture_blocks() {
@@ -875,6 +870,22 @@ void choose_texture_blocks() {
 }
 
 }  // namespace
+
+// What the swap does, for the log.
+const char* swap_name(platform::SwapInterval swap) {
+    // An immediate swap waits for nothing.
+    if (swap == platform::SwapInterval::Immediate) {
+        return "does not wait";
+    }
+
+    // Mailbox shows the latest frame at each refresh without blocking the tick.
+    if (swap == platform::SwapInterval::Mailbox) {
+        return "shows the latest frame at each refresh";
+    }
+
+    return swap == platform::SwapInterval::Adaptive ? "waits for the display (adaptive)"
+                                                    : "waits for the display";
+}
 
 bool open(
     const std::string& game_id,

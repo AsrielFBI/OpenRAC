@@ -197,7 +197,7 @@ struct Context {
     // The window's surface went with the app to the background (Android lets go of its window
     // there): a new one is made from the window SDL holds before the next frame is shown.
     std::atomic<bool> surface_lost{false};
-    int interval = 1;  // -1 adaptive, 0 immediate, 1 vsync
+    int interval = 1;  // -1 adaptive, 0 immediate, 1 vsync, 2 mailbox
     // The present mode shows each image at once (immediate), not at the next refresh (mailbox,
     // FIFO latest ready, FIFO): what swap_shows_at_once answers.
     bool shows_at_once = false;

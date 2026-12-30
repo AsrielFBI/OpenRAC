@@ -16,6 +16,7 @@ namespace {
 using openrac::frontend::frame_pacing::frames_between_ticks;
 using openrac::frontend::frame_pacing::limit;
 using openrac::frontend::frame_pacing::next_due;
+using openrac::frontend::frame_pacing::swap_interval;
 
 // The cap follows the player's setting, the display's refresh and vsync.
 void test_limit_from_setting_and_refresh() {
@@ -116,11 +117,33 @@ void test_next_due() {
 
 }  // namespace
 
+// One frame a tick with vsync on or adaptive asks for mailbox (tear-free, non-blocking);
+// vsync off and development switches stay immediate.
+void test_swap_interval() {
+    // Interpolating: follows the player's vsync setting directly.
+    CHECK(swap_interval(false, true, 0) == 0);
+    CHECK(swap_interval(false, true, 1) == 1);
+    CHECK(swap_interval(false, true, 2) == -1);
+
+    // One frame a tick (e.g. 60 Hz display for 59.94 Hz NTSC, or Original): mailbox when vsync is
+    // on or adaptive, immediate when vsync is off.
+    CHECK(swap_interval(false, false, 0) == 0);
+    CHECK(swap_interval(false, false, 1) == 2);
+    CHECK(swap_interval(false, false, 2) == 2);
+
+    // Development switches (OPENRAC_UNCAPPED, OPENRAC_NO_BLEND) always stay immediate.
+    CHECK(swap_interval(true, false, 0) == 0);
+    CHECK(swap_interval(true, false, 1) == 0);
+    CHECK(swap_interval(true, false, 2) == 0);
+    CHECK(swap_interval(true, true, 1) == 0);
+}
+
 int main() {
     test_limit_from_setting_and_refresh();
     test_frames_between_ticks();
     test_quick_presents_reach_the_cap();
     test_next_due();
+    test_swap_interval();
 
     return openrac::test::result();
 }

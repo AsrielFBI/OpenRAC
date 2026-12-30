@@ -79,6 +79,7 @@ enum class SwapInterval {
     Immediate,  // no wait: the frame is shown at once, and may tear
     VSync,      // each swap waits for a refresh
     Adaptive,   // waits, but a frame that comes late is shown at once (falls back to VSync)
+    Mailbox,    // no wait, no tearing: the latest frame is shown at each refresh
 };
 
 // What the window draws with.

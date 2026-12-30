@@ -482,7 +482,7 @@ void present(int width, int height);
 void restore_window_surface();
 #endif
 
-// The wait for the display, as platform::SwapInterval counts it: -1 adaptive, 0 none, 1 vsync.
+// The wait for the display, as platform::SwapInterval counts it: -1 adaptive, 0 none, 1 vsync, 2 mailbox.
 // Returns what the screen allows: the nearest of those.
 int set_swap_interval(int interval);
 

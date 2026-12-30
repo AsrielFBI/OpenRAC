@@ -819,6 +819,9 @@ PicturePlace picture_place(int window_width, int window_height);
 // (frontend.cpp says why).
 platform::SwapInterval wanted_swap();
 
+// What `swap` does, for the log (frontend.cpp).
+const char* swap_name(platform::SwapInterval swap);
+
 // The platform's display mode for the player's setting (frontend.cpp).
 platform::DisplayMode window_mode(settings::DisplayMode mode);
 

@@ -199,8 +199,15 @@ void apply_settings() {
 
     // A swap interval other than the one asked last is asked on the graphics thread.
     if (wanted_swap() != g->swap_asked) {
+        const platform::SwapInterval previous = g->swap;
+
         g->swap_asked = wanted_swap();
         run_graphics([] { g->swap = g->window->set_swap_interval(g->swap_asked); });
+
+        // Log when the swap's actual mode changes after startup (e.g. once refresh is read).
+        if (g->swap != previous) {
+            log::info("graphics: the swap now {}", swap_name(g->swap));
+        }
     }
 
     g->window->set_low_latency(s.low_latency_frames);

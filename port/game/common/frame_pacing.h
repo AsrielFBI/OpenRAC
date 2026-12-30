@@ -35,6 +35,25 @@ inline bool frames_between_ticks(double rate_hz, double tick_hz) {
     return rate_hz <= 0.0 || tick_hz <= 0.0 || std::abs(rate_hz / tick_hz - 1.0) > 0.01;
 }
 
+// The swap interval wanted from the pacing state and the player's vsync setting: -1 adaptive,
+// 0 immediate, 1 vsync, 2 mailbox. `vsync`: 0 off, 1 on, 2 adaptive. With one frame a tick
+// (`!interpolating`), vsync on or adaptive asks for mailbox so frames do not tear without holding
+// up the game tick; development switches (`one_frame_a_tick`) and vsync off stay immediate.
+inline int swap_interval(bool one_frame_a_tick, bool interpolating, int vsync) {
+    // Development switches and vsync off never wait and may tear.
+    if (one_frame_a_tick || vsync == 0) {
+        return 0;
+    }
+
+    // One frame a tick with vsync on or adaptive: tear-free without holding up the tick.
+    if (!interpolating) {
+        return 2;
+    }
+
+    // Adaptive shows a late frame at once; otherwise each swap waits for a refresh.
+    return vsync == 2 ? -1 : 1;
+}
+
 // Returns when the next frame is due, one `step` after the last deadline.
 // Schedule from the frame's start, not from a potentially asynchronous present
 // return. The caller can defer a tick's picture until this deadline instead of

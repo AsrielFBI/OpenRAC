@@ -284,6 +284,7 @@ openrac_add_test(mp_ui SOURCES tests/mp_ui_test.cpp game/common/lib/mp_ui.cpp
                  INCLUDES . game/common/include runtime/include ../sdk/include LIBS openrac_mpui)
 openrac_add_test(frame_pacing INCLUDES .)
 openrac_add_test(latency_sleep INCLUDES .)
+openrac_add_test(present_mode INCLUDES .)
 openrac_add_test(swapchain_images INCLUDES .)
 openrac_add_test(shadow_atlas INCLUDES .)
 openrac_add_test(joint_name INCLUDES .)
