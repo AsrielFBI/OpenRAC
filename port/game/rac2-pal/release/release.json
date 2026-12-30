@@ -29,6 +29,10 @@
    "is": "func_L00_003A3FC8",
    "why": "The PAL decompilation's gfx_draw_tiled_screen_overlay_pal (src/pal/levels/shared/render/gfx_draw_tiled_screen_overlay.c) tiles the same texture for the Visibomb watcher, with the PAL signal-loss duration."
   },
+  "func_L17_003A4740": {
+   "is": "func_L17_003A7DB8",
+   "why": "rac2-decomp's func_PAL_L17_003A7DB0 (gfx_draw_fading_tile_grid_pal, src/pal/levels/17_smolg/cutscene_update_spark_effects.c), its PAL copy at 0x003A7DB8 in Smolg: the same C with PAL's 75-tick signal-loss duration"
+  },
   "func_002B88F0": {
    "is": "func_002B94A8",
    "why": "pad_decode_reading: PAL's poll_pad_device_state (func_PAL_002B91B0, src/pal/game/system/poll_pad_device_state.c, paired with func_002B85F8) hands its report to its own reader, func_PAL_002B94A8 (src/pal/game/system/pad_decode_reading.c), where v1.01's calls func_002B88F0; the port's poll (rac2/host/pad_state.c) calls the release's reader"

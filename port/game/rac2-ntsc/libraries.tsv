@@ -245,6 +245,7 @@ func_00336320	draw	GuiSpriteElementDraw	wrap	a GUI sprite element (the menus' fr
 func_0027E018	draw	DrawGlyphQuad	wrap	the 2D layer's textured quad: drawn natively (host/ui2d.c)
 func_0027E1A0	draw	DrawTexturedQuad2d	wrap	the 2D layer's quad with float corners: a glyph drawn natively (host/ui2d.c)
 func_L00_003A09F8	hud	VisibombStatic	wrap	The Visibomb's signal-loss tiles cover the whole picture (host/hud.c)	void (gaddr)
+func_L17_003A4740	hud	VisibombStaticSmolg	wrap	Smolg's own copy of the Visibomb's signal-loss tiles: they cover the whole picture (host/hud.c)	void (gaddr)
 func_0034E4F8	hud	DrawHudWidgets	wrap	the HUD's widgets (weapon, ammunition, health, bolts): with "HUD: Edges" two markers have the window draw them out at the sides of a wider picture (host/hud.c)
 func_0034AD10	hud	DrawHudPanel	wrap	the top middle panel: with "HUD: Edges" it stays in the middle (host/hud.c)
 func_00300A00	hud	SpriteDraw2	wrap	a sprite scaled on each axis: a ship level's panel in the top middle stays there with "HUD: Edges" (host/hud.c)	void (gaddr, int, float, float, float, float, float)

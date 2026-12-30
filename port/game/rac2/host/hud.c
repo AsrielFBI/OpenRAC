@@ -160,6 +160,15 @@ void func_L00_003A09F8(gaddr actor) {
     openrac_frame_wide(0);
 }
 
+/* The same for Smolg, whose program has its own copy of the tiles' draw. */
+void func_L17_003A4740(gaddr actor) {
+    rac2_anchor();
+    openrac_frame_wide(1);
+    func_L17_003A4740__game(actor);
+    rac2_anchor();
+    openrac_frame_wide(0);
+}
+
 /* Opens (`on` 1) or ends the part of the list where an arena's opening door is drawn. The game draws
  * a fill below a black one and, over the edge between them, a glow: one texture across its 4:3
  * screen (seen in game code: gfx_draw_screen_wipe). The fills already cover a wider picture. With
