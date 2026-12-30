@@ -259,7 +259,9 @@ void LevelScene::set_group_uniforms(
     }
 
     program.set("effect_additive", step.effects && g.blend == 2 ? 1 : 0);
-    const int reference = effect_reference(g.blend);
+    // A shrub drawn whole has its own reference: its glass writes depth, so what is under it is hidden.
+    const bool whole_shrub = drawn.draw.layer == Layer::Shrubs && g.blend == 0;
+    const int reference = whole_shrub ? renderer::world::kArefShrub : effect_reference(g.blend);
 
     program.set("effect_reference", static_cast<float>(reference) / 128.0f);
     program.set("probe_effect", g.blend == 2 ? 1 : 0);

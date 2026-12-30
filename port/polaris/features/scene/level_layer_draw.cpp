@@ -20,7 +20,6 @@
 #include "polaris/features/scene/level_renderer.h"
 #include "polaris/features/scene/level_renderer_internal.h"
 #include "polaris/features/scene/moby_passes.h"
-#include "polaris/features/world/gs_pass.h"
 #include "polaris/gpu/draw_state.h"
 #include "polaris/gpu/slots.h"
 
@@ -676,14 +675,6 @@ void LevelScene::set_step_state(const VisibleLayer& drawn, VisibleStep& step) co
     program.set("metal_pass", step.metal ? 1 : 0);
     program.set("glow_pass", mobys && pass == 1 ? 1 : 0);
     program.set("translucent_pass", step.translucent ? 1 : 0);
-
-    // The blended texels are split at the layer's TEST_1 reference; an effect group sets its own.
-    if (step.translucent) {
-        const int reference = drawn.draw.layer == Layer::Shrubs ? renderer::world::kArefShrub
-                                                                : renderer::world::kArefWorld;
-        program.set("effect_reference", static_cast<float>(reference) / 128.0f);
-    }
-
     program.set("effect_pass", step.effects ? 1 : 0);
 
     // Every moby step after the opaque one blends, as do the static layers' blended passes.
