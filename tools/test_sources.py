@@ -217,6 +217,24 @@ class AlignTests(unittest.TestCase):
         self.assertIsNone(self.align())
         self.assertEqual((self.project / "b.c").stat().st_mtime_ns, before)
 
+    def test_the_branch_stays_checked_out(self):
+        git(self.project, "switch", "-q", "main")
+        self.align()
+        self.assertEqual(git(self.project, "symbolic-ref", "--short", "HEAD"), "main")
+        self.assertEqual(git(self.project, "rev-parse", "origin/main"), self.newer)
+        git(self.project, "merge", "-q", "--ff-only", "--autostash", "origin/main")   # the next pull
+        self.assertIn("put back", self.align())
+        self.assertEqual((git(self.project, "symbolic-ref", "--short", "HEAD"), *self.at()),
+                         ("main", self.pin, "int b = 1;\n"))
+
+    def test_a_branch_with_unpublished_commits_does_not_move(self):
+        git(self.project, "switch", "-q", "main")
+        git(self.project, "commit", "-q", "--allow-empty", "-m", "mine")
+        mine = git(self.project, "rev-parse", "HEAD")
+        git(self.project, "checkout", "-q", self.newer)
+        self.align()
+        self.assertEqual((self.at()[0], git(self.project, "rev-parse", "main")), (self.pin, mine))
+
     def test_patches_missing_at_the_pin_are_applied(self):
         self.assertIn("patches applied", self.align())
         self.assertEqual(self.at(), (self.pin, "int b = 1;\n"))

@@ -344,6 +344,21 @@ def to_branch(tree: Tree) -> None:
     tree.git("config", f"branch.{branch}.merge", f"refs/heads/{branch}")
 
 
+def keep_branch(tree: Tree) -> None:
+    """Put TREE back on its branch (game.json "branch") at the commit a build moved it to, with its files
+    as they are: its owner then sees the branch some commits behind, not a detached HEAD. A branch
+    with commits that are not published is left alone."""
+    branch = tree.source.get("branch")
+    if not branch or on_branch(tree):
+        return
+    tip = tree.run("rev-parse", "-q", "--verify", f"refs/heads/{branch}").stdout.strip()
+    if tip and not tree.git("branch", "-r", "--contains", tip, check=False):
+        return
+    tree.git("switch", "-q", "-C", branch, "HEAD")
+    tree.git("config", f"branch.{branch}.remote", "origin")
+    tree.git("config", f"branch.{branch}.merge", f"refs/heads/{branch}")
+
+
 def ahead_of_pin(tree: Tree) -> bool:
     """On its branch with the pin in its history: work in progress that init leaves as it is."""
     pinned = tree.pinned()
@@ -395,6 +410,7 @@ def align(tree: Tree) -> str | None:
         return f"{tree.key}: OpenRAC's patches applied"
     proc.git(ROOT, "-c", "core.autocrlf=false", "submodule", "update", "--init", "--depth", "1", "--", tree.rel)
     do_apply(tree)
+    keep_branch(tree)
     return f"{tree.key} {moved}"
 
 

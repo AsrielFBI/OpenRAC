@@ -100,8 +100,12 @@ A decomp with no patches is checked out on its main branch (game.json `"branch"`
 3. In OpenRAC, `python3 tools/sources.py update <game>/decomp` and open a pull request with the
    new pin and the port's regenerated tables (next section).
 
-A decomp with patches stays detached at the pin, since its patches are changes in its worktree,
-not commits on its branch.
+After `init` a decomp with patches stays detached at the pin, since its patches are changes in its
+worktree, not commits on its branch.
+
+A build that finds a decomp at another commit puts it back at its pin and keeps its main branch
+checked out there: git then shows that branch some commits behind the published one. Work of your
+own, committed or not, is left as it is.
 
 ## Bumping a pin
 
